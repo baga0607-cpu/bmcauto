@@ -379,7 +379,7 @@ def register(app, runtime):
         records = ch.timeline(s, tc.repository_id)
         source = script_file(runtime['MAIN_PROGRAM_DIR'], tc).read_text(encoding='utf-8')
         latest = ch.entries(s, tc.repository_id).order_by(None).order_by(CaseHistoryEntry.modified_at.desc()).first()
-        return jsonify(entries=records, adopted=metadata(source).get('modified_at'),
+        return jsonify(entries=records, adopted=metadata(source).get('modified_at'), case_note=tc.case_note,
                        diff=ch.diff(source, latest.source))
 
     @route('/api/repository/testcases/<repository_id>/replacement-preview', ['POST'])
@@ -414,9 +414,9 @@ def register(app, runtime):
             raise ps.StateError('Provide at least one change_summary item.')
         return meta
 
-    def copy_case(s,row,plan_id,folder,paths):
+    def copy_case(s,row,plan_id,folder,paths,case_note=""):
         identity=str(uuid.uuid4());meta=metadata(row.source_text)
-        tc=TestCase(system_id=identity,display_name=row.name,plan_id=plan_id,
+        tc=TestCase(system_id=identity,display_name=row.name,case_note=case_note,plan_id=plan_id,
                     script_path=f'testcase_database.scripts.{identity}',script_kind='single',repository_id=row.id,
                     modified_at=row.modified_at,settings_json=json.dumps({k:v['default'] for k,v in meta.get('parameters',{}).items()}),settings_revision=0)
         if folder is None: tc.position=s.query(TestCase).filter_by(plan_id=plan_id,folder_id=None).count()
@@ -434,7 +434,7 @@ def register(app, runtime):
     def repository_add_to_plan(s,data,plan_id):
         s.info['plan_import_origin'] = {'type': 'repository'}
         ps.unlocked(s,plan_id);row=ps.require(s,RepositoryCase,data.get('repository_id'))
-        if s.query(TestCase).filter_by(plan_id=plan_id,normalized_name=row.name.casefold()).first():
+        if s.query(TestCase).filter_by(plan_id=plan_id,normalized_name=row.name.casefold(),note_key='').first():
             raise ps.StateError('A Test Case with this name already exists in the Plan',409)
         folder=ps.resolve_folder(s,plan_id,data);paths=[]
         try:
@@ -448,7 +448,7 @@ def register(app, runtime):
         s.info['plan_import_origin'] = {'type': 'repository'}
         ps.unlocked(s,plan_id);source_folder=ps.require(s,RepositoryFolder,folder_id)
         rows=s.query(RepositoryCase).join(RepositoryFolderCase,RepositoryFolderCase.repository_id==RepositoryCase.id).filter(RepositoryFolderCase.folder_id.in_(rt.subtree(s,folder_id))).order_by(RepositoryCase.modified_at.desc()).all()
-        names={tc.normalized_name for tc in s.query(TestCase).filter_by(plan_id=plan_id)}
+        names={tc.normalized_name for tc in s.query(TestCase).filter_by(plan_id=plan_id,note_key='')}
         added=[];skipped=[];paths=[]
         try:
             destinations={}
@@ -466,12 +466,55 @@ def register(app, runtime):
             s.rollback();remove_copies(paths);raise
         return jsonify(folder_id=folder.id,folder_name=folder.name,added=[tc.to_dict() for tc in added],skipped=skipped),201
 
+    @route('/api/plans/<plan_id>/testcases/<tc_id>/configuration', ['POST'])
+    def case_configuration(s, data, plan_id, tc_id):
+        ps.begin_write(s)
+        ps.unlocked(s, plan_id)
+        tc = ps.require(s, TestCase, tc_id)
+        if tc.plan_id != plan_id or tc.script_kind != 'single':
+            raise ps.StateError('Single-file Plan Test Case not found.', 404)
+        if data.get('settings_revision') != tc.settings_revision:
+            raise ps.StateError('The configuration changed. Refresh the Plan.', 409)
+        note = data.get('case_note')
+        if not isinstance(note, str) or len(note.strip()) > 255:
+            raise ps.StateError('Enter a Test Case note of up to 255 characters.')
+        note = note.strip()
+        duplicate = data.get('duplicate') is True
+        if not duplicate and note == tc.case_note:
+            return jsonify(tc.to_dict())
+        same = s.query(TestCase).filter_by(plan_id=plan_id, normalized_name=tc.normalized_name,
+                                           note_key=note.casefold(), modified_at=tc.modified_at)
+        if not duplicate:
+            same = same.filter(TestCase.system_id != tc_id)
+        if same.first():
+            raise ps.StateError('This name, Test Case note and version already exist in the Plan.', 409)
+        if duplicate:
+            source = script_file(runtime['MAIN_PROGRAM_DIR'], tc).read_bytes().decode('utf-8')
+            row = SimpleNamespace(id=tc.repository_id, name=tc.display_name, modified_at=tc.modified_at, source_text=source)
+            paths = []
+            try:
+                copied = copy_case(s, row, plan_id, tc.folder_obj, paths, note)
+                copied.settings_json = tc.settings_json
+                s.commit()
+            except Exception:
+                s.rollback()
+                remove_copies(paths)
+                raise
+            return jsonify(copied.to_dict()), 201
+        tc.case_note = note
+        tc.settings_revision += 1
+        for member in s.query(TaskTestCase).filter_by(testcase_id=tc_id):
+            if (member.executed_at or member.result_json or member.manual_override_json or member.log_text
+                    or member.api_log_text or member.status in ('Passed', 'Failed', 'Block', 'CP', 'C-PASS')):
+                member.mark_for_retest('Case Note Modified')
+        return jsonify(tc.to_dict())
+
     @route('/api/plans/<plan_id>/case-versions', ['GET'])
     def plan_case_versions(s, data, plan_id):
         plan = ps.require(s, ps.ProjectPlan, plan_id)
         results = []
         for tc in co.plan_rows(s, plan_id, plan.testcases):
-            item = dict(id=tc.system_id, repository_id=tc.repository_id, name=tc.display_name, plan_modified=None, repository_modified=None, status='Unavailable')
+            item = dict(id=tc.system_id, repository_id=tc.repository_id, name=tc.configured_name, case_note=tc.case_note, plan_modified=None, repository_modified=None, status='Unavailable')
             results.append(item)
             if tc.script_kind != 'single':
                 continue
@@ -508,13 +551,13 @@ def register(app, runtime):
         return jsonify(results)
 
     def overwrite_source(s, tc, path, previous_source, source, settings):
-        s.info.setdefault('plan_import_overwrites', set()).add(tc.display_name)
+        s.info.setdefault('plan_import_overwrites', set()).add(tc.configured_name)
         reasons = []
         if json.loads(tc.settings_json or '{}') != settings:
             reasons.append('Parameter Modified')
         if previous_source != source:
             reasons.append('Case Modified')
-            s.info.setdefault('plan_source_changes', []).append(dict(kind='Test Case', item=tc.display_name,
+            s.info.setdefault('plan_source_changes', []).append(dict(kind='Test Case', item=tc.configured_name,
                 before={'source': 'Previous Python source'}, after={'source': 'Replaced during import'}))
         tc.settings_revision=(tc.settings_revision or 0)+1
         for membership in s.query(TaskTestCase).filter_by(testcase_id=tc.system_id):
@@ -537,9 +580,15 @@ def register(app, runtime):
         previous = original.decode('utf-8')
         local = metadata(previous).get('modified_at')
         remote = reference.modified_at
+        if ('case_note' in data and data['case_note'] != tc.case_note):
+            raise ps.StateError('The Test Case note changed. Run Check Version again.', 409)
         if (reference.id != data.get('repository_id') or not local or not remote or remote <= local
                 or local != data.get('plan_modified') or remote != data.get('repository_modified')):
             raise ps.StateError('The versions changed. Run Check Version again.', 409)
+        collision = s.query(TestCase).filter_by(plan_id=plan_id, normalized_name=tc.normalized_name,
+                                                note_key=tc.note_key, modified_at=remote)
+        if collision.filter(TestCase.system_id != tc_id).first():
+            raise ps.StateError('This configuration already has a copy at the repository version.', 409)
         meta = metadata(reference.source_text)
         current = json.loads(tc.settings_json or '{}')
         settings = {}
@@ -599,13 +648,13 @@ def register(app, runtime):
         def read_item(row):
             if source_type=='repository':
                 meta=metadata(row.source_text)
-                item=dict(id=row.id,name=row.name,source=row.source_text,version=row.modified_at,
+                item=dict(id=row.id,name=row.name,note='',source=row.source_text,version=row.modified_at,
                           settings={k:v['default'] for k,v in meta.get('parameters',{}).items()},repository_id=row.id)
             else:
                 if row.plan_id!=source_plan: raise ps.StateError('Case belongs to another source Plan')
                 if row.script_kind!='single': raise ps.StateError('Only single-file Test Cases can be imported')
                 definition_data=definition(runtime['MAIN_PROGRAM_DIR'],row);meta=definition_data['metadata']
-                item=dict(id=row.system_id,name=row.display_name,source=definition_data['source'],version=row.modified_at,
+                item=dict(id=row.system_id,name=row.display_name,note=row.case_note,source=script_file(runtime['MAIN_PROGRAM_DIR'],row).read_bytes().decode('utf-8'),version=row.modified_at,
                           settings=validate_settings(meta,definition_data['settings']),repository_id=row.repository_id)
             item['canonical']=meta['name'].strip().casefold();incoming.append(item);return item
         def read_folder(identity):
@@ -640,18 +689,18 @@ def register(app, runtime):
         elif kind=='case':
             for case_id in case_ids:
                 direct.append(read_item(ps.require(s,RepositoryCase if source_type=='repository' else TestCase,case_id)))
-        def fingerprint(source,settings,version):
-            return hashlib.sha256(json.dumps([source,settings,version],sort_keys=True).encode()).hexdigest()
+        def fingerprint(source,settings,version,note):
+            return hashlib.sha256(json.dumps([source,settings,version,note],sort_keys=True).encode()).hexdigest()
         existing=[];actual={}
         for tc in s.query(TestCase).filter_by(plan_id=plan_id).order_by(TestCase.system_id):
             try: source=script_file(runtime['MAIN_PROGRAM_DIR'],tc).read_text(encoding='utf-8');canonical=metadata(source)['name'].strip().casefold()
             except (OSError,UnicodeError,SyntaxError,ps.StateError): source='';canonical=tc.normalized_name
-            existing.append(dict(id=tc.system_id,name=tc.display_name,canonical=canonical,modified_at=tc.modified_at,**source_dates_for_case(runtime['MAIN_PROGRAM_DIR'],tc),
-                                 token=fingerprint(source,json.loads(tc.settings_json or '{}'),tc.modified_at)))
+            existing.append(dict(id=tc.system_id,name=tc.display_name,note=tc.case_note,canonical=canonical,modified_at=tc.modified_at,**source_dates_for_case(runtime['MAIN_PROGRAM_DIR'],tc),
+                                 token=fingerprint(source,json.loads(tc.settings_json or '{}'),tc.modified_at,tc.case_note)))
             actual[tc.system_id]=tc
-        conflicts=[];used_names={x['name'].casefold() for x in existing}
+        conflicts=[]
         for item in incoming:
-            matches=[x for x in existing if x['canonical']==item['canonical'] or x['name'].casefold()==item['name'].casefold()]
+            matches=[x for x in existing if x['note'].casefold()==item['note'].casefold() and (x['canonical']==item['canonical'] or x['name'].casefold()==item['name'].casefold())]
             same=[x for x in matches if x['modified_at']==item['version']]
             candidates=same or matches;decision=decisions.get(item['id'],{})
             item['action']='new'
@@ -659,7 +708,7 @@ def register(app, runtime):
                 valid_target=next((x for x in candidates if x['id']==decision.get('target_id') and x['token']==decision.get('target_token')),None)
                 valid=valid_target and decision.get('action') in (('overwrite','skip') if same else ('overwrite','coexist','skip'))
                 if not valid:
-                    conflicts.append(dict(id=item['id'],name=item['name'],modified_at=item['version'],same_version=bool(same),targets=candidates));continue
+                    conflicts.append(dict(id=item['id'],name=(item['name']+'_'+item['note'] if item['note'] else item['name']),modified_at=item['version'],same_version=bool(same),targets=candidates));continue
                 item['action']=decision['action'];item['target_id']=valid_target['id']
                 if item['action']=='skip':continue
             if item['action']=='overwrite':
@@ -667,7 +716,7 @@ def register(app, runtime):
             else:
                 name=item['name'];item['display_name']=name
                 descriptor=dict(id='incoming:'+item['id'],name=name);existing.append(descriptor)
-            descriptor.update(canonical=item['canonical'],modified_at=item['version'],token=fingerprint(item['source'],item['settings'],item['version']))
+            descriptor.update(note=item['note'],canonical=item['canonical'],modified_at=item['version'],token=fingerprint(item['source'],item['settings'],item['version'],item['note']))
         if conflicts:return jsonify(error='Resolve Test Case conflicts before importing.',conflicts=conflicts),409
         paths=[];originals={};added=[];updated=[];skipped=[]
         def apply_item(item,folder):
@@ -681,8 +730,8 @@ def register(app, runtime):
                 updated.append(tc)
             else:
                 row=RepositoryCase(name=item['display_name'],source_text=item['source'],modified_at=item['version'])
-                tc=copy_case(s,row,plan_id,folder,paths);actual['incoming:'+item['id']]=tc;added.append(tc)
-            tc.repository_id=item['repository_id'];tc.modified_at=item['version']
+                tc=copy_case(s,row,plan_id,folder,paths,item['note']);actual['incoming:'+item['id']]=tc;added.append(tc)
+            tc.case_note=item['note'];tc.repository_id=item['repository_id'];tc.modified_at=item['version']
             tc.settings_json=json.dumps(item['settings'],ensure_ascii=False)
         def apply_folder(node,parent):
             parent_id=parent.id if parent else None

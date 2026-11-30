@@ -185,7 +185,7 @@ def set_manual_status(session,task_id,tc_id,data):
     if not isinstance(reason,str): raise StateError('Manual reason must be text')
     if status == 'C-PASS' and not reason.strip(): raise StateError('C-PASS requires a Note in Reason')
     row.status=status
-    row.manual_override_json=json.dumps(dict(status=status,reason=reason.strip(),modified_at=datetime.now(timezone.utc).isoformat()),ensure_ascii=False)
+    row.manual_override_json=json.dumps(dict(status=status,reason=reason.strip(),case_note=tc.case_note or '',case_name=tc.configured_name,modified_at=datetime.now(timezone.utc).isoformat()),ensure_ascii=False)
     session.flush()
     return task_case_dict(row,tc)
 
@@ -236,6 +236,8 @@ def save_result(session,task_id,data):
     try: validate_case_cp(row.status, result, result_note(result))
     except ValueError as error: raise StateError(str(error))
     row.result_note = result_note(result)
+    tc = require(session, TestCase, row.testcase_id)
+    result.update(case_note=tc.case_note or '', case_name=tc.configured_name)
     result['note'] = row.result_note
     row.result_json=json.dumps(result,ensure_ascii=False)
     row.log_text=data.get('log_text',data.get('log','')); row.api_log_text=data.get('api_log_text','')
@@ -278,7 +280,7 @@ def impact(session,folder=None,testcases=None):
     ids=[t.system_id for t in testcases]
     rows=session.query(TaskTestCase).filter(TaskTestCase.testcase_id.in_(ids)).all() if ids else []
     plan=require(session,ProjectPlan,folder.plan_id if folder else testcases[0].plan_id)
-    return dict(name=folder.name if folder else testcases[0].display_name,names=[t.display_name for t in testcases],descendant_folder_count=len(descendants),testcase_count=len(testcases),affected_task_count=len({r.task_id for r in rows}),task_testcase_count=len(rows),requires_acknowledgement=bool(folder and (testcases or descendants)))
+    return dict(name=folder.name if folder else testcases[0].configured_name,names=[t.configured_name for t in testcases],descendant_folder_count=len(descendants),testcase_count=len(testcases),affected_task_count=len({r.task_id for r in rows}),task_testcase_count=len(rows),requires_acknowledgement=bool(folder and (testcases or descendants)))
 
 def delete_content(session,main_program_dir,data,folder=None,testcases=None,folders=None):
     preserved=[]
@@ -301,7 +303,7 @@ def delete_content(session,main_program_dir,data,folder=None,testcases=None,fold
         testcases=list(combined.values())
         plan_id=folders[0].plan_id if folders else testcases[0].plan_id
         memberships=session.query(TaskTestCase).filter(TaskTestCase.testcase_id.in_(combined)).all() if combined else []
-        preview=dict(name='Selected items',names=[tc.display_name for tc in testcases],descendant_folder_count=len(deleting),testcase_count=len(testcases),affected_task_count=len({r.task_id for r in memberships}),task_testcase_count=len(memberships),requires_acknowledgement=bool(folders))
+        preview=dict(name='Selected items',names=[tc.configured_name for tc in testcases],descendant_folder_count=len(deleting),testcase_count=len(testcases),affected_task_count=len({r.task_id for r in memberships}),task_testcase_count=len(memberships),requires_acknowledgement=bool(folders))
     else:
         preview=impact(session,folder,testcases)
         descendants=folder_descendants(session,folder) if folder else []
@@ -382,8 +384,14 @@ def migrate_case_versions(conn):
     ddl=conn.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type='table' AND name='testcases'").scalar()
     if not ddl:return
     conn.exec_driver_sql('DROP INDEX IF EXISTS uq_testcases_plan_normalized_name')
+    key_columns = 'plan_id, normalized_name, note_key' if 'note_key' in ddl else 'plan_id, normalized_name'
+    if 'note_key' in ddl:
+        indexed = [r[2] for r in conn.exec_driver_sql("PRAGMA index_info('uq_testcases_plan_name_version')")]
+        if indexed and 'note_key' not in indexed:
+            conn.exec_driver_sql('DROP INDEX uq_testcases_plan_name_version')
+    version_index = f"CREATE UNIQUE INDEX IF NOT EXISTS uq_testcases_plan_name_version ON testcases({key_columns}, coalesce(modified_at, ''))"
     if 'uq_testcases_plan_normalized_name' not in ddl:
-        conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_testcases_plan_name_version ON testcases(plan_id, normalized_name, coalesce(modified_at, ''))")
+        conn.exec_driver_sql(version_index)
         return
     if conn.exec_driver_sql('PRAGMA foreign_keys').scalar():raise ValueError('Migration requires foreign keys disabled outside the transaction')
     import re
@@ -398,7 +406,7 @@ def migrate_case_versions(conn):
     conn.exec_driver_sql('DROP TABLE testcases')
     conn.exec_driver_sql('ALTER TABLE testcases_version_migration RENAME TO testcases')
     for (sql,) in extra:conn.exec_driver_sql(sql)
-    conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_testcases_plan_name_version ON testcases(plan_id, normalized_name, coalesce(modified_at, ''))")
+    conn.exec_driver_sql(version_index)
 
 
 def migrate_current_state(engine,log_path):
@@ -416,7 +424,7 @@ def migrate_current_state(engine,log_path):
                 for name,kind in additions.items():
                     if name not in present: conn.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN {name} {kind}')
             for table, additions in {
-                'testcases': {'script_kind': "TEXT NOT NULL DEFAULT 'steps'", 'modified_at': 'TEXT',
+                'testcases': {'case_note': "TEXT NOT NULL DEFAULT ''", 'note_key': "TEXT NOT NULL DEFAULT ''", 'script_kind': "TEXT NOT NULL DEFAULT 'steps'", 'modified_at': 'TEXT',
                               'repository_id': 'TEXT', 'settings_json': "TEXT NOT NULL DEFAULT '{}'",
                               'settings_revision': 'INTEGER NOT NULL DEFAULT 0'},
                 'task_testcases': {'duration_ms': 'INTEGER', 'needs_retest': 'BOOLEAN NOT NULL DEFAULT 0', 'retest_reasons': 'JSON'},
@@ -618,7 +626,7 @@ def install_routes(app, runtime):
         if 'tc_name' in data or 'display_name' in data:
             name=str(data.get('tc_name',data.get('display_name'))).strip()
             if not name: raise StateError('Testcase name is required')
-            duplicate=s.query(TestCase).filter_by(plan_id=tc.plan_id,normalized_name=name.casefold(),modified_at=tc.modified_at).first()
+            duplicate=s.query(TestCase).filter_by(plan_id=tc.plan_id,normalized_name=name.casefold(),note_key=tc.note_key,modified_at=tc.modified_at).first()
             if duplicate and duplicate.system_id!=tc_id: raise StateError('TC already exists',409)
             tc.display_name=name
         if any(k in data for k in ('folder_id','folder_path','category','custom_subfolder')): assign_folder(s,tc,resolve_folder(s,tc.plan_id,data))
@@ -756,7 +764,10 @@ def install_routes(app, runtime):
     def current_case_logs(s,data,task_id,tc_id):
         task,row,tc=live_task_case(s,task_id,tc_id)
         if request.args.get('text_only') == '1':
-            return jsonify(id=tc.system_id,task_id=task.id,log_text=test_log_text(row.log_text,row.api_log_text))
+            evidence = json.loads(row.result_json) if row.result_json else {}
+            log_name = evidence.get('case_name') or (tc.display_name if row.executed_at or row.log_text else tc.configured_name)
+            return jsonify(id=tc.system_id, task_id=task.id, case_name=log_name,
+                           log_text=test_log_text(row.log_text,row.api_log_text))
         return jsonify(task_case_dict(row,tc))
 
     @route('/api/tasks/<task_id>/summary',['GET'])
@@ -879,7 +890,7 @@ def install_routes(app, runtime):
     def current_legacy_delete(s,data):
         plan_id=data.get('plan_id'); unlocked(s,plan_id); rows=[]
         for item in data.get('tcs',[]):
-            tc=s.get(TestCase,item['id']) if item.get('id') else s.query(TestCase).filter_by(plan_id=plan_id,normalized_name=str(item.get('testcase','')).strip().casefold()).first()
+            tc=s.get(TestCase,item['id']) if item.get('id') else s.query(TestCase).filter_by(plan_id=plan_id,normalized_name=str(item.get('testcase','')).strip().casefold(),note_key=str(item.get('case_note','')).strip().casefold()).first()
             if tc is None: raise StateError('Testcase not found',404)
             if tc.plan_id!=plan_id: raise StateError('Testcase belongs to another Plan')
             rows.append(tc)

@@ -56,5 +56,5 @@ def plan_rows(session, plan_id, rows):
     rows = list(rows)
     by_id = {row.system_id: row for row in rows}
     return [by_id[r['id']] for r in arrange(session, 'plan:'+plan_id,
-            [dict(id=r.system_id, tc_name=r.display_name, folder_id=r.folder_id,
+            [dict(id=r.system_id, tc_name=r.configured_name, folder_id=r.folder_id,
                   modified_at=r.modified_at) for r in rows])]

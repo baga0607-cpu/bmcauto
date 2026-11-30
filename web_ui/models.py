@@ -111,11 +111,13 @@ class PlanFolder(Base):
 class TestCase(Base):
     __tablename__ = 'testcases'
     __table_args__ = (
-        Index('uq_testcases_plan_name_version', 'plan_id', 'normalized_name', text("coalesce(modified_at, '')"), unique=True),
+        Index('uq_testcases_plan_name_version', 'plan_id', 'normalized_name', 'note_key', text("coalesce(modified_at, '')"), unique=True),
     )
     system_id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     display_name = Column(String(255), nullable=False)
     normalized_name = Column(String(255), nullable=False)
+    case_note = Column(String(255), nullable=False, default='', server_default='')
+    note_key = Column(String(255), nullable=False, default='', server_default='')
 
     plan_id = Column(String(36), ForeignKey('project_plans.id', ondelete='CASCADE'), nullable=False)
     category_id = Column(String(36), ForeignKey('categories.id', ondelete='SET NULL'), nullable=True)
@@ -133,12 +135,18 @@ class TestCase(Base):
     selected = Column(Boolean, default=True)
     position = Column(Integer, default=0)
 
+    @property
+    def configured_name(self):
+        return f"{self.display_name}_{self.case_note}" if self.case_note else self.display_name
+
     def to_dict(self):
         return {
             "id": self.system_id,
             "folder_id": self.folder_id,
             "folder_path": self.folder_obj.path if self.folder_obj else "",
-            "tc_name": self.display_name,
+            "tc_name": self.configured_name,
+            "base_name": self.display_name,
+            "case_note": self.case_note or '',
             "name_key": self.normalized_name,
             # 回傳關聯的字串供前端顯示
             "project": self.plan_obj.project_obj.name if self.plan_obj and self.plan_obj.project_obj else "",
@@ -158,6 +166,7 @@ class TestCase(Base):
 @event.listens_for(TestCase, 'before_insert')
 @event.listens_for(TestCase, 'before_update')
 def _set_testcase_normalized_name(mapper, connection, target):
+    target.note_key = (target.case_note or '').strip().casefold()
     target.normalized_name = (target.display_name or '').strip().casefold()
 
 

@@ -440,6 +440,10 @@ async function refreshPlanSteps(plan,selected){
  const mode=state.planPreviewMode||'step';
  const toggle=document.querySelector('.plan-manage [data-action="toggle-plan-code"]');
  const historyButton=document.querySelector('.plan-manage [data-action="plan-case-history"]');
+ for(const control of document.querySelectorAll('.plan-manage [data-configure-case]')){
+   control.disabled=plan.locked||tc?.script_kind!=='single';
+   control.dataset.id=id;
+ }
  historyButton.disabled=!tc?.repository_id;
  historyButton.dataset.id=tc?.repository_id||'';
  toggle.disabled=tc?.script_kind!=='single';
@@ -554,6 +558,11 @@ for(const type of ['click','keydown']){
    selectPlanRow(row,event);
    const toggle=row.querySelector('[data-action="toggle-plan-folder"]');
    if(!toggle||event.ctrlKey||event.metaKey||event.shiftKey||event.repeat)return;
+   if(!toggle.contains(event.target)){
+     if(type!=='click'||event.detail===0)return;
+     const folderIcon=row.querySelector('.repository-folder-name svg');
+     if(!folderIcon||event.clientX>=folderIcon.getBoundingClientRect().left)return;
+   }
    const id=row.dataset.planFolder,plan=context().plan;
    const searching=Boolean(state.planSearch?.trim());
    const collapsed=searching?state.planSearchCollapse.ids:state.planCollapsed;
@@ -561,7 +570,7 @@ for(const type of ['click','keydown']){
    if(!searching)saveFolderExpansions();
    $('#plan-case-list').innerHTML=planCaseTable(plan);
    syncCaseSelections();
-   planRows().find(item=>item.dataset.planFolder===id)?.focus({preventScroll:true});
+   planRows().find(item=>item.dataset.planFolder===id)?.querySelector('[data-action="toggle-plan-folder"]')?.focus({preventScroll:true});
  },true);
 }
 const caseListHeaders='<th data-no-translate>Modified_at</th><th data-no-translate>Feature_ID</th><th>Actions</th>';
@@ -643,7 +652,7 @@ async function planPage(project, plan) {
     state.repository=await api('/api/repository/testcases');state.repositoryFolders=await api('/api/repository/folders');
     contents=`<div class="toolbar"><h2>Add from Test Case Repository</h2>${button('Back to Plan','close-panel')}</div>${repositoryWorkspace(true,plan)}`;
   }else{
-    contents=`<div class="repository-layout plan-step-layout"><div class="repository-page-controls actions plan-tools"><label><span class="sr-only">Find Test Case</span><input id="plan-search" type="search" placeholder="Find Test Case" value="${escape(state.planSearch||'')}"></label><details class="plan-manage"><summary>Manage</summary><div>${button('View','toggle-plan-code','','aria-pressed="false" aria-controls="plan-step-preview"')}${button('Import Case','choose-import-source')}${button('New Folder','new-plan-folder')}${button('Rename Folder','rename-plan-folder')}${button('Sort Case','resort-plan-folder')}${button('Select All','plan-select-all')}${button('Delete Selected','plan-selection-delete')}${button('Check Version','plan-case-versions')}${button('Case History','plan-case-history','','disabled')}${button('Activity Log','plan-history')}</div></details>${button('Parameters','plan-case-parameters','','hidden')}</div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div><section id="plan-step-preview" aria-label="Test Case preview"><div class="plan-step-heading"><div><small class="plan-case-code"></small><h2></h2></div><div class="plan-case-info" hidden><div><time data-no-translate></time></div><div><span data-feature-id data-no-translate></span></div></div></div><div class="plan-step-scroll"></div></section></div>`;
+    contents=`<div class="repository-layout plan-step-layout"><div class="repository-page-controls actions plan-tools"><label><span class="sr-only">Find Test Case</span><input id="plan-search" type="search" placeholder="Find Test Case" value="${escape(state.planSearch||'')}"></label><details class="plan-manage"><summary>Manage</summary><div>${button('View','toggle-plan-code','','aria-pressed="false" aria-controls="plan-step-preview"')}${button('Import Case','choose-import-source')}${button('New Folder','new-plan-folder')}${button('Rename Folder','rename-plan-folder')}${button('Sort Case','resort-plan-folder')}${button('Select All','plan-select-all')}${button('Delete Selected','plan-selection-delete')}${button('Edit Case Note','edit-case-note','','data-configure-case disabled')}${button('Duplicate Configuration','duplicate-case-config','','data-configure-case disabled')}${button('Check Version','plan-case-versions')}${button('Case History','plan-case-history','','disabled')}${button('Activity Log','plan-history')}</div></details>${button('Parameters','plan-case-parameters','','hidden')}</div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div><section id="plan-step-preview" aria-label="Test Case preview"><div class="plan-step-heading"><div><small class="plan-case-code"></small><h2></h2></div><div class="plan-case-info" hidden><div><time data-no-translate></time></div><div><span data-feature-id data-no-translate></span></div></div></div><div class="plan-step-scroll"></div></section></div>`;
   }
   if(state.importSource){
     const ratio=state.importSplit??50;
@@ -953,7 +962,7 @@ async function openExecutionDialog(kind,caseId,opener){
  try{
  let html='';
  if(kind==='scope')html='<form><div class="actions"><button type="button" data-scope-all aria-label="Select all" title="Select all" class="execution-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#checkAll"/></svg></button><button type="button" data-scope-none aria-label="Clear selection" title="Clear selection" class="execution-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#clearSelection"/></svg></button></div><div class="table-wrap"><table class="execution-scope-tree"><thead><tr><th>Directory / Test Case</th></tr></thead><tbody></tbody></table></div><div class="form-actions"><button type="submit" class="primary">Save scope</button></div></form>';
- if(kind==='annotation')html=(tc.manual_override?'<p class="help">'+escape(tc.manual_override.reason||'')+'</p>':'')+'<form><fieldset '+(task.execution_active?'disabled':'')+'><div class="fields"><label class="field"><span>Status</span><select name="status">'+[['TBD','NR'],['Passed','PASS'],['C-PASS','C-PASS'],['Failed','FAIL'],['Block','Block']].map(([v,l])=>'<option value="'+v+'" '+(tc.status===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><label class="field"><span>Reason / Note for C-PASS</span><input name="reason" required></label><label class="field"><span>Bug ID</span><input name="bug_id" value="'+escape(tc.bug_id)+'"></label></div><div class="form-actions"><button type="submit" class="primary">Save annotation</button></div></fieldset></form>';
+ if(kind==='annotation')html=(tc.manual_override?'<p class="help">'+escape([tc.manual_override.case_name,tc.manual_override.reason].filter(Boolean).join(' · '))+'</p>':'')+'<form><fieldset '+(task.execution_active?'disabled':'')+'><div class="fields"><label class="field"><span>Status</span><select name="status">'+[['TBD','NR'],['Passed','PASS'],['C-PASS','C-PASS'],['Failed','FAIL'],['Block','Block']].map(([v,l])=>'<option value="'+v+'" '+(tc.status===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><label class="field"><span>Reason / Note for C-PASS</span><input name="reason" required></label><label class="field"><span>Bug ID</span><input name="bug_id" value="'+escape(tc.bug_id)+'"></label></div><div class="form-actions"><button type="submit" class="primary">Save annotation</button></div></fieldset></form>';
  if(kind==='log')html='<p class="help" data-execution-log-notice hidden>Showing the latest 65,536 characters. Export saves the complete test log.</p><pre class="log code" data-execution-log data-no-translate></pre><div data-execution-input></div>';
  if(executionDialog!==d)return;el.querySelector('.execution-dialog-body').innerHTML=html;
  if(kind==='scope')bindExecutionScope(d,plan,task);
@@ -970,6 +979,7 @@ async function loadExecutionLog(d,key){
  try{
   const data=await api('/api/tasks/'+encodeURIComponent(d.taskId)+'/testcases/'+encodeURIComponent(d.caseId)+'/logs?text_only=1');
   if(executionDialog!==d)return;
+  if(data.case_name)d.el.querySelector('.execution-dialog-header .help').textContent=context().task.name+' / '+data.case_name;
   d.logText=data.log_text||'';d.logLoadedAt=Date.now();d.el.querySelector('.execution-dialog-error').textContent='';
  }catch(error){if(executionDialog===d){d.el.querySelector('.execution-dialog-error').textContent=error.message;d.logLoadedAt=Date.now();}}
  finally{d.loadingLog=false;if(executionDialog===d)updateExecutionLog();}
@@ -1164,7 +1174,7 @@ function planOperationDialog(title, body, label, glyph, save){
  const cancel=dialog.querySelector('[data-action=repo-close]');
  const input=dialog.querySelector('input'),choice=dialog.querySelector('select');
  let pending=false;
- const validate=()=>{confirm.disabled=pending||Boolean(choice&&!choice.value)||Boolean(input&&(!input.value.trim()||input.value.trim()===input.defaultValue.trim()));};
+ const validate=()=>{confirm.disabled=pending||Boolean(choice&&!choice.value)||Boolean(input&&((!input.value.trim()&&!input.hasAttribute('data-allow-empty'))||input.value.trim()===input.defaultValue.trim()));};
  choice?.addEventListener('change',validate);
  dialog.addEventListener('cancel',event=>{if(pending)event.preventDefault();});
  dialog.addEventListener('click',event=>event.stopPropagation());
@@ -1717,19 +1727,31 @@ async function doAction(action, element) {
     if(!item)return;
     const history=await api('/api/plans/'+encodeURIComponent(plan.id)+'/testcases/'+encodeURIComponent(item.id)+'/history');
     const latest=history.entries.at(-1);
-    if(history.adopted!==item.plan_modified||latest?.modified_at!==item.repository_modified||latest.deleted_at){
+    if(history.case_note!==item.case_note||history.adopted!==item.plan_modified||latest?.modified_at!==item.repository_modified||latest.deleted_at){
       throw Error('The versions changed. Run Check Version again.');
     }
     const body=`<h3>${escape(item.name)}</h3><p>Replace this Plan copy with the Repository version?</p><p>Plan Version: ${escape(TaipeiTime.format(item.plan_modified))}<br>Rep. Version: ${escape(TaipeiTime.format(item.repository_modified))}</p><div data-update-history></div>`;
     const dialog=planOperationDialog('Update Test Case',body,'Confirm Update','confirm',async()=>{
       await api('/api/plans/'+encodeURIComponent(plan.id)+'/testcases/'+encodeURIComponent(item.id)+'/repository-update','POST',{
-        confirm:true,repository_id:item.repository_id,plan_modified:item.plan_modified,repository_modified:item.repository_modified
+        confirm:true,repository_id:item.repository_id,case_note:item.case_note,plan_modified:item.plan_modified,repository_modified:item.repository_modified
       });
       checked.updates.delete(item.id);
       toast('Test Case updated.');
     });
     renderCaseTimeline(dialog.querySelector('[data-update-history]'),item.repository_id,history.entries,history);
     return;
+  }
+  if(action==='edit-case-note'||action==='duplicate-case-config'){
+    const tc=plan.testcases.find(c=>c.id===element.dataset.id);
+    if(!tc||plan.locked)return;
+    const duplicate=action==='duplicate-case-config';
+    const body=`<p data-no-translate>${escape(tc.tc_name)}</p><label class="field"><span>Case note</span><input maxlength="255" data-allow-empty value="${escape(tc.case_note||'')}"></label>`;
+    return planOperationDialog(duplicate?'Duplicate Configuration':'Edit Case Note',body,duplicate?'Create copy':'Save note','confirm',async note=>{
+      const result=await api('/api/plans/'+encodeURIComponent(plan.id)+'/testcases/'+encodeURIComponent(tc.id)+'/configuration','POST',
+        {case_note:note,duplicate,settings_revision:tc.settings_revision});
+      state.planVersionCheck=null;
+      state.planStepFocus=result.id;
+    });
   }
   if(action==='plan-case-history'&&element.dataset.id)return openCaseTimeline(element.dataset.id);
   if(action==='plan-history')return showCaseHistory(plan);
@@ -1966,7 +1988,7 @@ async function doAction(action, element) {
     state.dirty=false;state.panel=null;await draw();toast('Repository Test Case removed.');
   }
   else if(action==='close-standard'){state.repositoryDefinition=null;await draw();}
-  else if(action==='export-case'){const c=plan.testcases.find(c=>c.id===state.caseId);download(c.tc_name+'.json',JSON.stringify({script_kind:'single',tc_name:c.tc_name,source:state.definition.source,modified_at:c.modified_at,source_created_at:c.source_created_at,source_modified_at:c.source_modified_at,settings:state.definition.settings,folder_path:c.folder_path},null,2),'application/json');}
+  else if(action==='export-case'){const c=plan.testcases.find(c=>c.id===state.caseId);download(c.tc_name+'.json',JSON.stringify({script_kind:'single',tc_name:c.tc_name,base_name:c.base_name,case_note:c.case_note,source:state.definition.source,modified_at:c.modified_at,source_created_at:c.source_created_at,source_modified_at:c.source_modified_at,settings:state.definition.settings,folder_path:c.folder_path},null,2),'application/json');}
   else if(['delete-project','delete-case'].includes(action)) {
     const type=action.split('-')[1],tc=plan?.testcases.find(c=>c.id===state.caseId);const name=type==='project'?project.name:type==='task'?task.name:tc.tc_name;
     if(!await confirmDelete(`Delete ${type}: ${name}?`,type==='case'?'This deletes the Plan Test Case and its current results and logs from every Task in this Plan.':`This permanently deletes the ${type} and its contained items, including current test evidence.`))return;

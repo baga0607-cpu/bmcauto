@@ -213,7 +213,7 @@ def generate_html_report(db_path, reports, preview_case_id=None):
                        if preview else 'm.*')
             where = ' AND m.testcase_id=?' if preview else ''
             args = (task['id'], task['plan_id'], preview_case_id) if preview else (task['id'], task['plan_id'])
-            rows = conn.execute('SELECT '+columns+',c.display_name,c.script_path,c.script_kind,c.folder_id FROM task_testcases m JOIN testcases c ON c.system_id=m.testcase_id WHERE m.task_id=? AND c.plan_id=?'+where+' ORDER BY m.position', args).fetchall()
+            rows = conn.execute('SELECT '+columns+',c.display_name,c.case_note,c.script_path,c.script_kind,c.folder_id FROM task_testcases m JOIN testcases c ON c.system_id=m.testcase_id WHERE m.task_id=? AND c.plan_id=?'+where+' ORDER BY m.position', args).fetchall()
             if preview and not rows:
                 from plan_state import StateError
                 raise StateError('Test Case is not in this Task.', 404)
@@ -244,7 +244,11 @@ def generate_html_report(db_path, reports, preview_case_id=None):
                 if area == 'report':
                     totals[status] += 1
                 text = '' if preview else test_log_text(row['log_text'], row['api_log_text'])
-                filename = str(row['display_name'] or row['testcase_id'])
+                current_name = row['display_name'] + ('_' + row['case_note'] if row['case_note'] else '')
+                evidence = manual or result
+                has_evidence = evidence or row['executed_at'] or status not in ('NR', 'Running')
+                case_name = evidence.get('case_name') or (row['display_name'] if has_evidence else current_name)
+                filename = str(case_name or row['testcase_id'])
                 filename = ''.join('_' if c in '<>:"/\\|?*' or ord(c)<32 else c for c in filename)[:100].rstrip('. ')+'__test.log'
                 actions = '<span class="muted">No Test log available</span>'
                 if preview and row['has_log']:
@@ -256,6 +260,8 @@ def generate_html_report(db_path, reports, preview_case_id=None):
                     href = escape(quote(attachment), quote=True)
                     actions = f'<a class="attachment-link" href="{href}" target="_blank" rel="noopener">Open Log attachment ↗</a><span class="muted">.log</span>'
                 notes = []
+                if manual and result.get('case_name') and result['case_name'] != case_name:
+                    notes.append('Execution evidence: '+result['case_name'])
                 if preview and row['status'] == 'Running':
                     notes.append('Execution in progress. This preview shows currently saved results. Refresh after execution finishes.')
                 if manual:
@@ -286,7 +292,7 @@ def generate_html_report(db_path, reports, preview_case_id=None):
                            '<colgroup><col class="method-step"><col><col class="method-result"></colgroup>'
                            '<tbody>'+method_body+'</tbody></table>')
                 cards.append(f'''<article class="case" id="{key}" data-status="{status}">
-<details class="case-disclosure"><summary class="case-heading"><svg class="case-chevron" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="case-title">{escape(row['display_name'] or row['testcase_id'])}</span><span class="status {status.lower()}">{status}</span></summary>
+<details class="case-disclosure"><summary class="case-heading"><svg class="case-chevron" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="case-title">{escape(case_name or row['testcase_id'])}</span><span class="status {status.lower()}">{status}</span></summary>
 <div class="case-expanded"><section class="test-data"><h3>Test Data</h3><dl class="data-fields">
 <dt>Description</dt><dd class="description">{escape(description(result,metadata))}</dd>
 {spec_field}<dt>Log</dt><dd class="case-actions">{actions}</dd></dl>

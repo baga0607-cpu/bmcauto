@@ -89,13 +89,18 @@ try:
         try: cursor.execute("ALTER TABLE testcases ADD COLUMN modified_at TEXT")
         except sqlite3.OperationalError: pass
         cursor.execute("DROP INDEX IF EXISTS uq_testcases_plan_normalized_name")
+        columns = {r[1] for r in cursor.execute("PRAGMA table_info(testcases)")}
+        if 'case_note' not in columns:
+            cursor.execute("ALTER TABLE testcases ADD COLUMN case_note TEXT NOT NULL DEFAULT ''")
+            cursor.execute("ALTER TABLE testcases ADD COLUMN note_key TEXT NOT NULL DEFAULT ''")
+            cursor.execute("DROP INDEX IF EXISTS uq_testcases_plan_name_version")
         rows = cursor.execute(
-            "SELECT system_id, plan_id, display_name, modified_at FROM testcases ORDER BY rowid"
+            "SELECT system_id, plan_id, display_name, modified_at, note_key FROM testcases ORDER BY rowid"
         ).fetchall()
         seen_normalized_names = set()
-        for system_id, existing_plan_id, display_name, modified_at in rows:
+        for system_id, existing_plan_id, display_name, modified_at, note_key in rows:
             normalized_name = _normalized_tc_name_for_schema(display_name)
-            unique_key = (existing_plan_id, normalized_name, modified_at or "")
+            unique_key = (existing_plan_id, normalized_name, note_key, modified_at or "")
             if unique_key in seen_normalized_names:
                 normalized_name = f"{normalized_name}::legacy::{system_id}"
             seen_normalized_names.add(unique_key)
@@ -776,13 +781,14 @@ def import_tc():
         s.info['plan_import_origin'] = dict(type='plan', id=origin_plan.id, name=origin_plan.name)
         meta = sc.metadata(source)
         settings = sc.validate_settings(meta, settings)
-        name = str(data.get('tc_name') or meta['name']).strip()
+        requested_name = data.get('tc_name')
+        name = original.display_name if requested_name in (None, '', original.configured_name) else str(requested_name).strip()
         if not name: raise ps.StateError('Test Case name is required')
-        if s.query(TestCase).filter_by(plan_id=plan.id, normalized_name=name.casefold()).first():
+        if s.query(TestCase).filter_by(plan_id=plan.id, normalized_name=name.casefold(),note_key=original.note_key).first():
             raise ps.StateError('A Test Case with this name already exists in the Plan', 409)
         folder = ps.resolve_folder(s, plan.id, data)
         identity = str(uuid.uuid4())
-        tc = TestCase(system_id=identity, display_name=name, plan_id=plan.id,
+        tc = TestCase(system_id=identity, display_name=name, case_note=original.case_note, plan_id=plan.id,
             script_kind='single', script_path=f'testcase_database.scripts.{identity}',
             modified_at=version, repository_id=repository_id, settings_json=json.dumps(settings))
         s.add(tc); s.flush(); ps.assign_folder(s, tc, folder)
@@ -887,7 +893,7 @@ def run_testcase():
                 single_execution = True
                 case_revision = tc.settings_revision or 0
                 case_modified_at = tc.modified_at
-                tc_name = tc.display_name
+                tc_name = tc.configured_name
             else:
                 raise ps.StateError('Step-based Test Cases are retired. Import a single .py into the Repository.', 410)
             try: environment = te.configuration(task.environment_config, require_host=True)
