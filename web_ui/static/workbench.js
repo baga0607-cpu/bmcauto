@@ -439,6 +439,9 @@ async function refreshPlanSteps(plan,selected){
  for(const row of visible)row.classList.toggle('case-preview-current',row===target);
  const mode=state.planPreviewMode||'step';
  const toggle=document.querySelector('.plan-manage [data-action="toggle-plan-code"]');
+ const historyButton=document.querySelector('.plan-manage [data-action="plan-case-history"]');
+ historyButton.disabled=!tc?.repository_id;
+ historyButton.dataset.id=tc?.repository_id||'';
  toggle.disabled=tc?.script_kind!=='single';
  toggle.setAttribute('aria-pressed',String(mode==='code'));
  toggle.title=mode==='code'?'Show test steps':'Show Python code';
@@ -640,7 +643,7 @@ async function planPage(project, plan) {
     state.repository=await api('/api/repository/testcases');state.repositoryFolders=await api('/api/repository/folders');
     contents=`<div class="toolbar"><h2>Add from Test Case Repository</h2>${button('Back to Plan','close-panel')}</div>${repositoryWorkspace(true,plan)}`;
   }else{
-    contents=`<div class="repository-layout plan-step-layout"><div class="repository-page-controls actions plan-tools"><label><span class="sr-only">Find Test Case</span><input id="plan-search" type="search" placeholder="Find Test Case" value="${escape(state.planSearch||'')}"></label><details class="plan-manage"><summary>Manage</summary><div>${button('View','toggle-plan-code','','aria-pressed="false" aria-controls="plan-step-preview"')}${button('Import Case','choose-import-source')}${button('New Folder','new-plan-folder')}${button('Rename Folder','rename-plan-folder')}${button('Sort Case','resort-plan-folder')}${button('Select All','plan-select-all')}${button('Delete Selected','plan-selection-delete')}${button('Check Version','plan-case-versions')}${button('History','plan-history')}</div></details>${button('Parameters','plan-case-parameters','','hidden')}</div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div><section id="plan-step-preview" aria-label="Test Case preview"><div class="plan-step-heading"><div><small class="plan-case-code"></small><h2></h2></div><div class="plan-case-info" hidden><div><time data-no-translate></time></div><div><span data-feature-id data-no-translate></span></div></div></div><div class="plan-step-scroll"></div></section></div>`;
+    contents=`<div class="repository-layout plan-step-layout"><div class="repository-page-controls actions plan-tools"><label><span class="sr-only">Find Test Case</span><input id="plan-search" type="search" placeholder="Find Test Case" value="${escape(state.planSearch||'')}"></label><details class="plan-manage"><summary>Manage</summary><div>${button('View','toggle-plan-code','','aria-pressed="false" aria-controls="plan-step-preview"')}${button('Import Case','choose-import-source')}${button('New Folder','new-plan-folder')}${button('Rename Folder','rename-plan-folder')}${button('Sort Case','resort-plan-folder')}${button('Select All','plan-select-all')}${button('Delete Selected','plan-selection-delete')}${button('Check Version','plan-case-versions')}${button('Case History','plan-case-history','','disabled')}${button('Activity Log','plan-history')}</div></details>${button('Parameters','plan-case-parameters','','hidden')}</div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div><section id="plan-step-preview" aria-label="Test Case preview"><div class="plan-step-heading"><div><small class="plan-case-code"></small><h2></h2></div><div class="plan-case-info" hidden><div><time data-no-translate></time></div><div><span data-feature-id data-no-translate></span></div></div></div><div class="plan-step-scroll"></div></section></div>`;
   }
   if(state.importSource){
     const ratio=state.importSplit??50;
@@ -1238,7 +1241,7 @@ function historyRows(entry,caseNames,historyDirectory){
    (description?'<pre data-no-translate>'+escape(description)+'</pre>':'')+'</div>').join('');
 }
 async function showCaseHistory(plan=null){
- const dialog=repoDialog(plan?'History · '+plan.name:'Activity Log','<p role="status">Loading…</p>');
+ const dialog=repoDialog(plan?'Activity Log · '+plan.name:'Activity Log','<p role="status">Loading…</p>');
  const body=dialog.querySelector('.repo-view-content');
  try{
    const entries=await api(plan?'/api/plans/'+encodeURIComponent(plan.id)+'/history':'/api/repository/history');
@@ -1728,6 +1731,7 @@ async function doAction(action, element) {
     renderCaseTimeline(dialog.querySelector('[data-update-history]'),item.repository_id,history.entries,history);
     return;
   }
+  if(action==='plan-case-history'&&element.dataset.id)return openCaseTimeline(element.dataset.id);
   if(action==='plan-history')return showCaseHistory(plan);
   if(action==='task-info-tab'){
     const selected=element.dataset.taskInfoTab;
