@@ -209,7 +209,7 @@ async function planEditorList(project,plan=project.plans.find(p=>p.id===activePl
    const item=project.plans.find(p=>p.id===id);
    return `<option value="${escape(id)}" ${plan?.id===id?'selected':''} data-no-translate>${escape(item.name)}</option>`;
  }).join('');
- const controls=`<div class="plan-controls"><div class="plan-current"><label for="plan-picker">Plan</label><select id="plan-picker" ${plan?'':'disabled'}>${options}</select></div>
+ const controls=`<div class="plan-controls"><div class="plan-current"><label for="plan-picker">PLAN</label><select id="plan-picker" ${plan?'':'disabled'}>${options}</select></div>
  <div class="plan-header-actions">${button('Add Plan','new-plan','','aria-haspopup="dialog"')}${button('Edit Plan','edit-plan','','aria-haspopup="dialog" '+(!plan||plan.locked?'disabled':''))}</div></div>`;
  return controls+'<section class="plan-inline-editor" aria-label="Plan workspace">'+(plan?await planPage(project,plan):empty('No Test Plans','Use Add Plan to create a Plan.'))+'</section>';
 }
@@ -436,7 +436,13 @@ async function refreshPlanSteps(plan,selected){
  const tc=plan.testcases.find(c=>c.id===target?.dataset.planCase);
  const id=tc?.id||'';
  for(const row of visible)row.classList.toggle('case-preview-current',row===target);
- if(panel.dataset.caseId===id)return;
+ const mode=state.planPreviewMode||'step';
+ const toggle=document.querySelector('.plan-manage [data-action="toggle-plan-code"]');
+ toggle.disabled=tc?.script_kind!=='single';
+ toggle.setAttribute('aria-pressed',String(mode==='code'));
+ toggle.title=mode==='code'?'Show test steps':'Show Python code';
+ if(panel.dataset.caseId===id&&panel.dataset.mode===mode)return;
+ panel.dataset.mode=mode;
  panel.dataset.caseId=id;
  const name=tc?.tc_name||'Select a Test Case';
  const match=/^([A-Za-z]+(?:-\d+)+)\s+(.+)$/.exec(name);
@@ -449,7 +455,7 @@ async function refreshPlanSteps(plan,selected){
    info.querySelector('[data-feature-id]').textContent=String(feature??'').trim()||'—';
  };
  showInfo(tc?.source_modified_at,tc?.feature_id);
- const parameters=panel.querySelector('[data-action="plan-case-parameters"]');
+ const parameters=document.querySelector('.plan-tools > [data-action="plan-case-parameters"]');
  parameters.hidden=!(tc?.parameter_count>0&&tc.script_kind==='single');
  parameters.dataset.id=id;
  parameters.title=parameters.hidden?'Parameters':`Parameters (${tc.parameter_count})`;
@@ -460,12 +466,18 @@ async function refreshPlanSteps(plan,selected){
  panel.querySelector('.plan-step-scroll').scrollTop=0;
  if(!tc){body.replaceChildren();return;}
  if(tc.script_kind!=='single'){message('No case.py definition available.');return;}
- message('Loading steps…');
+ message(mode==='code'?'Loading code…':'Loading steps…');
  try{
    const definition=await api('/api/plans/'+encodeURIComponent(plan.id)+'/testcases/'+encodeURIComponent(id)+'/definition');
-   if(!panel.isConnected||panel.dataset.caseId!==id)return;
+   if(!panel.isConnected||panel.dataset.caseId!==id||panel.dataset.mode!==mode)return;
    const meta=definition.metadata;
    showInfo(meta.modified_at??definition.source_modified_at,meta.feature_id??meta.Feature_ID??tc.feature_id);
+   if(mode==='code'){
+     const pre=document.createElement('pre');
+     pre.textContent=definition.source;
+     body.replaceChildren(pre);
+     return;
+   }
    const rows=planMethodRows(meta.test_method);
    if(!rows.length){message('No test steps declared in case.py.');return;}
    const groups=[];
@@ -476,7 +488,7 @@ async function refreshPlanSteps(plan,selected){
        : '<div class="plan-action-label">'+escape(step)+'</div><h3>'+escape(description)+'</h3>');
    }
    body.innerHTML=groups.map(parts=>'<section class="plan-reading-step">'+parts.join('')+'</section>').join('');
- }catch(error){if(panel.isConnected&&panel.dataset.caseId===id)message(error.message);}
+ }catch(error){if(panel.isConnected&&panel.dataset.caseId===id&&panel.dataset.mode===mode)message(error.message);}
 }
 function selectablePlanKeys(){
  const keys=state.planSearch?.trim()?planRows().map(planRowKey):listSelectionItems('plan').map(item=>item.kind+':'+item.id);
@@ -627,7 +639,7 @@ async function planPage(project, plan) {
     state.repository=await api('/api/repository/testcases');state.repositoryFolders=await api('/api/repository/folders');
     contents=`<div class="toolbar"><h2>Add from Test Case Repository</h2>${button('Back to Plan','close-panel')}</div>${repositoryWorkspace(true,plan)}`;
   }else{
-    contents=`<div class="repository-layout plan-step-layout"><div class="repository-page-controls actions plan-tools"><label><span class="sr-only">Find Test Case</span><input id="plan-search" type="search" placeholder="Find Test Case" value="${escape(state.planSearch||'')}"></label><details class="plan-manage"><summary>Manage</summary><div>${button('Import Case','choose-import-source')}${button('New Folder','new-plan-folder')}${button('Rename Folder','rename-plan-folder')}${button('Sort Case','resort-plan-folder')}${button('Select All','plan-select-all')}${button('Delete Selected','plan-selection-delete')}${button('Check Version','plan-case-versions')}${button('History','plan-history')}</div></details></div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div><section id="plan-step-preview" aria-label="Test Case preview"><div class="plan-step-heading"><div><small class="plan-case-code"></small><h2></h2></div><div class="plan-case-info" hidden><div><time data-no-translate></time></div><div><span data-feature-id data-no-translate></span></div></div>${button('Parameters','plan-case-parameters','','hidden')}</div><div class="plan-step-scroll"></div></section></div>`;
+    contents=`<div class="repository-layout plan-step-layout"><div class="repository-page-controls actions plan-tools"><label><span class="sr-only">Find Test Case</span><input id="plan-search" type="search" placeholder="Find Test Case" value="${escape(state.planSearch||'')}"></label><details class="plan-manage"><summary>Manage</summary><div>${button('View','toggle-plan-code','','aria-pressed="false" aria-controls="plan-step-preview"')}${button('Import Case','choose-import-source')}${button('New Folder','new-plan-folder')}${button('Rename Folder','rename-plan-folder')}${button('Sort Case','resort-plan-folder')}${button('Select All','plan-select-all')}${button('Delete Selected','plan-selection-delete')}${button('Check Version','plan-case-versions')}${button('History','plan-history')}</div></details>${button('Parameters','plan-case-parameters','','hidden')}</div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div><section id="plan-step-preview" aria-label="Test Case preview"><div class="plan-step-heading"><div><small class="plan-case-code"></small><h2></h2></div><div class="plan-case-info" hidden><div><time data-no-translate></time></div><div><span data-feature-id data-no-translate></span></div></div></div><div class="plan-step-scroll"></div></section></div>`;
   }
   if(state.importSource){
     const ratio=state.importSplit??50;
@@ -1798,6 +1810,10 @@ async function doAction(action, element) {
   else if(action==='select-plan-folder'){
     if(!discard())return;state.dirty=false;
     state.planFolder=element.dataset.id;state.planRename=null;$('#plan-case-list').innerHTML=planCaseTable(plan);syncCaseSelections();
+  }
+  else if(action==='toggle-plan-code'){
+    state.planPreviewMode=state.planPreviewMode==='code'?'step':'code';
+    await refreshPlanSteps(plan,planSelection());
   }
   else if(['plan-case-parameters','plan-case-source'].includes(action)){await openPlanCaseDialog(plan,element.dataset.id,action==='plan-case-source');}
   else if(action==='close-plan-case'){if(!discard())return;state.dirty=false;state.caseId=null;await draw();}

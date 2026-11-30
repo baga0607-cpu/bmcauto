@@ -922,7 +922,12 @@ body.plan-workspace #workspace .repository-layout.plan-step-layout{display:grid;
 .plan-step-layout #plan-case-list #repository-table tr[data-plan-case]>td{padding-block:.5px}
 body.plan-workspace .plan-step-layout #plan-case-list #repository-table tbody tr>td:first-child{padding-left:calc(6px + var(--depth,0)*var(--case-tree-indent))}
 body.plan-workspace .plan-step-layout>.plan-tools{grid-area:1/1;margin:0;min-width:0}
-.plan-step-layout>.plan-tools label{min-width:0;flex:0 1 12rem}
+body.plan-workspace .plan-step-layout>.plan-tools{display:flex;flex-wrap:nowrap;gap:4px;padding-inline:5px}
+.plan-step-layout>.plan-tools>label{width:136px;flex:none}
+.plan-header-actions>button,.plan-tools>.plan-manage>summary,.plan-tools>[data-action="plan-case-parameters"]{box-sizing:border-box;width:88px;flex:none;text-align:center}
+body.plan-workspace .plan-step-layout>.plan-tools input[type=search]{box-sizing:border-box;width:100%;min-width:0;padding-inline:6px}
+.plan-step-layout>.plan-tools>:is(details,button){flex:none;white-space:nowrap}
+body.plan-workspace .plan-step-layout>.plan-tools :is(summary,button[data-action="plan-case-parameters"]){padding-inline:6px;font-size:13px}
 
 body.plan-workspace .plan-step-layout>.plan-tools input[type=search]{width:100%;border-radius:999px;padding-inline:14px}
 body.plan-workspace .plan-step-layout #plan-case-list #repository-table{min-width:0}
