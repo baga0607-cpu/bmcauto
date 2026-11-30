@@ -222,6 +222,21 @@ class PlanHistory(Base):
     changes = Column(Text, nullable=False)
 
 
+class CaseHistoryEntry(Base):
+    __tablename__ = 'case_history_entries'
+    repository_id = Column(String(36), primary_key=True)
+    # Empty string identifies the sole undated legacy baseline.
+    modified_at = Column(String(50), primary_key=True)
+    modify_from = Column(String(50))
+    name = Column(String(255), nullable=False)
+    kind = Column(String(16), nullable=False)
+    summary = Column(Text, nullable=False)
+    source = Column(Text, nullable=False)
+    recorded_at = Column(String(50), nullable=False)
+    deleted_at = Column(String(50))
+    deletion_reason = Column(Text)
+
+
 class RepositoryHistory(Base):
     __tablename__ = 'repository_history'
     id = Column(Integer, primary_key=True)

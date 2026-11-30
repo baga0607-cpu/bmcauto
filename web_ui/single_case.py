@@ -15,6 +15,8 @@ from models import CaseListOrder, RepositoryHistory, RepositoryCase, RepositoryF
 import plan_state as ps
 import repository_tree as rt
 import case_order as co
+import case_history as ch
+from models import CaseHistoryEntry
 
 
 def metadata(source):
@@ -42,6 +44,12 @@ def metadata(source):
             meta[key] = normalize_source_time(meta[key], key)
     if meta.get('created_at') and meta.get('modified_at') and meta['modified_at'] < meta['created_at']:
         raise ps.StateError('TEST_CASE.modified_at cannot precede created_at.')
+    if 'modify_from' in meta:
+        meta['modify_from'] = normalize_source_time(meta['modify_from'], 'modify_from')
+    if 'change_summary' in meta:
+        summary = meta['change_summary']
+        if not isinstance(summary, list) or any(not isinstance(x, str) or not x.strip() for x in summary):
+            raise ps.StateError('TEST_CASE.change_summary must be a list of nonblank strings.')
     parameters = meta.get('parameters', {})
     if not isinstance(parameters, dict):
         raise ps.StateError('TEST_CASE.parameters must be a dictionary')
@@ -247,6 +255,9 @@ def register(app, runtime):
                         after = repository_snapshot(session)
                         changes = [dict(item=i, before=before.get(i), after=after.get(i))
                                    for i in sorted(before.keys() | after.keys()) if before.get(i) != after.get(i)]
+                        for identity in before.keys() - after.keys():
+                            if 'version' in before[identity]:
+                                ch.archive(session, identity, before[identity]['version'], data.get('reason'))
                         if changes:
                             session.add(RepositoryHistory(recorded_at=datetime.now(timezone.utc).isoformat(),
                                         operation=data.get('action') if fn.__name__ == 'repository_batch' else fn.__name__.removeprefix('repository_'),
@@ -280,6 +291,7 @@ def register(app, runtime):
         row = RepositoryCase(id=str(uuid.uuid4()), name=meta['name'].strip(),
                              modified_at=meta.get('modified_at'), source_text=source)
         s.add(row); s.flush()
+        ch.capture(s, row, meta, 'import')
         folder=ps.require(s,RepositoryFolder,data.get('folder_id') or rt.ROOT)
         s.add(RepositoryFolderCase(repository_id=row.id,folder_id=folder.id))
         s.flush()
@@ -343,12 +355,51 @@ def register(app, runtime):
         return jsonify([dict(time=r.recorded_at, operator=r.operator, operation=r.operation,
                              changes=json.loads(r.changes)) for r in rows])
 
+    @route('/api/repository/case-histories', ['GET'])
+    def case_history_directory(s, data):
+        rows = s.query(CaseHistoryEntry.repository_id, CaseHistoryEntry.name, CaseHistoryEntry.deleted_at
+                       ).order_by(CaseHistoryEntry.repository_id, CaseHistoryEntry.modified_at)
+        cases = {}
+        for identity, name, deleted in rows:
+            case = cases.setdefault(identity, dict(id=identity, names=[]))
+            if name not in case['names']:
+                case['names'].append(name)
+            case.update(name=name, deleted=bool(deleted))
+        return jsonify(list(cases.values()))
+
+    @route('/api/repository/testcases/<repository_id>/history', ['GET'])
+    def case_timeline(s, data, repository_id):
+        return jsonify(ch.timeline(s, repository_id))
+
+    @route('/api/plans/<plan_id>/testcases/<tc_id>/history', ['GET'])
+    def plan_case_history(s, data, plan_id, tc_id):
+        tc = ps.require(s, TestCase, tc_id)
+        if tc.plan_id != plan_id or tc.script_kind != 'single':
+            raise ps.StateError('Test Case is unavailable in this Plan.', 404)
+        records = ch.timeline(s, tc.repository_id)
+        source = script_file(runtime['MAIN_PROGRAM_DIR'], tc).read_text(encoding='utf-8')
+        latest = ch.entries(s, tc.repository_id).order_by(None).order_by(CaseHistoryEntry.modified_at.desc()).first()
+        return jsonify(entries=records, adopted=metadata(source).get('modified_at'),
+                       diff=ch.diff(source, latest.source))
+
+    @route('/api/repository/testcases/<repository_id>/replacement-preview', ['POST'])
+    def replacement_preview(s, data, repository_id):
+        row = ps.require(s, RepositoryCase, repository_id)
+        meta = validate_replacement(row, data.get('source'))
+        return jsonify(metadata=meta, diff=ch.diff(row.source_text, data['source']))
+
     @route('/api/repository/testcases/<repository_id>', ['PUT'])
     def repository_replace(s, data, repository_id):
         row = ps.require(s, RepositoryCase, repository_id)
         if 'previous_modified_at' not in data or data['previous_modified_at'] != row.modified_at:
             raise ps.StateError('The Test Case changed. Reopen the replacement dialog.', 409)
         source = data.get('source')
+        meta = validate_replacement(row, source)
+        row.name, row.source_text, row.modified_at = meta['name'].strip(), source, meta['modified_at']
+        ch.capture(s, row, meta, 'replace')
+        return jsonify(id=row.id, name=row.name, modified_at=row.modified_at)
+
+    def validate_replacement(row, source):
         if not isinstance(source, str):
             raise ps.StateError('Choose a Python file.')
         if source == row.source_text:
@@ -357,8 +408,11 @@ def register(app, runtime):
         stamp = meta.get('modified_at')
         if not stamp or (row.modified_at and stamp <= row.modified_at):
             raise ps.StateError('Update TEST_CASE.modified_at to a later modification time.', 409)
-        row.name, row.source_text, row.modified_at = meta['name'].strip(), source, stamp
-        return jsonify(id=row.id, name=row.name, modified_at=row.modified_at)
+        if 'modify_from' not in meta or meta['modify_from'] != row.modified_at:
+            raise ps.StateError(f"Base mismatch: modify_from={meta.get('modify_from')}; current modified_at={row.modified_at}.", 409)
+        if not meta.get('change_summary'):
+            raise ps.StateError('Provide at least one change_summary item.')
+        return meta
 
     def copy_case(s,row,plan_id,folder,paths):
         identity=str(uuid.uuid4());meta=metadata(row.source_text)
@@ -426,6 +480,15 @@ def register(app, runtime):
                 meta = metadata(source)
                 item['plan_modified'] = meta.get('modified_at')
                 reference = s.get(RepositoryCase, tc.repository_id) if tc.repository_id else None
+                history = ch.entries(s, tc.repository_id).with_entities(
+                    CaseHistoryEntry.modified_at, CaseHistoryEntry.kind, CaseHistoryEntry.deleted_at).all()
+                local = item['plan_modified']
+                item['has_history'] = bool(history)
+                item['history_complete'] = bool(local and any(stamp == local for stamp, _, _ in history))
+                item['pending_count'] = sum(1 for stamp, kind, _ in history if local and stamp > local and kind == 'replace')
+                if history and history[-1].deleted_at:
+                    item.update(status='Source deleted', repository_modified=history[-1].modified_at or None)
+                    continue
                 if reference is None:
                     item['status'] = 'Not in repository'
                     continue

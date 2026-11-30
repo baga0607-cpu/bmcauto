@@ -19,6 +19,8 @@ TEST_CASE = {
     "description": "Verify that a GET request to the service root returns HTTP 200.",
     "created_at": "2026-11-23T09:00:00+08:00",
     "modified_at": "2026-11-23T09:00:00+08:00",
+    "modify_from": None,
+    "change_summary": [],
     "command_routes": {
         "bmc_redfish": {
             "from": "bmcagent",
@@ -63,11 +65,33 @@ def run(ctx):
 | `name` | 必填 | 英文顯示名稱。 |
 | `automation` | 新建 Case 必填 | 依測試方法需要的人員參與程度，填 `automatic`、`semi_automatic` 或 `manual`。 |
 | `description` | 必填 | 英文測試目的。報告會印出這段內容。 |
-| `created_at`、`modified_at` | 兩者必填 | 作者填寫台北時間，以含 `+08:00` 的 ISO 8601 字串保存。新建來源檔時兩者相同。直接編輯來源檔時，保留 `created_at` 並更新 `modified_at`。透過 Plan 編輯器儲存時保留原建立時間，修改時間的處理見第 5 節。 |
+| `created_at`、`modified_at` | 兩者必填 | 作者填寫台北時間，以含 `+08:00` 的 ISO 8601 字串保存。新建來源檔時兩者相同。直接編輯來源檔時，保留 `created_at` 並更新 `modified_at`。從 Repository 複製到 Plan 或在 Plan 之間複製時沿用來源時間。 |
 | `spec_ref` | 有文件化設計來源時必填 | 英文字串清單。列出規範或設計文件名稱／編號，可取得時附版本與章節；每個引用章節各列一項。來源屬於整個 Case，無須逐一對應 Checkpoint。 |
 | `environments` | 需要其他機器的 shell 時必填 | 宣告如何取得具名環境，例如從 BMCAgent 經 SSH 登入 Console Server。全程由本機發送時可省略。 |
 | `command_routes` | 任一執行分支會發送命令或請求時必填 | 每條路徑有唯一字典鍵，必填 `from`、`to`、`method`，其餘依介面決定。只在錯誤復原分支使用的路徑也要宣告。 |
 | `test_method` | 必填 | 有順序的清單，每項代表一個步驟，涵蓋驗證、操作和單純記錄資料的步驟。 |
+
+### Case History 與 Replace
+
+Import 建立新的 Repository ID，即使案例名稱相同也各自保存歷史。更新既有案例時，選取原案例並使用 Replace。作者在來源檔填寫以下欄位，平台會顯示唯讀摘要與差異供上傳者確認。
+
+| 欄位 | 填寫方式 |
+|---|---|
+| `modify_from` | 新建案例填 `None`。修改已收錄的案例時，直接複製取檔時的 `modified_at`，保留時區與完整小數秒。 |
+| `change_summary` | 新建案例可填空清單。Replace 時至少填一項非空白英文字串，每項描述改了什麼、哪些測試情境受影響，必要時說明是否重跑。 |
+
+例如作者從 11/20 的 Case 開始，在 11/23 改步驟、11/25 改判定，期間尚未交付。保留原 `created_at`，本次交付可填：
+
+```python
+"modify_from": "2026-11-20T09:30:00.123456+08:00",
+"modified_at": "2026-11-25T16:40:00+08:00",
+"change_summary": [
+    "Correct the field name in Step 2. The execution flow is unchanged.",
+    "Accept an absent optional field. Rerun cases that failed on its absence.",
+],
+```
+
+同一次交付沿用取檔時的基底並累積摘要。成功 Replace 後，下一次改動才以本次收錄的時間為基底。若基底不符，請核對測項庫中間的差異並整合到最新來源。舊 Case 第一次 Replace 也使用原有修改時間；僅當庫內原檔缺少修改時間時，明填 `modify_from = None`，補上新的修改時間與本次摘要。平台會保留未知基底的紀錄。
 
 ### 時戳與台北時間
 
@@ -172,7 +196,7 @@ RF-01-002 Step 1 若同來源 302 後取得 200，操作的 `actual` 只填 `{"f
 
 以下是新版平台契約，實作進度見第 6 節。
 
-**Plan 編輯器的修改時間。** 在現行 Plan 編輯器儲存已變更的 Python 來源時，平台更新 `modified_at`，並檢查 `created_at` 與原始值一致。
+**Plan 的修改時間。** 查看 Python 或儲存 Plan 參數沿用原始碼的 `modified_at`。
 
 **連線生命週期。** BMCAgent 在建立或重建連線時解析路徑引用，從 Task Connection 取用設定與帳密。指定的 port 缺值時，平台回報該路徑的受阻原因。一般 Console 路徑由平台 SSH 登入 Console Server，執行 `telnet 0 <Console Port>` 並辨認畫面；已有 DUT shell 時直接使用，看到登入提示才登入。若步驟要驗證登入行為，平台將該次嘗試留給步驟控制。Case 結束或發生例外時，平台釋放其建立的連線。
 

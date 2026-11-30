@@ -24,6 +24,7 @@ from models import Base, TestCase, PlanSubfolder, Task, TaskTestCase, Project, P
 import sqlite3
 import plan_state as ps
 import plan_history
+import case_history as ch
 import single_case as sc
 from taipei_time import TAIPEI
 from case_log import CaseLog, PrintLogWriter, open_log_files
@@ -206,6 +207,7 @@ DbSession = sessionmaker(bind=engine)
 # V9: 確保新 Schema 的欄位存在（冪等，安全可重複執行）
 try:
     Base.metadata.create_all(engine)
+    ch.bootstrap(engine)
 except Exception as _e:
     raise
 

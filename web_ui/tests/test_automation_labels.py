@@ -30,7 +30,7 @@ class AutomationLabelsTest(unittest.TestCase):
    self.assertEqual(self.definition(tc)['metadata']['automation'],mode)
    case=self.client.get('/api/tasks/task1/summary').get_json()['testcases'][0]
    self.assertEqual(case['automation'],mode)
-   self.client.delete('/api/repository/testcases/'+repo['id'],json={'confirm':True})
+   self.assertEqual(self.client.delete('/api/repository/testcases/'+repo['id'],json={'confirm':True,'reason':'Retired'}).status_code,200)
    case=self.client.get('/api/tasks/task1/summary').get_json()['testcases'][0]
    self.assertEqual(case['automation'],mode)
    plan=self.client.get('/api/projects').get_json()['projects'][0]['plans'][0]

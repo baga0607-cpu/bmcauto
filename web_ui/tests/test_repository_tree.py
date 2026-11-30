@@ -30,7 +30,7 @@ class RepositoryTreeTest(unittest.TestCase):
   self.assertEqual(tc['folder_path'],'A/B/C')
   before=self.client.get('/api/plans/a/testcases/'+tc['id']+'/definition').get_json()
   self.assertEqual(self.client.delete('/api/repository/folders/'+b['id'],json={}).status_code,400)
-  result=self.client.delete('/api/repository/folders/'+b['id'],json={'confirm':True});self.assertEqual(result.status_code,200,result.get_json());self.assertEqual(result.get_json()['removed_cases'],1)
+  result=self.client.delete('/api/repository/folders/'+b['id'],json={'confirm':True,'reason':'Retired'});self.assertEqual(result.status_code,200,result.get_json());self.assertEqual(result.get_json()['removed_cases'],1)
   self.assertEqual(self.client.get('/api/repository/testcases').get_json(),[])
   self.assertEqual(self.client.get('/api/plans/a/testcases/'+tc['id']+'/definition').get_json(),before)
   self.assertFalse(any(r['id'] in (b['id'],c['id']) for r in self.rows()))
@@ -56,7 +56,7 @@ class RepositoryTreeTest(unittest.TestCase):
   self.assertEqual(self.client.post('/api/repository/batch',json={**data,'action':'delete'}).status_code,400)
   self.assertEqual(self.client.post('/api/repository/batch',json={**data,'action':'move','folder_id':b['id']}).status_code,409)
   r=self.client.post('/api/repository/batch',json={**data,'action':'move','folder_id':target['id']});self.assertEqual(r.status_code,200,r.get_json());self.assertEqual(r.get_json()['moved_folders'],1)
-  r=self.client.post('/api/repository/batch',json={**data,'action':'delete','confirm':True});self.assertEqual(r.status_code,200,r.get_json());self.assertEqual(r.get_json()['removed_cases'],1)
+  r=self.client.post('/api/repository/batch',json={**data,'action':'delete','confirm':True,'reason':'Retired'});self.assertEqual(r.status_code,200,r.get_json());self.assertEqual(r.get_json()['removed_cases'],1)
   self.assertEqual(self.client.get('/api/repository/testcases').get_json(),[])
  def test_only_committed_repository_changes_enter_history(self):
   f=self.create('Original')
@@ -81,7 +81,7 @@ class RepositoryTreeTest(unittest.TestCase):
   self.assertIn('identical',response.get_json()['error'])
   self.assertEqual(self.client.get(url).get_json(),before)
   self.assertEqual(self.client.get('/api/repository/history').get_json(),history)
-  self.assertEqual(self.client.put(url,json={**data,'source':data['source'].replace("'name':", "'modified_at': '2026-01-01T00:00:00Z', 'name':")}).status_code,200)
+  self.assertEqual(self.client.put(url,json={**data,'source':data['source'].replace("'name':", "'modify_from':None,'change_summary':['Update case'],'modified_at': '2026-01-01T00:00:00Z', 'name':")}).status_code,200)
 
  def test_keep_descendant_cases_and_replacement_history(self):
   parent=self.create('Parent');nested=self.create('Child',parent['id'])
@@ -89,7 +89,7 @@ class RepositoryTreeTest(unittest.TestCase):
   self.client.put(url+'/folder',json={'folder_id':nested['id']})
   copied=self.client.post('/api/plans/a/repository/testcases',json={'repository_id':identity}).get_json()['id']
   old=self.client.get(url).get_json()
-  data={'source':old['source'].replace("'name':", "'modified_at': '2026-01-01T00:00:00Z', 'name':").replace('Service entry','Updated entry'),'previous_modified_at':old['modified_at']}
+  data={'source':old['source'].replace("'name':", "'modify_from':None,'change_summary':['Update case'],'modified_at': '2026-01-01T00:00:00Z', 'name':").replace('Service entry','Updated entry'),'previous_modified_at':old['modified_at']}
   self.assertEqual(self.client.put(url,json=data).status_code,200)
   self.assertEqual(self.client.put(url,json=data).status_code,409)
   result=self.client.post('/api/repository/batch',json={'action':'delete','confirm':True,'keep_cases':True,'folder_ids':[parent['id'],nested['id']]})

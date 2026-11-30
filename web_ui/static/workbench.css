@@ -850,7 +850,7 @@ body:is(.plan-workspace,.plan-list-workspace) #workspace{height:100dvh;min-heigh
 
 :is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table) tr.repo-selected>td{background:var(--selected,#d6e8fa)}
 .repository-page #repository-table tr{user-select:none}
-.repo-operation{max-inline-size:min(900px,90vw);max-block-size:82vh;overflow:auto}
+.repo-operation{--repo-operation-width:min(900px,90vw);max-inline-size:var(--repo-operation-width);max-block-size:82vh;overflow:auto}
 .repo-operation header{display:flex;align-items:center;justify-content:space-between;gap:2rem}
 .repo-operation pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .history-change{margin-block-start:.35rem;overflow-wrap:anywhere}
@@ -1039,3 +1039,16 @@ button[aria-expanded=true] .plan-folder-toggle-icon{transform:rotate(90deg)}
     [data-scroll-active],*:hover:not(:has(:hover)),*:focus-visible{scrollbar-color:var(--scroll-thumb) transparent}
   }
 }
+
+.repository-tools .repo-include-deleted,.repository-tools .repo-activity-log{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.repository-tools .repo-activity-log svg{width:16px;height:16px}
+
+.case-history-identity{display:flex;align-items:baseline;gap:.5rem;margin:.5rem 0 1rem;white-space:nowrap;overflow-x:auto}
+.case-history-identity strong{margin-inline-end:.75rem}
+.case-history-table{width:100%;table-layout:fixed}
+.case-history-table th:first-child{width:12rem}
+.case-history-table th:last-child{width:6.5rem}
+.case-history-table td{vertical-align:top;overflow-wrap:anywhere}
+.case-history-table ul{margin:0;padding-inline-start:1.25rem}
+.case-history-table tr[hidden]{display:none}
+dialog.repo-footer-dialog[open]:has(>[data-update-history]){max-inline-size:var(--repo-operation-width);grid-template-columns:minmax(0,1fr)}

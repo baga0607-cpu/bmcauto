@@ -69,7 +69,7 @@ class SourceCreatedAtTest(unittest.TestCase):
         repository = '/api/repository/testcases'
         self.repository = self.client.post(repository, json={'source': source}).get_json()
         tc = self.add_case()
-        replacement = source.replace(first, second)
+        replacement = source.replace(first, second).replace("'name':", f"'modify_from': '{first}', 'change_summary': ['Update checks'], 'name':")
         self.client.post(repository, json={'source': replacement})
         def status():
             return self.client.get('/api/plans/a/case-versions').get_json()[0]['status']
@@ -79,8 +79,8 @@ class SourceCreatedAtTest(unittest.TestCase):
         self.assertEqual(self.client.put(target, json=payload).status_code, 200)
         self.assertEqual(self.client.put(target, json=payload).status_code, 409)
         self.assertEqual(status(), 'Repository update available')
-        self.client.delete(target, json={'confirm': True})
-        self.assertEqual(status(), 'Not in repository')
+        self.client.delete(target, json={'confirm': True,'reason':'Retired'})
+        self.assertEqual(status(), 'Source deleted')
 
     def test_update_requires_confirmation_and_updates_only_checked_copy(self):
         source = fixtures.SOURCE.replace("'name':", "'modified_at': '2026-01-01T00:00:00Z', 'name':")
@@ -90,7 +90,7 @@ class SourceCreatedAtTest(unittest.TestCase):
         settings = dict(self.definition(tc)['settings'], expected=204)
         self.update(tc, {'settings': settings, 'settings_revision': 0})
         target = '/api/repository/testcases/' + self.repository['id']
-        newer = source.replace('2026-01-01','2026-02-01').replace('\n', '\r\n')
+        newer = source.replace('2026-01-01','2026-02-01').replace("'name':", "'modify_from':'2026-01-01T00:00:00Z','change_summary':['Update checks'],'name':").replace('\n', '\r\n')
         self.assertEqual(self.client.put(target, json={'source': newer,
             'previous_modified_at': tc['modified_at']}).status_code, 200)
         check = self.client.get('/api/plans/a/case-versions').get_json()[0]

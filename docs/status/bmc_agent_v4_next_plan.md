@@ -184,3 +184,5 @@ Latest delivery: [Edit Task mandatory History](2026-10-22-edit-task-history.md).
 2026-11-13: Approved report spacing refinements deployed; see [handoff](2026-11-13-report-spacing.md).
 
 2026-11-13: Cross-chat Note/RF-01-011 changes integrated; deployment and installed-case synchronization remain pending. See [handoff](2026-11-13-cross-chat-integration.md).
+
+2026-11-30 · [Case History 實作與隔離驗證](2026-11-30-case-history.md)。
