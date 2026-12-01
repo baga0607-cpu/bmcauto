@@ -7,7 +7,7 @@ function setup(){
  const state={repositoryFolders:[{id:'root',is_root:true,parent_id:null},{id:'f',parent_id:'root'},{id:'child',parent_id:'f'},{id:'g',parent_id:'root'}],repository:[{id:'a',folder_id:'f'},{id:'b',folder_id:'f'}]};
  const c=vm.createContext({document:{addEventListener:(name,fn)=>listeners[name]=fn},$$:()=>nodes,state,context:()=>({plan})});vm.runInContext(code,c);
  function node(dataset){const n={dataset,getBoundingClientRect:()=>({top:100,height:40}),removeAttribute(name){delete this.dataset[name.replace(/^data-/, '').replace(/-([a-z])/g,(_,x)=>x.toUpperCase())];},contains:()=>false};nodes.push(n);return n;}
- function fire(type,n,y=120,source=false){const e={target:{closest:sel=>sel==='.import-source-pane'?(source?{}:null):n},clientY:y,dataTransfer:{},preventDefault(){this.prevented=true;}};listeners[type](e);return e;}
+ function fire(type,n,y=120,source=false){const e={target:{closest:sel=>sel==='.import-source-pane'?(source?{}:null):n},clientY:y,dataTransfer:{},preventDefault(){this.prevented=true;}};e.done=listeners[type](e);return e;}
  return {c,plan,state,node,fire,listeners};
 }
 test('dragenter accepts folders and shows inside frame; dragend removes all frames',()=>{
@@ -33,3 +33,16 @@ test('Plan insertion frame, root target, execution lock and read-only source',()
  const root=x.node({planFolder:''});assert.equal(x.fire('dragenter',root).prevented,true);assert.equal(root.dataset.drop,'inside');
  x.plan.locked=true;assert.equal(x.fire('dragover',n).prevented,undefined);
 });
+for(const [position,y] of [['before',105],['after',135],['inside',120]]){
+ test('Plan folder drop '+position+' preserves or reveals the target as appropriate',async()=>{
+  const x=setup(),target=x.node({planFolder:'f'});
+  x.state.planCollapsed=new Set(['f','child']);
+  let request;
+  Object.assign(x.c,{api:async(url,method,data)=>{request=data;},saveFolderExpansions(){},refresh(){},toast(){}});
+  vm.runInContext("planDrag={kind:'folder',id:'g',planId:'p'}",x.c);
+  await x.fire('drop',target,y).done;
+  assert.equal(request.insertion||'inside',position);
+  assert.equal(x.state.planCollapsed.has('f'),position!=='inside');
+  assert.ok(x.state.planCollapsed.has('child'));
+ });
+}

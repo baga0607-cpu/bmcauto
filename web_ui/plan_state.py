@@ -12,11 +12,13 @@ import task_environment as te
 import shutil
 import time
 import uuid
+from collections import defaultdict
+from itertools import groupby
 from datetime import datetime, timezone
 from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.orm import Session, defer
-from models import Base, PlanFolder, ProjectPlan, TestCase, Task, TaskTestCase, Category, PlanSubfolder, RepositoryCase
+from models import Base, PlanFolder, ProjectPlan, TestCase, Task, TaskTestCase, Category, PlanSubfolder, RepositoryCase, CaseListOrder
 
 class StateError(ValueError):
     def __init__(self, message, code=400):
@@ -722,10 +724,28 @@ def install_routes(app, runtime):
     @route('/api/plans/<plan_id>/testcases/resort',['POST'])
     def current_case_resort(s,data,plan_id):
         unlocked(s,plan_id)
-        folder_id=data.get('folder_id')
+        folder_id=data.get('folder_id') or None
         if folder_id and require(s,PlanFolder,folder_id).plan_id!=plan_id: raise StateError('Folder belongs to another Plan')
-        co.reset(s,'plan:'+plan_id,folder_id)
-        normalize(co.plan_rows(s,plan_id,s.query(TestCase).filter_by(plan_id=plan_id,folder_id=folder_id).all()))
+        children=defaultdict(list)
+        for folder in s.query(PlanFolder).filter_by(plan_id=plan_id):
+            children[folder.parent_id].append(folder)
+        pending=[folder_id]
+        sorted_folders=[]
+        while pending:
+            parent=pending.pop()
+            sorted_folders.append(parent)
+            folders=children[parent]
+            normalize(sorted(folders,key=lambda f:(co.natural_key(f.name),f.id)))
+            pending.extend(f.id for f in folders)
+
+        overrides=s.query(CaseListOrder).filter_by(scope='plan:'+plan_id)
+        cases=s.query(TestCase).filter_by(plan_id=plan_id)
+        if folder_id is not None:
+            overrides=overrides.filter(CaseListOrder.folder.in_(sorted_folders))
+            cases=cases.filter(TestCase.folder_id.in_(sorted_folders))
+        overrides.delete(synchronize_session=False)
+        for _,rows in groupby(co.plan_rows(s,plan_id,cases),key=lambda tc:tc.folder_id):
+            normalize(rows)
         s.commit(); return jsonify(status='ok')
 
     @route('/api/tasks/<task_id>/testcases/import',['POST'],endpoint='import_task_testcases')

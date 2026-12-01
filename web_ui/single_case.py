@@ -369,7 +369,10 @@ def register(app, runtime):
 
     @route('/api/repository/testcases/<repository_id>/history', ['GET'])
     def case_timeline(s, data, repository_id):
-        return jsonify(ch.timeline(s, repository_id))
+        through = request.args.get('through')
+        if through:
+            through = normalize_source_time(through, 'modified_at')
+        return jsonify(ch.timeline(s, repository_id, through=through))
 
     @route('/api/plans/<plan_id>/testcases/<tc_id>/history', ['GET'])
     def plan_case_history(s, data, plan_id, tc_id):

@@ -69,6 +69,36 @@ class CaseOrderingTest(unittest.TestCase):
         self.assertEqual(self.plan_ids(),[one,twenty,two,ten])
         self.request('POST','/api/plans/a/testcases/move',{'testcase_ids':[one],'folder_id':None,'relative_to':one,'insertion':'after'},400)
         self.assertEqual(self.plan_ids(),[one,twenty,two,ten])
+    def test_plan_resort_sorts_only_the_selected_subtree_or_the_entire_plan(self):
+        folders_url='/api/plans/a/folders'
+        sort_url='/api/plans/a/testcases/resort'
+        def folder(name,parent=None):
+            return self.request('POST',folders_url,dict(name=name,parent_id=parent),201)['id']
+        def child_names(parent):
+            return [f['name'] for f in self.request('GET',folders_url) if f['parent_id']==parent]
+        def reversed_cases(parent):
+            ids=[self.import_case(self.repo_case(f'TC-{n}-{parent}'),target_folder_id=parent) for n in (2,10)]
+            self.request('POST','/api/plans/a/testcases/reorder',dict(folder_id=parent,ids=ids[::-1]))
+            return ids
+
+        ten=folder('Group 10')
+        two=folder('Group 2')
+        nested=folder('Rack 10',ten)
+        folder('Rack 2',ten)
+        inside=reversed_cases(nested)
+        outside=reversed_cases(two)
+        root_cases=reversed_cases(None)
+        self.request('POST',sort_url,dict(folder_id=ten))
+        self.assertEqual(child_names(None),['Group 10','Group 2'])
+        self.assertEqual(child_names(ten),['Rack 2','Rack 10'])
+        self.assertEqual(self.plan_ids(nested),inside)
+        self.assertEqual(self.plan_ids(two),outside[::-1])
+        self.assertEqual(self.plan_ids(),root_cases[::-1])
+        self.request('POST',sort_url,dict(folder_id=None))
+        self.assertEqual(child_names(None),['Group 2','Group 10'])
+        self.assertEqual(self.plan_ids(two),outside)
+        self.assertEqual(self.plan_ids(),root_cases)
+
     def test_natural_numbers_versions_and_deleted_ids(self):
         with self.Session() as s:
             records=[dict(id=str(i),name=n,folder_id='x',modified_at=v) for i,(n,v) in enumerate([('RF-2-10','v1'),('RF-2-2','v2'),('RF-2-2','v1'),('RF-10-1','v1')])]

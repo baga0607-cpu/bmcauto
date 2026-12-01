@@ -188,3 +188,5 @@ Latest delivery: [Edit Task mandatory History](2026-10-22-edit-task-history.md).
 2026-11-30 · [Case History 實作與隔離驗證](2026-11-30-case-history.md)。
 
 2026-11-30 · [Plan 測項註記與配置複製](2026-11-30-plan-case-note.md)。
+
+2026-12-01 · [Plan 操作與資料夾排序](2026-12-01-plan-controls.md)。

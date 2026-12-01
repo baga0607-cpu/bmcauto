@@ -49,15 +49,18 @@ def entries(session, identity):
     return session.query(CaseHistoryEntry).filter_by(repository_id=identity).order_by(CaseHistoryEntry.modified_at)
 
 
-def timeline(session, identity):
+def timeline(session, identity, through=None):
     result = []
     previous = None
-    for row in entries(session, identity):
+    revisions = entries(session, identity)
+    if through is not None:
+        revisions = revisions.filter(CaseHistoryEntry.modified_at <= through)
+    for row in revisions:
         result.append(dict(name=row.name, modified_at=row.modified_at or None, modify_from=row.modify_from,
                            recorded_at=row.recorded_at, kind=row.kind, summary=json.loads(row.summary),
                            deleted_at=row.deleted_at, deletion_reason=row.deletion_reason,
                            diff=diff(previous.source, row.source) if previous else None))
         previous = row
-    if not result:
+    if not result and through is None:
         raise StateError('Case history not found.', 404)
     return result

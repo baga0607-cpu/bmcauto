@@ -35,8 +35,12 @@ class CaseHistoryTest(unittest.TestCase):
                                                     previous_modified_at=stamp))
             self.assertEqual(result.status_code, expected)
         self.assertEqual(len(self.client.get(url + '/history').json), 3)
+        through_second = self.client.get(url + '/history', query_string={'through': second}).json
+        self.assertEqual([r['summary'] for r in through_second], [[], ['Correct steps']])
+        self.assertEqual(self.client.get(url + '/history', query_string={'through': ''}).json, [])
         self.assertEqual(self.client.delete(url, json={'confirm': True}).status_code, 400)
         self.assertEqual(self.client.delete(url, json={'confirm': True, 'reason': 'Retired'}).status_code, 200)
+        self.assertEqual(self.client.get(url + '/history', query_string={'through': second}).json, through_second)
         fresh = self.client.post(collection, json={'source': self.candidate(None, first, [])}).json
         self.assertNotEqual(fresh['id'], self.repository['id'])
         self.assertEqual(self.client.get('/api/plans/a/case-versions').json[0]['status'], 'Source deleted')
@@ -59,3 +63,4 @@ class CaseHistoryTest(unittest.TestCase):
         source = self.candidate(None, '2026-11-25T16:40:00+08:00', ['First dated revision'])
         self.assertEqual(self.client.put(url, json=dict(source=source, previous_modified_at=None)).status_code, 200)
         self.assertIsNone(self.client.get(url + '/history').json[-1]['modify_from'])
+        self.assertEqual([r['kind'] for r in self.client.get(url + '/history?through=').json], ['baseline'])
