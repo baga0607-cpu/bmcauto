@@ -30,6 +30,9 @@ const automation = value => {
  return `<span class="automation-tag" role="img" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg></span>`;
 };
 const latestSourceDate = c => c.source_modified_at || c.source_created_at;
+function folderSearchMatches(folder,query,ancestorMatch){
+ return !folder.is_root&&(ancestorMatch||Boolean(query&&KeywordSearch.matches(folder.name,query)));
+}
 const sourceSearchText = c => [c.tc_name || c.name, ...[c.source_created_at,c.source_modified_at].filter(Boolean).flatMap(v=>[v,TaipeiTime.format(v)])].join(' ');
 const sourceDateLabel = c => '<span data-no-translate title="'+escape('Created: '+TaipeiTime.format(c.source_created_at)+' / Modified: '+TaipeiTime.format(c.source_modified_at))+'">'+escape(TaipeiTime.format(latestSourceDate(c)))+'</span>';
 function toast(message, error=false) { clearTimeout(notificationTimer); $('#notifications').innerHTML=`<div class="toast ${error?'error':''}" role="${error?'alert':'status'}">${escape(message)}</div>`; notificationTimer=setTimeout(()=>$('#notifications').replaceChildren(),error?12000:5000); }
@@ -632,7 +635,7 @@ function planCaseTable(plan) {
     '<span class="folder-collapse-spacer" aria-hidden="true"></span>';
   const children=(parent,depth,parentPath,ancestorMatch=false)=>plan.folders.filter(f=>(f.parent_id||null)===parent).sort((a,b)=>a.position-b.position).map(f=>{
     const path=parentPath+'/'+f.name;
-    const match=ancestorMatch||Boolean(query&&KeywordSearch.matches(f.name,query)),descendants=children(f.id,depth+1,path,match)+cases(f.id,depth+1,match);
+    const match=folderSearchMatches(f,query,ancestorMatch),descendants=children(f.id,depth+1,path,match)+cases(f.id,depth+1,match);
     if(query&&!match&&!descendants)return '';
     return `<tr tabindex="0" class="repository-folder-row" data-plan-folder="${escape(f.id)}" draggable="${!plan.locked}" style="--depth:${depth}"><td><div class="repository-folder-line">${disclosure(f.id,descendants)}<button class="repository-folder-name" data-action="select-plan-folder" data-id="${escape(f.id)}" aria-pressed="${state.planFolder===f.id}" title="${escape(path)}">${icon('planFolder')}<strong>${escape(f.name)}</strong></button></div></td></tr>${collapsed.has(f.id)?'':descendants}`;
   }).join('');
@@ -1545,7 +1548,7 @@ function repositoryMainTable(){
  if(state.repoSearchCollapse?.query!==query)state.repoSearchCollapse={query,ids:new Set()};
  const collapsed=query?state.repoSearchCollapse.ids:state.repositoryCollapsed;
  function folderRow(folder,depth,ancestorMatch){
-  const match=ancestorMatch||Boolean(query&&KeywordSearch.matches(folder.name,query));
+  const match=folderSearchMatches(folder,query,ancestorMatch);
   const descendants=state.repositoryFolders.filter(f=>f.parent_id===folder.id).sort((a,b)=>a.position-b.position)
    .map(f=>folderRow(f,depth+1,match)).join('');
   const cases=state.repository.filter(c=>c.folder_id===folder.id&&(match||KeywordSearch.matches([sourceSearchText(c),c.id,...(state.historyDirectory?.get(c.id)?.names||[])].join(' '),query)))
@@ -1578,7 +1581,7 @@ function repositoryTable(add=false,plan=null) {
 function repositoryWorkspace(add=false,plan=null){
  const selected=selectedRepositoryFolder();state.repositoryFolder=selected.id;
  if(add)return `<div class="repository-layout"><div class="repository-list">${repositoryTable(true,plan)}</div></div>`;
- return `<div class="repository-layout has-preview"><div class="repository-list">${repositoryTable()}</div><div class="repository-resizer" role="separator" tabindex="0" aria-label="Resize details panel" aria-orientation="vertical" aria-controls="repository-preview" aria-valuemin="25" aria-valuemax="70" aria-valuenow="${state.repositoryPreviewWidth||60}"></div><section id="repository-preview" aria-label="Test Case preview">${repositoryPreviewContent()}</section></div>`;
+ return `<div class="repository-layout has-preview">${repositoryTools()}<div class="repository-list">${repositoryTable()}</div><div class="repository-resizer" role="separator" tabindex="0" aria-label="Resize details panel" aria-orientation="vertical" aria-controls="repository-preview" aria-valuemin="25" aria-valuemax="70" aria-valuenow="${state.repositoryPreviewWidth||60}"></div><section id="repository-preview" aria-label="Test Case preview">${repositoryPreviewContent()}</section></div>`;
 }
 async function refreshRepositoryPreview(pane,id){
  const code=Boolean(state.repositoryCodeView);
@@ -1629,7 +1632,7 @@ async function repositoryPage() {
  const selected=selectedRepositoryFolder(),editing=state.panel==='edit-repository-folder';
  const folderForm=['new-repository-folder','edit-repository-folder'].includes(state.panel)?`<form id="repository-folder-form" class="inline-form" data-id="${editing?escape(selected.id):''}"><h2>${editing?'Edit folder':'New folder'}</h2><p class="help">${escape(editing?selected.folder_path:selected.folder_path+'/')}</p><label class="field"><span>Name</span><input name="name" value="${editing?escape(selected.name):''}" required maxlength="100"></label><div class="form-actions"><button class="primary">${editing?'Save':'Create folder'}</button>${button('Cancel','close-panel')}</div></form>`:'';
  const header='<div class="plan-controls"><div class="plan-current"><span id="repository-label" data-no-translate>Repository</span></div></div>';
- return header+`<div id="repository-panel" role="region" aria-labelledby="repository-label" style="--preview-width:${state.repositoryPreviewWidth||60}%">`+repositoryTools()+folderForm+(state.panel==='import-python'?`<form id="repository-form" class="inline-form"><h2>Add Test Case</h2><label class="field"><span>Python file</span><input type="file" name="file" accept=".py" required></label><label class="field"><span>Folder</span><select name="folder_id">${repositoryFolderOptions(selected.id)}</select></label><div class="form-actions"><button class="primary">Add to Repository</button>${button('Cancel','close-panel')}</div></form>`:'')+repositoryWorkspace()+'</div>';
+ return header+`<div id="repository-panel" role="region" aria-labelledby="repository-label" style="--preview-width:${state.repositoryPreviewWidth||60}%">`+folderForm+(state.panel==='import-python'?`<form id="repository-form" class="inline-form"><h2>Add Test Case</h2><label class="field"><span>Python file</span><input type="file" name="file" accept=".py" required></label><label class="field"><span>Folder</span><select name="folder_id">${repositoryFolderOptions(selected.id)}</select></label><div class="form-actions"><button class="primary">Add to Repository</button>${button('Cancel','close-panel')}</div></form>`:'')+repositoryWorkspace()+'</div>';
 }
 const settingsGroups=[['BMC connection',[['host','BMC URL'],['username','Username'],['password','Password','password']]],['Console server (optional)',[['cs_host','Host'],['cs_port','Port','number'],['cs_protocol','Protocol'],['cs_username','Username'],['cs_password','Password','password']]],['DUT console commands (optional)',[['dut_connect_cmd','Connect command'],['dut_exit_cmd','Exit command'],['dut_force_connect_cmd','Force connect command']]],['DUT operating system (optional)',[['dut_os_type','OS type'],['dut_os_host_ip','Host IP'],['dut_os_username','Username'],['dut_os_password','Password','password'],['dut_os_prompt_regex','Prompt expression']]]];
 async function settingsPage(task, readOnly=false) {
