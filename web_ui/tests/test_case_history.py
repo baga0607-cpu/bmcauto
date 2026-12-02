@@ -13,6 +13,43 @@ class CaseHistoryTest(unittest.TestCase):
         fields = dict(modify_from=base, modified_at=stamp, change_summary=summary)
         return fixtures.SOURCE.replace("'name':", repr(fields)[1:-1] + ", 'name':")
 
+    def test_plan_log_links_keep_the_revision_used_by_each_operation(self):
+        first = '2026-11-24T12:00:00+08:00'
+        self.repository = self.client.post('/api/repository/testcases', json={
+            'source': self.candidate(None, first, [])}).json
+        tc = self.add_case()
+        plan_url = '/api/plans/a'
+        case_url = plan_url + '/testcases/' + tc['id']
+        source_id = self.repository['id']
+        source_url = '/api/repository/testcases/' + source_id
+        original = dict(repository_id=source_id, through=self.repository['modified_at'])
+        renamed = self.client.post(case_url + '/configuration', json=dict(
+            settings_revision=tc['settings_revision'], case_note='Nightly'))
+        self.assertEqual(renamed.status_code, 200, renamed.json)
+        source = self.candidate(first, '2026-11-25T12:00:00+08:00', ['Updated'])
+        replaced = self.client.put(source_url, json=dict(source=source, previous_modified_at=original['through']))
+        self.assertEqual(replaced.status_code, 200, replaced.json)
+        adopted = dict(repository_id=source_id, through=replaced.json['modified_at'])
+        check = self.client.get(plan_url + '/case-versions').json[0]
+        updated = self.client.post(case_url + '/repository-update', json=dict(check, confirm=True))
+        self.assertEqual(updated.status_code, 200, updated.json)
+        removed = self.client.post(plan_url + '/items/remove', json=dict(
+            case_ids=[tc['id']], confirm=True, keep_cases=True, reason='Retired'))
+        self.assertEqual(removed.status_code, 200, removed.json)
+        self.assertEqual(self.client.delete(source_url, json=dict(confirm=True, reason='Retired')).status_code, 200)
+        fresh = self.client.post('/api/repository/testcases', json={'source': self.candidate(None, first, [])}).json
+        self.assertNotEqual(fresh['id'], source_id)
+
+        deleted, updated, renamed, imported = self.client.get(plan_url + '/history').json
+        for entry, reference in [(deleted, adopted), (updated, adopted), (renamed, original), (imported, original)]:
+            cases = [change for change in entry['changes'] if change['kind'] == 'Test Case']
+            self.assertTrue(cases)
+            for change in cases:
+                self.assertEqual(change.get('case_history'), reference, change)
+        for reference, count in [(original, 1), (adopted, 2)]:
+            response = self.client.get(source_url + '/history', query_string={'through': reference['through']})
+            self.assertEqual(len(response.json), count)
+
     def test_history_survives_delete_and_same_name_reimport(self):
         first, second, third = [f'2026-11-{day}T12:00:00+08:00' for day in (20, 23, 25)]
         collection = '/api/repository/testcases'
@@ -58,9 +95,13 @@ class CaseHistoryTest(unittest.TestCase):
             session.commit()
         bootstrap(self.engine)
         bootstrap(self.engine)
+        self.add_case()
         url = '/api/repository/testcases/' + identity
         self.assertEqual([r['kind'] for r in self.client.get(url + '/history').json], ['baseline'])
         source = self.candidate(None, '2026-11-25T16:40:00+08:00', ['First dated revision'])
         self.assertEqual(self.client.put(url, json=dict(source=source, previous_modified_at=None)).status_code, 200)
         self.assertIsNone(self.client.get(url + '/history').json[-1]['modify_from'])
         self.assertEqual([r['kind'] for r in self.client.get(url + '/history?through=').json], ['baseline'])
+        changes = self.client.get('/api/plans/a/history').json[0]['changes']
+        self.assertEqual([change['case_history'] for change in changes if change['kind'] == 'Test Case'],
+                         [dict(repository_id=identity, through='')])

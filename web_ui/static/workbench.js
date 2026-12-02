@@ -83,10 +83,10 @@ function drawTree() {
   }
   const selected=project||state.projects.find(p=>p.id===localStorage.getItem('bmc-last-project'))||state.projects[0];
   const section=state.route[2]==='execution'?'execution':task?'execution':plan||state.route[2]==='test-plans'?'plans':state.route[2]||'info';
-  const navigationIcons={"Dashboard":"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z","Schedule":"M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3 M14 17h3","Task":"M8 4h12v17H4V4h4 M8 2h8v4H8z M8 12l2 2 5-5","Project:":"M3 7h7l2 2h9v11H3z M3 7V4h7l2 3 M7 13h4 M7 16h8","Plan":"M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h5","Execution":"M6 3v18l14-9z","Report":"M4 3h16v18H4z M8 17v-4 M12 17V9 M16 17v-7","bug":"M8 8h8v8a4 4 0 0 1-8 0z M9 8V5h6v3 M4 10h4 M16 10h4 M3 15h5 M16 15h5 M5 21l4-3 M19 21l-4-3","Case Repository":"M3 4h18v4H3z M5 8v13h14V8 M9 12h6 M9 16h6"};
+  const navigationIcons={"Dashboard":"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z","Schedule":"M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3 M14 17h3","Task":"M8 4h12v17H4V4h4 M8 2h8v4H8z M8 12l2 2 5-5","Project:":"M3 7h7l2 2h9v11H3z M3 7V4h7l2 3 M7 13h4 M7 16h8","Plan":"M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h5","Execution":"M6 3v18l14-9z","Report":"M4 3h16v18H4z M8 17v-4 M12 17V9 M16 17v-7","bug":"M8 8h8v8a4 4 0 0 1-8 0z M9 8V5h6v3 M4 10h4 M16 10h4 M3 15h5 M16 15h5 M5 21l4-3 M19 21l-4-3","Repository":"M2 8l10-5 10 5v13H2z M6 21V10h12v11 M6 14h12 M6 17.5h12"};
   const navLink=(href,label,current=false)=>`<a href="${href}" aria-label="${escape(label)}" title="${escape(label)}" ${current?'aria-current="page"':''}><span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${navigationIcons[label]}"/></svg></span><span class="sidebar-label">${label}</span></a>`;
   const projectLinks=selected?`<div class="sidebar-project-heading">${navLink(path(selected)+'/info','Project:',Boolean(project&&section==='info'))}<div class="project-picker"><input id="project-search" type="text" role="combobox" aria-expanded="false" aria-controls="project-options" aria-autocomplete="list" value="${escape(selected.name)}" data-selected-name="${escape(selected.name)}" placeholder="Search Projects" aria-label="Search Projects" autocomplete="off"><div class="project-picker-menu" hidden><div id="project-options" class="project-options" role="listbox">${state.projects.map(p=>button(escape(p.name),'choose-project','',`data-project-id="${escape(p.id)}" data-project-name="${escape(p.name.toLowerCase())}" data-no-translate role="option" aria-selected="${p.id===selected.id}"`)).join('')}</div><p id="project-search-empty" class="help" hidden>No matching Projects</p></div></div></div>${[['plans','Plan'],['execution','Execution'],['reports','Report'],['bugs','bug']].map(([id,label])=>navLink(id==='execution'?'#/execution':path(selected)+'/'+id,label,Boolean(id==='execution'?state.route[0]==='execution':project&&section===id))).join('')}`:'<p class="help">Create a Project to get started.</p>';
-  $('#navigation-content').innerHTML=`<nav class="sidebar-navigation" aria-label="Workspace navigation">${navLink('#/dashboard','Dashboard',state.route[0]==='dashboard')}${navLink('#/tasks','Schedule',state.route[0]==='tasks'&&['schedule','my-schedule'].includes(state.managerTab))}${navLink('#/tasks/list','Task',state.route[0]==='tasks'&&['list','my-task','info'].includes(state.managerTab))}${projectLinks}${navLink('#/repository','Case Repository',state.route[0]==='repository')}</nav>`;
+  $('#navigation-content').innerHTML=`<nav class="sidebar-navigation" aria-label="Workspace navigation">${navLink('#/dashboard','Dashboard',state.route[0]==='dashboard')}${navLink('#/tasks','Schedule',state.route[0]==='tasks'&&['schedule','my-schedule'].includes(state.managerTab))}${navLink('#/tasks/list','Task',state.route[0]==='tasks'&&['list','my-task','info'].includes(state.managerTab))}${projectLinks}${navLink('#/repository','Repository',state.route[0]==='repository')}</nav>`;
 }
 function openProjectPicker() {
   const input=$('#project-search');if(!input)return;
@@ -125,7 +125,7 @@ function sizeGlobalNavigation() {
   const nav=$('.global-nav'),link=nav?.querySelector('a');if(!link)return;
   const style=getComputedStyle(link),measure=document.createElement('canvas').getContext('2d');
   measure.font=`600 ${style.fontSize} ${style.fontFamily}`;
-  const labels=['Projects','Tasks','Test Case Repository'];
+  const labels=['Projects','Tasks','Repository'];
   const width=Math.ceil(Math.max(...labels.map(label=>measure.measureText(label).width))+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight))+2;
   nav.style.setProperty('--global-entry-width',width+'px');
 }
@@ -399,6 +399,38 @@ function saveFolderExpansions(){
  try{for(const [scope,collapsed] of Object.entries(state.folderCollapseCache||{}))localStorage.setItem('bmc-folder-collapse-v1:'+scope,JSON.stringify([...collapsed]));}
  catch{toast('Unable to save folder expansion state. Check browser storage settings.',true);}
 }
+function selectCreatedFolder(folder,plan=null){
+ const folders=plan?plan.folders:state.repositoryFolders;
+ const collapsed=plan?state.planCollapsed:state.repositoryCollapsed;
+ let parent=folder.parent_id;
+ while(parent){
+  collapsed?.delete(parent);
+  parent=folders.find(item=>item.id===parent)?.parent_id;
+ }
+ if(plan)collapsed?.delete('');
+ saveFolderExpansions();
+ const key='folder:'+folder.id;
+ if(plan){
+  state.planSearch='';
+  state.planFolder=folder.id;
+  state.planStepFocus=null;
+  const selection=planSelection();
+  selection.clear();selection.add(key);
+  state.planAnchors??={};state.planAnchors[plan.id]=key;
+ }else{
+  state.repoSearch='';
+  state.repositoryFolder=folder.id;
+  state.repositorySelection=new Set([key]);
+  state.repoAnchor=key;
+  state.repositoryPreviewId=null;
+ }
+}
+function revealCreatedFolder(id,inPlan){
+ const attribute=inPlan?'data-plan-folder':'data-folder-node';
+ const row=document.querySelector(`#repository-table tr[${attribute}="${CSS.escape(id)}"]`);
+ row?.focus({preventScroll:true});
+ row?.scrollIntoView({block:'nearest'});
+}
 function planSelection(){
  const id=context().plan?.id;state.planSelections??={};return state.planSelections[id]??=new Set();
 }
@@ -429,6 +461,12 @@ function planMethodRows(methods){
  }
  return rows;
 }
+const emptyCasePreviewTitle='Select a Test Case';
+function updatePreviewModeButton(toggle,showingCode){
+ toggle.textContent=showingCode?'View Step':'View Code';
+ toggle.title=showingCode?'Show test steps':'Show Python code';
+ toggle.setAttribute('aria-pressed',String(showingCode));
+}
 async function refreshPlanSteps(plan,selected){
  const panel=$('#plan-step-preview');
  if(!panel)return;
@@ -448,13 +486,11 @@ async function refreshPlanSteps(plan,selected){
  historyButton.disabled=!tc?.repository_id;
  historyButton.dataset.id=tc?.repository_id||'';
  toggle.disabled=tc?.script_kind!=='single';
- toggle.setAttribute('aria-pressed',String(mode==='code'));
- toggle.textContent=mode==='code'?'View Step':'View Code';
- toggle.title=mode==='code'?'Show test steps':'Show Python code';
+ updatePreviewModeButton(toggle,mode==='code');
  if(panel.dataset.caseId===id&&panel.dataset.mode===mode)return;
  panel.dataset.mode=mode;
  panel.dataset.caseId=id;
- const name=tc?.base_name||tc?.tc_name||'Select a Test Case';
+ const name=tc?.base_name||tc?.tc_name||emptyCasePreviewTitle;
  const match=/^([A-Za-z]+(?:-\d+)+)\s+(.+)$/.exec(name);
  panel.querySelector('.plan-case-code').textContent=match?.[1]||'';
  panel.querySelector('h2').textContent=match?.[2]||name;
@@ -494,16 +530,7 @@ async function refreshPlanSteps(plan,selected){
      body.replaceChildren(pre);
      return;
    }
-   const rows=planMethodRows(meta.test_method);
-   if(!rows.length){message('No test steps declared in case.py.');return;}
-   const groups=[];
-   for(const [step,description,check] of rows){
-     if(!check||!groups.length)groups.push([]);
-     groups.at(-1).push(check
-       ? '<div class="plan-check"><span>'+escape(step)+'</span><p>'+escape(description)+'</p></div>'
-       : '<div class="plan-action-label">'+escape(step)+'</div><h3>'+escape(description)+'</h3>');
-   }
-   body.innerHTML=groups.map(parts=>'<section class="plan-reading-step">'+parts.join('')+'</section>').join('');
+   body.innerHTML=caseStepsMarkup(meta.test_method);
  }catch(error){if(panel.isConnected&&panel.dataset.caseId===id&&panel.dataset.mode===mode)message(error.message);}
 }
 document.addEventListener('click',event=>{
@@ -536,14 +563,9 @@ function refreshPlanSelection(){
 }
 function selectPlanRow(row,event){
  const selected=planSelection(),key=planRowKey(row),id=context().plan.id;
- state.planStepFocus=row.dataset.planCase;
  state.planAnchors??={};
- if(key==='folder:'){selected.clear();selected.add(key);state.planAnchors[id]=key;}
- else {
-   selected.delete('folder:');
-   state.planAnchors[id]=selectRowRange(selected,key,planRows().map(planRowKey),state.planAnchors[id],event);
-   selected.delete('folder:');
- }
+ state.planAnchors[id]=selectCaseTreeRow(selected,key,planRows().map(planRowKey),state.planAnchors[id],event,'folder:');
+ state.planStepFocus=selected.has(key)?row.dataset.planCase:undefined;
  refreshPlanSelection();
  row.focus({preventScroll:true});
 }
@@ -571,10 +593,23 @@ for(const type of ['click','keydown']){
    planRows().find(item=>item.dataset.planFolder===id)?.querySelector('[data-action="toggle-plan-folder"]')?.focus({preventScroll:true});
  },true);
 }
-const caseListHeaders='<th data-no-translate>Modified_at</th><th data-no-translate>Feature_ID</th><th>Actions</th>';
-function caseListMetadata(c){
- const display=TaipeiTime.format(c.source_modified_at);
- return `<td data-no-translate title="${escape(display)}">${escape(display)}</td><td></td>`;
+const caseFolderTriangle='<svg class="plan-folder-toggle-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M5 3l8 5-8 5z"/></svg>';
+function caseStepsMarkup(method){
+   const rows=planMethodRows(method);
+   if(!rows.length)return 'No test steps declared in case.py.';
+   const groups=[];
+   for(const [step,description,check] of rows){
+     if(!check||!groups.length)groups.push([]);
+     groups.at(-1).push(check
+       ? '<div class="plan-check"><span>'+escape(step)+'</span><p>'+escape(description)+'</p></div>'
+       : '<div class="plan-action-label">'+escape(step)+'</div><h3>'+escape(description)+'</h3>');
+   }
+   return groups.map(parts=>'<section class="plan-reading-step">'+parts.join('')+'</section>').join('');
+}
+function caseListCaption(name) {
+    const parts=/^([A-Za-z]+(?:-\d+)+)\s+(.+)$/.exec(name);
+    const caption=parts?`<span class="plan-list-code" data-no-translate>${escape(parts[1])}</span>${escape(parts[2])}`:escape(name);
+    return `<span class="plan-case-caption"><span>${caption}</span></span>`;
 }
 function planCaseTable(plan) {
   const importing=Boolean(state.importSource);
@@ -587,23 +622,22 @@ function planCaseTable(plan) {
   }
   const collapsed=query?state.planSearchCollapse.ids:state.planCollapsed;
   const cases=(folder,depth,match)=>plan.testcases.filter(c=>(c.folder_id||null)===folder&&(match||!query||KeywordSearch.matches(sourceSearchText(c),query))).map(c=>{
-    const parts=/^([A-Za-z]+(?:-\d+)+)\s+(.+)$/.exec(c.tc_name);
-    const caption=parts?`<span class="plan-list-code" data-no-translate>${escape(parts[1])}</span>${escape(parts[2])}`:escape(c.tc_name);
-    const label=importing?escape(c.tc_name):`<span class="plan-case-caption"><span>${caption}</span></span>`;
+    const label=importing?escape(c.tc_name):caseListCaption(c.tc_name);
     const canUpdate=!importing&&state.planVersionCheck?.planId===plan.id&&state.planVersionCheck.updates.has(c.id);
-    const update=canUpdate?button('Update','update-plan-case','plan-version-update',`data-id="${escape(c.id)}" ${plan.locked?'disabled':''}`):'';
+    const update=canUpdate?button('Update','update-plan-case','plan-version-update',`aria-haspopup="dialog" data-id="${escape(c.id)}" ${plan.locked?'disabled':''}`):'';
     return `<tr tabindex="0" data-plan-case="${escape(c.id)}" draggable="${!plan.locked}" style="--depth:${depth}"><td><div class="case-selection-label"><strong>${automation(c.automation)}${label}</strong>${update}</div>${importing?`<p class="help case-source-version" data-no-translate>${sourceDateLabel(c)}</p>`:''}</td></tr>`;
   }).join('');
   const disclosure=(id,contents)=>contents?
-    button('<svg class="plan-folder-toggle-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M5 3l8 5-8 5z"/></svg>','toggle-plan-folder','folder-collapse',`data-id="${escape(id)}" aria-label="Toggle folder" aria-expanded="${!collapsed.has(id)}"`):
+    button(caseFolderTriangle,'toggle-plan-folder','folder-collapse',`data-id="${escape(id)}" aria-label="Toggle folder" aria-expanded="${!collapsed.has(id)}"`):
     '<span class="folder-collapse-spacer" aria-hidden="true"></span>';
-  const children=(parent,depth,ancestorMatch=false)=>plan.folders.filter(f=>(f.parent_id||null)===parent).sort((a,b)=>a.position-b.position).map(f=>{
-    const match=ancestorMatch||Boolean(query&&KeywordSearch.matches(f.name,query)),descendants=children(f.id,depth+1,match)+cases(f.id,depth+1,match);
+  const children=(parent,depth,parentPath,ancestorMatch=false)=>plan.folders.filter(f=>(f.parent_id||null)===parent).sort((a,b)=>a.position-b.position).map(f=>{
+    const path=parentPath+'/'+f.name;
+    const match=ancestorMatch||Boolean(query&&KeywordSearch.matches(f.name,query)),descendants=children(f.id,depth+1,path,match)+cases(f.id,depth+1,match);
     if(query&&!match&&!descendants)return '';
-    return `<tr tabindex="0" class="repository-folder-row" data-plan-folder="${escape(f.id)}" draggable="${!plan.locked}" style="--depth:${depth}"><td><div class="repository-folder-line">${disclosure(f.id,descendants)}<button class="repository-folder-name" data-action="select-plan-folder" data-id="${escape(f.id)}" aria-pressed="${state.planFolder===f.id}">${icon('planFolder')}<strong>${escape(f.name)}</strong></button></div></td></tr>${collapsed.has(f.id)?'':descendants}`;
+    return `<tr tabindex="0" class="repository-folder-row" data-plan-folder="${escape(f.id)}" draggable="${!plan.locked}" style="--depth:${depth}"><td><div class="repository-folder-line">${disclosure(f.id,descendants)}<button class="repository-folder-name" data-action="select-plan-folder" data-id="${escape(f.id)}" aria-pressed="${state.planFolder===f.id}" title="${escape(path)}">${icon('planFolder')}<strong>${escape(f.name)}</strong></button></div></td></tr>${collapsed.has(f.id)?'':descendants}`;
   }).join('');
-  const rows=children(null,1)+cases(null,1,false);
-  return `<div class="table-wrap repository-scroll"><table id="repository-table" class="repository-hierarchy ${importing?'':'case-list-columns'}" aria-label="Plan folders and Test Cases">${importing?'<thead><tr><th>Directory / Test Case</th></tr></thead>':''}<tbody><tr tabindex="0" class="repository-folder-row" data-plan-folder=""><td><div class="repository-folder-line">${disclosure('',rows)}<span class="repository-folder-name">${icon('planFolder')}<strong>BMC</strong><span class="repository-folder-count">(${plan.testcases.length})</span></span></div></td></tr>${rows?(collapsed.has('')?'':rows):`<tr><td>No Test Cases</td></tr>`}</tbody></table></div>`;
+  const rows=children(null,1,'BMC')+cases(null,1,false);
+  return `<div class="table-wrap repository-scroll"><table id="repository-table" class="repository-hierarchy ${importing?'':'case-list-columns'}" aria-label="Plan folders and Test Cases"><tbody><tr tabindex="0" class="repository-folder-row" data-plan-folder=""><td><div class="repository-folder-line">${disclosure('',rows)}<button type="button" class="repository-folder-name" aria-pressed="${chosen.has('folder:')}" title="BMC">${icon('planFolder')}<strong>BMC</strong><span class="repository-folder-count">(${plan.testcases.length})</span></button></div></td></tr>${rows?(collapsed.has('')?'':rows):`<tr><td>No Test Cases</td></tr>`}</tbody></table></div>`;
 }
 function importRows(){return $$('#import-source-list tr[data-import-kind][draggable=true]');}
 function importRowKey(row){return row.dataset.importKind+':'+row.dataset.importId;}
@@ -634,11 +668,11 @@ function importSourceTable(){
     if(query&&!matches&&!contents)return '';
     return `<tr ${f.is_root?'':'tabindex="0"'} class="repository-folder-row" data-import-kind="folder" data-import-id="${escape(f.id)}" draggable="${!f.is_root}" style="--depth:${depth}"><td><div class="repository-folder-line">${button('<svg class="disclosure-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#chevron"/></svg>','toggle-import-folder','folder-collapse',`data-id="${escape(f.id)}" aria-label="Toggle folder" aria-expanded="${!collapsed.has(f.id)||Boolean(query)}"`)}<span class="repository-folder-name">${icon('planFolder')}<strong>${escape(f.name)}</strong></span></div></td></tr>${collapsed.has(f.id)&&!query?'':contents}`;
   }).join('');
-  return `<div class="table-wrap repository-scroll"><table class="repository-hierarchy import-source-table"><thead><tr><th>Directory / Test Case</th></tr></thead><tbody>${source.type==='plan'?'<tr class="repository-folder-row"><td><div class="repository-folder-line"><span class="folder-collapse-spacer" aria-hidden="true"></span><span class="repository-folder-name">'+icon('planFolder')+'<strong>BMC</strong></span></div></td></tr>':''}${folders(null,source.type==='plan'?1:0)+cases(null,1,false)||'<tr><td colspan="1">No Test Cases</td></tr>'}</tbody></table></div>`;
+  return `<div class="table-wrap repository-scroll"><table class="repository-hierarchy import-source-table" aria-label="Import source folders and Test Cases"><tbody>${source.type==='plan'?'<tr class="repository-folder-row"><td><div class="repository-folder-line"><span class="folder-collapse-spacer" aria-hidden="true"></span><span class="repository-folder-name">'+icon('planFolder')+'<strong>BMC</strong></span></div></td></tr>':''}${folders(null,source.type==='plan'?1:0)+cases(null,1,false)||'<tr><td colspan="1">No Test Cases</td></tr>'}</tbody></table></div>`;
 }
 function importSourceOptions(){
  const target=context().plan?.id,source=state.importSource;
- return '<option value="repository" '+(source?.type==='repository'?'selected':'')+'>Test Case Repository</option>'+state.projects.flatMap(p=>p.plans).filter(plan=>plan.id!==target).map(plan=>'<option value="plan:'+escape(plan.id)+'" '+(source?.planId===plan.id?'selected':'')+' data-no-translate>'+escape(plan.name)+'</option>').join('');
+ return '<option value="repository" '+(source?.type==='repository'?'selected':'')+'>Repository</option>'+state.projects.flatMap(p=>p.plans).filter(plan=>plan.id!==target).map(plan=>'<option value="plan:'+escape(plan.id)+'" '+(source?.planId===plan.id?'selected':'')+' data-no-translate>'+escape(plan.name)+'</option>').join('');
 }
 function importSourcePane(){
  return '<section class="import-source-pane" aria-label="Import source"><header class="import-pane-heading"><select id="import-workspace-source" aria-label="Import source">'+importSourceOptions()+'</select><label><span class="sr-only">Find Source Test Case</span><input id="import-source-search" type="search" placeholder="Find Source Test Case" value="'+escape(state.importSearch||'')+'"></label>'+repoIcon('Close','close-import-source','close')+'</header><div role="status">'+escape(state.planImportResult||'')+'</div><div id="import-source-list">'+importSourceTable()+'</div></section>';
@@ -648,16 +682,16 @@ async function planPage(project, plan) {
   let contents;
   if(state.panel==='add-repository'){
     state.repository=await api('/api/repository/testcases');state.repositoryFolders=await api('/api/repository/folders');
-    contents=`<div class="toolbar"><h2>Add from Test Case Repository</h2>${button('Back to Plan','close-panel')}</div>${repositoryWorkspace(true,plan)}`;
+    contents=`<div class="toolbar"><h2>Add from Repository</h2>${button('Back to Plan','close-panel')}</div>${repositoryWorkspace(true,plan)}`;
   }else{
     contents=`<div class="repository-layout plan-step-layout"><div class="repository-page-controls actions plan-tools"><label><span class="sr-only">Find Test Case</span><input id="plan-search" type="search" placeholder="Find Test Case" value="${escape(state.planSearch||'')}"></label><details class="plan-manage"><summary>Manage</summary><div>
-      ${button('Import Case','choose-import-source')}
-      ${button('Sort Case','resort-plan-folder')}
-      ${button('Edit Name Note','edit-case-note','','data-configure-case disabled')}
-      ${button('Copy Case','duplicate-case-config','','data-configure-case disabled')}
-      ${button('New Folder','new-plan-folder')}
-      ${button('Rename Folder','rename-plan-folder')}
-      ${button('Check Version','plan-case-versions')}
+      ${button('Import Case','choose-import-source','','aria-haspopup="dialog"')}
+      ${button('Sort','resort-plan-folder')}
+      ${button('Edit Name Note','edit-case-note','','aria-haspopup="dialog" data-configure-case disabled')}
+      ${button('Copy Case','duplicate-case-config','','aria-haspopup="dialog" data-configure-case disabled')}
+      ${button('New Folder','new-plan-folder','','aria-haspopup="dialog"')}
+      ${button('Rename Folder','rename-plan-folder','','aria-haspopup="dialog"')}
+      ${button('Check Version','plan-case-versions','','aria-haspopup="dialog"')}
       ${button('Delete','plan-selection-delete','danger','aria-haspopup="dialog" disabled')}
       ${button('View Code','toggle-plan-code','','data-no-translate aria-pressed="false" aria-controls="plan-step-preview" disabled')}
     </div></details></div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div><section id="plan-step-preview" aria-label="Test Case preview"><div class="plan-step-heading">
@@ -689,7 +723,7 @@ function planCaseReference(plan,id){
  const project=state.projects.find(p=>p.plans.some(item=>item.id===plan.id));
  return {kind:'plan',planId:plan.id,caseId:c.id,name:c.tc_name,contextLabel:(project?.name||'')+' / '+plan.name};
 }
-function repositoryCaseReference(id){const c=state.repository.find(item=>item.id===id);if(!c)throw Error('Test Case not found.');return {kind:'repository',caseId:id,name:c.name,contextLabel:'Test Case Repository'};}
+function repositoryCaseReference(id){const c=state.repository.find(item=>item.id===id);if(!c)throw Error('Test Case not found.');return {kind:'repository',caseId:id,name:c.name,contextLabel:'Repository'};}
 async function loadCase() {
   const {plan}=context(); if(!plan||state.route[4]==='task'||state.tab!=='cases'||state.panel==='add-repository') return;
   const tc=plan.testcases.find(c=>c.id===state.caseId); const target=$('#case-editor'); if(!tc||!target) return;
@@ -1046,6 +1080,12 @@ function repositoryCheck(kind,id){return `<input type="checkbox" class="reposito
 function repositorySelectionData(){const folders=[],cases=[];for(const value of state.repositorySelection||[]){const [kind,id]=value.split(':');(kind==='folder'?folders:cases).push(id);}return {folder_ids:folders,case_ids:cases};}
 function folderAction(label,action,id,kind=''){return button(icon(action==='new-repository-case'?'plus':action==='new-repository-folder'?'folderPlus':action==='resort-repository-folder'?'sort':'trash'),action,'small-button icon-button '+kind,`data-id="${escape(id)}" aria-label="${label}" title="${label}"`);}
 function selectedRepositoryFolder(){return state.repositoryFolders.find(f=>f.id===state.repositoryFolder)||state.repositoryFolders.find(f=>f.is_root);}
+function updateCreateFolderControls(form){
+ const pending=Boolean(state.repositoryCreatingFolder);
+ form.elements.name.readOnly=pending;
+ form.querySelector('[data-action=cancel-repository-folder]').disabled=pending;
+ form.querySelector('[type=submit]').disabled=pending||!form.elements.name.value.trim();
+}
 function repositoryFolderOptions(selected) {
  return (state.repositoryFolders||[]).map(f=>`<option value="${escape(f.id)}" ${selected===f.id?'selected':''}>${escape(f.folder_path)}</option>`).join('');
 }
@@ -1053,24 +1093,38 @@ function repoIcon(label,action,glyph,extra=''){
  return executionIconButton(label,action,glyph,glyph==='trash'?'danger':'',extra);
 }
 function repositoryTools(){
- return '<div class="repository-page-controls actions repository-tools"><label><span class="sr-only">Find Test Case</span><input id="repository-search" type="search" placeholder="Find Test Case" value="'+escape(state.repoSearch||'')+'"></label><label class="repo-include-deleted"><input type="checkbox" id="repo-include-deleted" '+(state.includeDeleted?'checked':'')+'> Include deleted</label>'+
- repoIcon('New folder','repo-folder','folderPlus')+repoIcon('Add Test Case','repo-import','plus')+
- repoIcon('Replace Test Case','repo-replace','replace')+repoIcon('Delete selected','repo-delete','trash')+
- repoIcon('Select all','repo-all','checkAll')+repoIcon('Rename folder','repo-rename','edit')+
- repoIcon('Sort Test Cases','repo-sort','sort')+button(icon('activityList')+' Activity Log','repo-history','repo-activity-log')+'</div>';
+ return `<div class="repository-page-controls actions repository-tools"><label><span class="sr-only">Find Test Case</span><input id="repository-search" type="search" placeholder="Find Test Case" value="${escape(state.repoSearch||'')}"></label>
+ <details class="plan-manage"><summary>Action</summary><div>
+ ${button('New Folder','repo-folder','','aria-haspopup="dialog"')}
+ ${button('Add Test Case','repo-import')}
+ ${button('Replace Test Case','repo-replace','','aria-haspopup="dialog"')}
+ ${button('Rename Folder','repo-rename','','aria-haspopup="dialog"')}
+ ${button('Sort','repo-sort')}
+ ${button('Activity Log','repo-history','','aria-haspopup="dialog"')}
+ ${button('Delete','repo-delete','danger','aria-haspopup="dialog"')}
+ ${button('View Code','repo-toggle-code','','data-no-translate aria-controls="repository-preview" aria-pressed="false" disabled')}
+ </div></details></div>`;
 }
 function repoRows(){return Array.from(document.querySelectorAll('#repository-table tr[data-folder-node],#repository-table tr[data-repository-id]'));}
 function repoKey(row){return row.dataset.repositoryId?'case:'+row.dataset.repositoryId:'folder:'+row.dataset.folderNode;}
 function refreshRepoSelection(){
  const selected=state.repositorySelection??=new Set(),{case_ids,folder_ids}=repositorySelectionData();
- for(const row of repoRows()){
+ const rows=repoRows();
+ for(const row of rows){
   const active=selected.has(repoKey(row));
   row.classList.toggle('repo-selected',active);
   row.querySelector('.repository-folder-name')?.setAttribute('aria-pressed',String(active));
  }
  const root=state.repositoryFolders.find(f=>f.is_root)?.id;
- for(const [action,disabled] of Object.entries({'repo-folder':selected.size>1,'repo-import':selected.size>1,'repo-delete':!selected.size||folder_ids.includes(root),'repo-replace':case_ids.length!==1||selected.size!==1,'repo-rename':folder_ids.length!==1||selected.size!==1||folder_ids.includes(root),'repo-sort':folder_ids.length!==1||selected.size!==1})){
+ for(const [action,disabled] of Object.entries({'repo-folder':selected.size>1,'repo-import':selected.size>1,'repo-delete':!selected.size||folder_ids.includes(root),'repo-replace':case_ids.length!==1||selected.size!==1,'repo-rename':folder_ids.length!==1||selected.size!==1||folder_ids.includes(root),'repo-sort':selected.size>1||case_ids.length>0})){
   const control=document.querySelector(`[data-action="${action}"]`);if(control)control.disabled=disabled;
+ }
+ const pane=document.getElementById('repository-preview');
+ if(pane){
+  const visible=rows.filter(row=>row.dataset.repositoryId&&!row.hidden);
+  const candidates=selected.size?visible.filter(row=>selected.has(repoKey(row))):visible;
+  const target=(selected.size&&candidates.find(row=>row.dataset.repositoryId===state.repositoryPreviewId))||candidates[0];
+  refreshRepositoryPreview(pane,target?.dataset.repositoryId);
  }
 }
 function selectRowRange(selected,key,keys,anchor,event){
@@ -1085,9 +1139,20 @@ function selectRowRange(selected,key,keys,anchor,event){
  }
  return anchor;
 }
+function selectCaseTreeRow(selected,key,keys,anchor,event,rootKey){
+ if(key===rootKey){
+  selected.clear();
+  selected.add(key);
+  return key;
+ }
+ const nextAnchor=selectRowRange(selected,key,keys,anchor,event);
+ selected.delete(rootKey);
+ return nextAnchor;
+}
 function selectRepoRow(row,event){
  const selected=state.repositorySelection??=new Set(),key=repoKey(row);
- state.repoAnchor=selectRowRange(selected,key,repoRows().filter(r=>!r.hidden).map(repoKey),state.repoAnchor,event);
+ const root=state.repositoryFolders.find(folder=>folder.is_root);
+ state.repoAnchor=selectCaseTreeRow(selected,key,repoRows().filter(r=>!r.hidden).map(repoKey),state.repoAnchor,event,'folder:'+root.id);
  state.repositoryFolder=row.dataset.folderNode||state.repository.find(c=>c.id===row.dataset.repositoryId)?.folder_id;
  refreshRepoSelection();row.focus({preventScroll:true});
 }
@@ -1179,41 +1244,47 @@ async function openPlanCaseDialog(plan,id,source,executionOpener=null){
    };
  }catch(e){body.textContent='';error.textContent=e.message;}
 }
-function repoConfirm(dialog,callback){
- const btn=dialog.querySelector('[data-action=repo-confirm]');
- btn.onclick=async()=>{btn.disabled=true;try{await callback();dialog.close();await draw();}catch(e){dialog.querySelector('[role=alert]').textContent=e.message;btn.disabled=false;}};
-}
-function planOperationDialog(title, body, label, actionClass, save){
- const dialog=repoDialog(title,body,button(label,'repo-confirm',actionClass)+button('Cancel','repo-close'));
+function planOperationDialog(title, body, label, actionClass, save, afterRefresh, {render=refresh,updateFields}={}){
+ const dialog=repoDialog(title,body,button(label,'repo-confirm',actionClass,updateFields?'disabled':'')+button('Cancel','repo-close'));
  const confirm=dialog.querySelector('[data-action=repo-confirm]');
  const cancel=dialog.querySelector('[data-action=repo-close]');
  const input=dialog.querySelector('input'),choice=dialog.querySelector('select');
  let pending=false;
- const validate=()=>{confirm.disabled=pending||Boolean(choice&&!choice.value)||Boolean(input&&((!input.value.trim()&&!input.hasAttribute('data-allow-empty'))||input.value.trim()===input.defaultValue.trim()));};
- choice?.addEventListener('change',validate);
+ const validate=()=>{
+   let invalid=false;
+   if(input){
+     const value=input.value.trim();
+     invalid=input.hasAttribute('data-delete-reason')?input.required&&!value:
+       (!value&&!input.hasAttribute('data-allow-empty'))||value===input.defaultValue.trim();
+   }
+   confirm.disabled=pending||Boolean(choice&&!choice.value)||invalid;
+ };
+ const syncFields=()=>{updateFields?.(dialog,choice,input);validate();};
+ choice?.addEventListener('change',syncFields);
  dialog.addEventListener('cancel',event=>{if(pending)event.preventDefault();});
  dialog.addEventListener('click',event=>event.stopPropagation());
  if(input){
    input.addEventListener('input',validate);
    input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();confirm.click();}});
-   input.focus();input.select();
+   if(!input.disabled){input.focus();input.select();}
  }
- validate();
+ syncFields();
  confirm.onclick=async()=>{
    pending=true;confirm.disabled=true;cancel.disabled=true;
    if(input)input.readOnly=true;
    if(choice)choice.disabled=true;
+   let result;
    try{
-     await save(input?.value.trim(),choice?.value);
+     result=await save(input?.value.trim(),choice?.value);
    }catch(error){
      dialog.querySelector('[role=alert]').textContent=error.message;
      pending=false;cancel.disabled=false;
      if(choice)choice.disabled=false;
-     if(input){input.readOnly=false;input.focus();}
+     if(input){input.readOnly=false;if(!input.disabled)input.focus();else choice?.focus();}
      validate();return;
    }
    dialog.close();
-   try{await refresh();}catch(error){toast(error.message,true);}
+   try{await render();afterRefresh?.(result);}catch(error){toast(error.message,true);}
  };
  return dialog;
 }
@@ -1227,14 +1298,57 @@ function folderContents(folderIds,folders,cases){
 function folderRemovalChoice(count){
  return count?`<label class="field"><span>Test Cases inside selected folders (${count})</span><select><option value="">Choose an action</option><option value="keep">Move to parent folder</option><option value="delete">Delete with folders</option></select></label>`:'';
 }
+function removalList(label,names){
+ const items=names.map(name=>'<li>'+escape(name)+'</li>').join('');
+ return `<div>${label} (${names.length})${items?'<ul>'+items+'</ul>':''}</div>`;
+}
+function deleteSelectionDialog({title,selection,folders,cases,caseName,tasks,caseDeletionNote,save,render}){
+ const {subtree,contained}=folderContents(selection.folder_ids,folders,cases);
+ const direct=new Set(selection.case_ids.filter(id=>!contained.has(id)));
+ const body=folderRemovalChoice(contained.size)+'<div data-removal-impact></div>'+
+   '<label class="field" data-reason-field hidden><span>Reason for deleting cases<span class="required-marker"> (required)</span></span><input data-delete-reason disabled></label>';
+ let previousCaseIds=new Set();
+ const updateFields=(dialog,choice,reason)=>{
+   const impact=dialog.querySelector('[data-removal-impact]');
+   const ready=!choice||Boolean(choice.value);
+   const removed=ready?cases.filter(c=>direct.has(c.id)||(choice?.value==='delete'&&contained.has(c.id))):[];
+   const ids=new Set(removed.map(c=>c.id));
+   if(ids.size!==previousCaseIds.size||removed.some(c=>!previousCaseIds.has(c.id)))reason.value='';
+   previousCaseIds=ids;
+   if(ready){
+     const folderNames=folders.filter(f=>subtree.has(f.id)).map(f=>f.folder_path||f.name);
+     const count=folderNames.length+removed.length;
+     let summary=`<p role="status">Items to delete: ${count} (Folders: ${folderNames.length}, Test Cases: ${removed.length})</p>`;
+     const groups=[];
+     if(folderNames.length)groups.push(removalList('Folders to delete',folderNames));
+     if(removed.length)groups.push(removalList('Test Cases to delete',removed.map(caseName)));
+     summary+='<div class="removal-names" role="region" aria-label="Names of items to delete" tabindex="0">'+groups.join('')+'</div>';
+     if(removed.length&&caseDeletionNote)summary+='<p>'+escape(caseDeletionNote)+'</p>';
+     if(tasks&&removed.length){
+       const affected=tasks.filter(t=>t.testcases.some(c=>ids.has(c.id))).length;
+       const message=affected===0?'No Tasks are affected.':
+         `Results and logs for these cases will be removed from ${affected} affected ${affected===1?'Task':'Tasks'}.`;
+       summary+='<p data-task-impact>'+message+'</p>';
+     }
+     impact.innerHTML=summary;
+   }else impact.replaceChildren();
+   const needsReason=ids.size>0;
+   reason.closest('label').hidden=reason.disabled=!needsReason;
+   reason.required=needsReason;
+   if(needsReason)reason.focus();
+   else choice?.focus();
+ };
+ return planOperationDialog(title,body,'Delete','danger',save,undefined,{render,updateFields});
+}
 function historyRows(entry,caseNames,historyDirectory){
  const groups=new Map();
  for(const change of entry.changes||[]){
    const before=change.before||{},after=change.after||{};
    const identity=['name','folder_path','path'].find(key=>key in before||key in after);
    const renamed=identity&&before[identity]!=null&&after[identity]!=null&&before[identity]!==after[identity];
+   const fallback=change.kind==='Test Case'?change.item:(after.folder??before.folder??change.item);
    const item=renamed?before[identity]+' → '+after[identity]
-     :(after[identity]??before[identity]??after.folder??before.folder??change.item);
+     :(after[identity]??before[identity]??fallback);
    const details=[];
    function value(v){
      if(v===undefined)return '—';
@@ -1258,37 +1372,51 @@ function historyRows(entry,caseNames,historyDirectory){
    }
    const description=details.join('\n');
    if(!groups.has(description))groups.set(description,[]);
-      const label=escape(item);
-   groups.get(description).push(historyDirectory?.has(change.item)
-     ? '<button type="button" data-timeline="'+escape(change.item)+'">'+label+'</button>':label);
+   let label=escape(item);
+   const ref=change.case_history;
+   if(ref?.repository_id&&typeof ref.through==='string'){
+     label=`<button type="button" data-timeline="${escape(ref.repository_id)}" data-through="${escape(ref.through)}">${label}</button>`;
+   }else if(historyDirectory?.has(change.item)){
+     label='<button type="button" data-timeline="'+escape(change.item)+'">'+label+'</button>';
+   }
+   groups.get(description).push(label);
  }
  return [...groups].map(([description,items])=>'<div class="history-change"><span data-no-translate>'+items.join(', ')+'</span>'+
    (description?'<pre data-no-translate>'+escape(description)+'</pre>':'')+'</div>').join('');
 }
 async function showCaseHistory(plan=null){
- const dialog=repoDialog(plan?'Activity Log · '+plan.name:'Activity Log','<p role="status">Loading…</p>');
+ const dialog=repoDialog('Activity Log · '+(plan?plan.name:'Repository'),'<p role="status">Loading…</p>');
  const body=dialog.querySelector('.repo-view-content');
  try{
    const entries=await api(plan?'/api/plans/'+encodeURIComponent(plan.id)+'/history':'/api/repository/history');
    if(!entries.length){body.innerHTML='<p>No changes recorded.</p>';return;}
    const caseNames=new Map((state.repository||[]).map(c=>[c.id,c.name]));
-   const operations={folder_create:'Create folder',folder_modify:'Change folder',import:'Import Test Cases',
-     remove:'Remove Test Case',replace:'Replace Test Case',move:'Move items',delete:'Remove items',
-     resort:'Sort Test Cases',case_move:'Move Test Cases'};
+   const operations={folder_create:'Create folder',folder_modify:'Update folder',import:'Import Test Cases',
+     remove:'Delete Test Case',replace:'Replace Test Case',move:'Move items',delete:'Delete items',
+     resort:'Sort','Sort Test Cases':'Sort',case_move:'Move Test Cases'};
    const rows=entries.map(entry=>'<tr><td>'+escape(TaipeiTime.format(entry.time))+'</td><td>'+escape(entry.operator||'—')+
      '</td><td><strong>'+escape(operations[entry.operation]||entry.operation)+'</strong>'+
+     (entry.deletion_reason?'<div>Reason: '+escape(entry.deletion_reason)+'</div>':'')+
      (entry.import_origin?'<div>Imported from '+escape(entry.import_origin.type==='plan'?'Plan · '+entry.import_origin.name:
-       entry.import_origin.type==='repository'?'Test Case Repository':'Python source')+'</div>':'')+
+       entry.import_origin.type==='repository'?'Repository':'Python source')+'</div>':'')+
      historyRows(entry,caseNames,plan?null:state.historyDirectory)+'</td></tr>').join('');
    body.innerHTML='<table><thead><tr><th>Time</th><th>Operator</th><th>Change</th></tr></thead><tbody>'+rows+'</tbody></table>';
-   if(!plan)body.onclick=event=>{
-     const id=event.target.closest('[data-timeline]')?.dataset.timeline;
-     if(id)openCaseTimeline(id);
+   body.onclick=event=>{
+     const link=event.target.closest('[data-timeline]');
+     if(link)openCaseTimeline(link.dataset.timeline,link.dataset.through);
    };
  }catch(e){body.textContent='';dialog.querySelector('[role=alert]').textContent=e.message;}
 }
-function historyDiff(label, text){
- return '<details><summary>'+escape(label)+'</summary><pre class="case-source-code" data-no-translate>'+escape(text||'No textual differences.')+'</pre></details>';
+function diffButton(id){
+ return '<button type="button" data-toggle-diff aria-expanded="false" aria-controls="'+escape(id)+'">Show diff</button>';
+}
+function toggleDiff(event){
+ const button=event.target.closest('[data-toggle-diff]');
+ if(!button)return;
+ const detail=event.currentTarget.querySelector('#'+CSS.escape(button.getAttribute('aria-controls')));
+ detail.hidden=!detail.hidden;
+ button.setAttribute('aria-expanded',String(!detail.hidden));
+ button.textContent=detail.hidden?'Show diff':'Hide diff';
 }
 function renderCaseTimeline(body,identity,entries,plan=null,all=false){
  const latest=entries.at(-1);
@@ -1301,9 +1429,9 @@ function renderCaseTimeline(body,identity,entries,plan=null,all=false){
    if(entry.kind==='baseline')notes.unshift('Tracking baseline. Earlier changes were not recorded.');
    const summary='<ul>'+notes.map(note=>'<li>'+escape(note)+'</li>').join('')+'</ul>';
    const hasDiff=entry.diff!==null;
-   const diffId='case-history-diff-'+escape(identity)+'-'+index;
-   const control=hasDiff?'<button type="button" data-toggle-diff aria-expanded="false" aria-controls="'+diffId+'">Show diff</button>':'—';
-   const detail=hasDiff?'<tr id="'+diffId+'" hidden><td colspan="3"><p>'+escape(entry.modify_from?TaipeiTime.format(entry.modify_from):'Unknown base')+' → '+version+'</p><pre class="case-source-code" data-no-translate>'+escape(entry.diff||'No textual differences.')+'</pre></td></tr>':'';
+   const diffId='case-history-diff-'+identity+'-'+index;
+   const control=hasDiff?diffButton(diffId):'—';
+   const detail=hasDiff?'<tr id="'+escape(diffId)+'" hidden><td colspan="3"><p>'+escape(entry.modify_from?TaipeiTime.format(entry.modify_from):'Unknown base')+' → '+version+'</p><pre class="case-source-code" data-no-translate>'+escape(entry.diff||'No textual differences.')+'</pre></td></tr>':'';
    return '<tr><td>'+version+(adopted&&entry.modified_at===adopted?'<br><small>Adopted by Plan</small>':'')+'</td><td>'+summary+'</td><td>'+control+'</td></tr>'+detail;
  }).join('');
  body.innerHTML=(plan?'':'<p class="case-history-identity"><strong>'+escape(latest.name)+'</strong><span>Repository ID</span><span>'+escape(identity)+'</span></p>')+
@@ -1316,14 +1444,7 @@ function renderCaseTimeline(body,identity,entries,plan=null,all=false){
    renderCaseTimeline(body,identity,entries,plan,checkbox.checked);
    body.querySelector('[data-all-history]').focus();
  };
- body.onclick=event=>{
-   const button=event.target.closest('[data-toggle-diff]');
-   if(!button)return;
-   const detail=button.closest('tr').nextElementSibling;
-   detail.hidden=!detail.hidden;
-   button.setAttribute('aria-expanded',String(!detail.hidden));
-   button.textContent=detail.hidden?'Show diff':'Hide diff';
- };
+ body.onclick=toggleDiff;
 }
 
 async function openCaseTimeline(identity,through){
@@ -1333,79 +1454,172 @@ async function openCaseTimeline(identity,through){
    const query=through===undefined?'':'?'+new URLSearchParams({through});
    const entries=await api('/api/repository/testcases/'+encodeURIComponent(identity)+'/history'+query);
    if(entries.length)renderCaseTimeline(body,identity,entries);
-   else body.textContent='No recorded history through this Plan version.';
+   else body.textContent='No recorded history through this version.';
  }catch(error){body.textContent=error.message;}
 }
 async function repositoryOperation(action){
+ if(action==='repo-toggle-code'){
+  state.repositoryCodeView=!state.repositoryCodeView;
+  refreshRepoSelection();
+  return;
+ }
  const selection=repositorySelectionData(),folder=selection.folder_ids[0],current=state.repository.find(c=>c.id===selection.case_ids[0]);
  const root=state.repositoryFolders.find(f=>f.is_root).id,parent=folder||current?.folder_id||root;
- if(action==='repo-all'){
-  const query=$('#repository-search')?.value.trim();
-  state.repositorySelection=new Set(query?repoRows().filter(r=>!r.hidden&&r.dataset.folderNode!==root).map(repoKey):[...state.repositoryFolders.filter(f=>!f.is_root).map(f=>'folder:'+f.id),...state.repository.map(c=>'case:'+c.id)]);refreshRepoSelection();return;
- }
  const existing={'repo-folder':'new-repository-folder','repo-import':'new-repository-case','repo-sort':'resort-repository-folder'};
  if(existing[action]){const control=document.querySelector(`[data-action="${action}"]`);control.dataset.id=parent;return doAction(existing[action],control);}
  if(action==='repo-rename'){
   const target=state.repositoryFolders.find(f=>f.id===folder);
   if(!target||target.is_root)return;
-  const dialog=repoDialog('Rename folder',`<label class="field"><span>Folder name</span><input required maxlength="100" value="${escape(target.name)}"></label>`,
-   repoIcon('Confirm rename','repo-confirm','confirm','disabled')+repoIcon('Cancel','repo-close','close'));
-  const input=dialog.querySelector('input'),confirm=dialog.querySelector('[data-action=repo-confirm]');
-  input.oninput=()=>{confirm.disabled=!input.value.trim()||input.value.trim()===target.name;};
-  input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();confirm.click();}};
-  repoConfirm(dialog,()=>api('/api/repository/folders/'+encodeURIComponent(target.id),'PATCH',{name:input.value.trim()}));
-  input.focus();input.select();return;
+  return planOperationDialog('Rename folder',`<label class="field"><span>Folder name</span><input required maxlength="100" value="${escape(target.name)}"></label>`,
+   'Rename','plan-edit',name=>api('/api/repository/folders/'+encodeURIComponent(target.id),'PATCH',{name}));
  }
  if(action==='repo-history')return showCaseHistory();
  if(action==='repo-delete'){
-  const {contained}=folderContents(selection.folder_ids,state.repositoryFolders,state.repository);
-  const dialog=repoDialog('Delete selected items?',`<p>${selection.folder_ids.length} directories · ${selection.case_ids.length} Test Cases selected</p>`+folderRemovalChoice(contained.size)+'<label>Reason for deleting cases <input data-delete-reason></label>',executionIconButton('Confirm deletion','repo-confirm','confirm','danger')+repoIcon('Cancel','repo-close','close'));
-  const choice=dialog.querySelector('select'),confirm=dialog.querySelector('[data-action=repo-confirm]');
-  if(choice){confirm.disabled=true;choice.onchange=()=>{confirm.disabled=!choice.value;};}
-  repoConfirm(dialog,async()=>{await api('/api/repository/batch','POST',{...selection,action:'delete',confirm:true,reason:dialog.querySelector('[data-delete-reason]').value,keep_cases:choice?.value!=='delete'});state.repositorySelection.clear();state.repositoryDefinition=null;});return;
+  return deleteSelectionDialog({title:'Delete selected items from Repository?',selection,
+    folders:state.repositoryFolders,cases:state.repository,caseName:c=>c.name,render:draw,
+    caseDeletionNote:'Existing copies in Plans will be kept.',
+    save:async(reason,choice)=>{
+      await api('/api/repository/batch','POST',{...selection,action:'delete',confirm:true,reason,keep_cases:choice!=='delete'});
+      state.repositorySelection.clear();state.repositoryDefinition=null;
+    }});
  }
  if(action==='repo-replace'&&current){
-  const dialog=repoDialog('Replace Test Case',`<h3>Current Test Case</h3><p>${escape(current.name)} · ${escape(TaipeiTime.format(latestSourceDate(current)||current.modified_at))}</p><h3>Replacement Test Case</h3><label class="field"><span>Python file</span><input type="file" accept=".py"></label><div data-candidate></div>`,repoIcon('Confirm replacement','repo-confirm','confirm','disabled')+repoIcon('Cancel','repo-close','close'));
+  const dialog=repoDialog('Replace Test Case',`<h3>Current Test Case</h3><p>${escape(current.name)} · ${escape(TaipeiTime.format(latestSourceDate(current)||current.modified_at))}</p><h3>Replacement Test Case</h3><label class="field"><span>Python file</span><input type="file" accept=".py"></label><div data-candidate></div>`,button('Replace','repo-confirm','plan-edit','disabled')+button('Cancel','repo-close'));
   const input=dialog.querySelector('input'),preview=dialog.querySelector('[data-candidate]'),confirm=dialog.querySelector('[data-action=repo-confirm]');
-  let source=null,request=0;
-  input.onchange=async()=>{const n=++request;confirm.disabled=true;source=null;preview.textContent='';
+  const diffId='replacement-diff-'+current.id;
+  preview.onclick=toggleDiff;
+  const cancel=dialog.querySelector('[data-action=repo-close]'),error=dialog.querySelector('[role=alert]');
+  let source=null,request=0,pending=false;
+  dialog.addEventListener('cancel',event=>{if(pending)event.preventDefault();});
+  input.onchange=async()=>{if(pending)return;const n=++request;confirm.disabled=true;source=null;preview.textContent='';error.textContent='';
    try{const file=input.files[0];if(!file)return;if(!file.name.toLowerCase().endsWith('.py'))throw Error('Choose a .py file.');
     const text=await file.text(),{metadata,diff}=await api('/api/repository/testcases/'+encodeURIComponent(current.id)+'/replacement-preview','POST',{source:text});if(n!==request)return;
-    preview.innerHTML='<h4>'+escape(metadata.name)+'</h4><p>'+escape(metadata.modify_from?TaipeiTime.format(metadata.modify_from):'Unknown legacy base')+' → '+escape(TaipeiTime.format(metadata.modified_at))+'</p><ul>'+metadata.change_summary.map(x=>'<li>'+escape(x)+'</li>').join('')+'</ul>'+historyDiff('View change diff',diff);source=text;confirm.disabled=false;
+    const baseVersion=metadata.modify_from?TaipeiTime.format(metadata.modify_from):'Unknown legacy base';
+    preview.innerHTML='<h4>'+escape(metadata.name)+'</h4><p>Base Version: '+escape(baseVersion)+'<br>New Version: '+escape(TaipeiTime.format(metadata.modified_at))+'</p><ul>'+metadata.change_summary.map(x=>'<li>'+escape(x)+'</li>').join('')+'</ul>'+diffButton(diffId)+'<pre id="'+escape(diffId)+'" class="case-source-code" data-no-translate hidden>'+escape(diff||'No textual differences.')+'</pre>';source=text;confirm.disabled=false;
    }catch(e){if(n===request)preview.textContent=e.message;}
   };
-  repoConfirm(dialog,()=>api('/api/repository/testcases/'+current.id,'PUT',{source,previous_modified_at:current.modified_at}));
+  confirm.onclick=async()=>{
+   if(pending||source===null||confirm.disabled)return;
+   pending=true;input.disabled=true;confirm.disabled=true;cancel.disabled=true;error.textContent='';
+   try{
+    await api('/api/repository/testcases/'+current.id,'PUT',{source,previous_modified_at:current.modified_at});
+   }catch(e){
+    error.textContent=e.message;
+    pending=false;input.disabled=false;confirm.disabled=false;cancel.disabled=false;
+    confirm.focus();return;
+   }
+   dialog.close();
+   toast('Test Case replaced.');
+   try{await draw();}catch(e){toast(e.message,true);}
+  };
  }
 }
-document.addEventListener('click',event=>{
- if(!document.body.classList.contains('repository-page'))return;
- const row=event.target.closest('#repository-table tr[data-folder-node],#repository-table tr[data-repository-id]');
- if(!row||event.target.closest('input,select,button:not(.repository-folder-name)'))return;
- event.stopImmediatePropagation();selectRepoRow(row,event);
-},true);
+for(const type of ['click','keydown']){
+ document.addEventListener(type,event=>{
+  if(!document.body.classList.contains('repository-page'))return;
+  const row=event.target.closest('#repository-table tr');
+  if(!row||event.target.closest('input,select')||(type==='keydown'&&!['Enter',' '].includes(event.key)))return;
+  if(!row.matches('[data-folder-node],[data-repository-id]'))return;
+  event.preventDefault();event.stopImmediatePropagation();
+  state.repositoryPreviewId=row.dataset.repositoryId||null;
+  selectRepoRow(row,event);
+  row.focus({preventScroll:true});
+  const toggle=row.querySelector('.folder-collapse');
+  if(!toggle||event.ctrlKey||event.metaKey||event.shiftKey||event.repeat)return;
+  if(!toggle.contains(event.target)){
+   const icon=row.querySelector('.repository-folder-name svg');
+   if(type!=='click'||!event.detail||!icon||event.clientX>=icon.getBoundingClientRect().left)return;
+  }
+  const id=row.dataset.folderNode;
+  const collapsed=state.repoSearch?.trim()?state.repoSearchCollapse.ids:state.repositoryCollapsed;
+  if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id);
+  if(!state.repoSearch?.trim())saveFolderExpansions();
+  row.closest('.repository-list').innerHTML=repositoryTable();
+  refreshRepoSelection();
+  repoRows().find(r=>r.dataset.folderNode===id)?.querySelector('.folder-collapse')?.focus({preventScroll:true});
+ },true);
+}
+
+function repositoryMainTable(){
+ const query=(state.repoSearch||'').trim().toLowerCase();
+ if(state.repoSearchCollapse?.query!==query)state.repoSearchCollapse={query,ids:new Set()};
+ const collapsed=query?state.repoSearchCollapse.ids:state.repositoryCollapsed;
+ function folderRow(folder,depth,ancestorMatch){
+  const match=ancestorMatch||Boolean(query&&KeywordSearch.matches(folder.name,query));
+  const descendants=state.repositoryFolders.filter(f=>f.parent_id===folder.id).sort((a,b)=>a.position-b.position)
+   .map(f=>folderRow(f,depth+1,match)).join('');
+  const cases=state.repository.filter(c=>c.folder_id===folder.id&&(match||KeywordSearch.matches([sourceSearchText(c),c.id,...(state.historyDirectory?.get(c.id)?.names||[])].join(' '),query)))
+   .map(c=>`<tr tabindex="0" data-repository-id="${escape(c.id)}" draggable="true" style="--depth:${depth+1}"><td><div class="case-selection-label"><strong>${automation(c.metadata.automation)}${caseListCaption(c.name)}</strong></div></td></tr>`).join('');
+  if(query&&!match&&!descendants&&!cases&&!folder.is_root)return '';
+  const showEmptyRow=folder.is_root&&!match&&!descendants&&!cases;
+  const open=!collapsed.has(folder.id);
+  const toggle=descendants||cases?button(caseFolderTriangle,'toggle-repository-folder','folder-collapse',`data-id="${escape(folder.id)}" aria-label="Toggle folder" aria-expanded="${open}"`):'<span class="folder-collapse-spacer" aria-hidden="true"></span>';
+  const rename=state.repositoryRename===folder.id?`<input class="repository-rename" data-id="${escape(folder.id)}" aria-label="Folder name" value="${escape(folder.name)}" maxlength="100">`:'';
+  return `<tr tabindex="0" class="repository-folder-row" data-folder-node="${escape(folder.id)}" draggable="${!folder.is_root}" style="--depth:${depth}"><td><div class="repository-folder-line">${toggle}<button class="repository-folder-name" aria-pressed="false" title="${escape(folder.folder_path)}">${icon('planFolder')}<strong>${escape(folder.name)}</strong>${folder.is_root?`<span class="repository-folder-count">(${state.repository.length})</span>`:''}</button>${rename}</div></td></tr>${showEmptyRow?'<tr><td>No Test Cases</td></tr>':open?descendants+cases:''}`;
+ }
+ const rows=state.repositoryFolders.filter(f=>!f.parent_id).map(f=>folderRow(f,0,false)).join('');
+ return `<div class="table-wrap repository-scroll"><table id="repository-table" class="repository-hierarchy case-list-columns" aria-label="Repository folders and Test Cases"><tbody>${rows}</tbody></table></div>`;
+}
 
 function repositoryTable(add=false,plan=null) {
  state.repositoryCollapsed=savedFolderCollapse('repository',state.repositoryFolders);
+ if(!add)return repositoryMainTable();
  const selected=selectedRepositoryFolder();state.repositoryFolder=selected?.id;
  const folderCounts=new Map();
  const folderCount=id=>{if(!folderCounts.has(id))folderCounts.set(id,state.repository.filter(c=>c.folder_id===id).length+state.repositoryFolders.filter(f=>f.parent_id===id).reduce((n,f)=>n+folderCount(f.id),0));return folderCounts.get(id);};
  const query=add?'':(state.repoSearch||'');
  const searchText=c=>[sourceSearchText(c),c.id,...(add?[]:state.historyDirectory?.get(c.id)?.names||[])].join(' ').toLowerCase();
- const deletedRows=!add&&state.includeDeleted?[...state.historyDirectory.values()].filter(c=>c.deleted&&KeywordSearch.matches([c.id,...c.names].join(' '),query)).map(c=>
-   '<tr><td><strong>'+escape(c.name)+'</strong> <small>Deleted</small></td><td></td><td></td><td>'+repoIcon('View case history','view-standard-history','history','data-id="'+escape(c.id)+'"')+'</td></tr>').join(''):'';
  const caseRow=(c,depth)=>{if(!KeywordSearch.matches(searchText(c),query))return '';const exists=plan?.testcases.some(t=>t.tc_name.toLowerCase()===c.name.toLowerCase());
- return `<tr tabindex="0"  data-repository-id="${escape(c.id)}" ${add?'':'draggable="true"'} data-search="${escape(sourceSearchText(c).toLowerCase())}" style="--depth:${depth}"><td><div class="case-selection-label">${add?repositoryCheck('case',c.id):''}<strong>${automation(c.metadata.automation)}${escape(c.name)}</strong></div>${add?`<p class="help">${sourceDateLabel(c)}</p>`:''}</td>${add?'':caseListMetadata(c)}<td>${add?button(exists?'Already in Plan':'Add to Plan','add-case',exists?'':'primary',`data-id="${escape(c.id)}" ${exists||plan.locked?'disabled':''}`):`<div class="actions">${repoIcon('View Python source','view-standard','eye',`data-id="${escape(c.id)}"`)+repoIcon('View case history','view-standard-history','history',`data-id="${escape(c.id)}"`)+(Object.keys(c.metadata.parameters||{}).length?repoIcon('Parameters for '+c.name,'view-parameters','parameters',`data-id="${escape(c.id)}"`):'')}</div>`}</td></tr>`;};
- const children=(parent,depth)=>state.repositoryFolders.filter(f=>f.parent_id===parent).sort((a,b)=>a.position-b.position).map(f=>`<tr tabindex="0"  class="repository-folder-row" data-folder-node="${escape(f.id)}" data-action="select-repository-folder" data-id="${escape(f.id)}" ${add||f.is_root?'':'draggable="true"'} style="--depth:${depth}"><td><div class="repository-folder-line">${!add?'':f.is_root?'<input type="checkbox" disabled data-selection-root="repository" aria-label="BMC">':repositoryCheck('folder',f.id)}${button('<svg class="disclosure-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#chevron"/></svg>','toggle-repository-folder','folder-collapse',`data-id="${escape(f.id)}" aria-label="Toggle folder" aria-expanded="${!state.repositoryCollapsed?.has(f.id)}"`)}<button type="button" class="repository-folder-name" data-action="select-repository-folder" data-id="${escape(f.id)}" aria-pressed="${selected?.id===f.id}" title="${escape(f.folder_path)}">${icon(add?'planFolder':'folder')}<strong>${escape(f.name)}</strong><span class="repository-folder-count">(${folderCount(f.id)})</span></button>${state.repositoryRename===f.id?`<input class="repository-rename" data-id="${escape(f.id)}" aria-label="Folder name" value="${escape(f.name)}" maxlength="100">`:''}</div></td>${add?`<td><div class="actions">${button('Add folder to Plan','add-repository-folder','small-button',`data-id="${escape(f.id)}" ${plan.locked?'disabled':''}`)}</div></td>`:'<td></td><td></td><td></td>'}</tr>${!query&&state.repositoryCollapsed?.has(f.id)?'':children(f.id,depth+1)+state.repository.filter(c=>c.folder_id===f.id).map(c=>caseRow(c,depth+1)).join('')}`).join('');
- const html=`${add?'<div class="toolbar"><label><span class="sr-only">Find Test Case</span><input id="repository-search" type="search" placeholder="Find Test Case"></label></div>':''}<div class="table-wrap repository-scroll"><table id="repository-table" class="repository-hierarchy ${add?'':'case-list-columns'}"><thead><tr><th>${add?listSelectAll('repository'):''}Directory / Test Case</th>${add?'<th>Plan action</th>':caseListHeaders}</tr></thead><tbody>${children(null,0)}${deletedRows}</tbody></table></div>`;
+ return `<tr tabindex="0"  data-repository-id="${escape(c.id)}" ${add?'':'draggable="true"'} data-search="${escape(sourceSearchText(c).toLowerCase())}" style="--depth:${depth}"><td><div class="case-selection-label">${add?repositoryCheck('case',c.id):''}<strong>${automation(c.metadata.automation)}${add?escape(c.name):caseListCaption(c.name)}</strong></div>${add?`<p class="help">${sourceDateLabel(c)}</p>`:''}</td>${add?'':`<td class="repository-modified" data-no-translate>${escape(TaipeiTime.format(c.source_modified_at))}</td>`}<td>${add?button(exists?'Already in Plan':'Add to Plan','add-case',exists?'':'primary',`data-id="${escape(c.id)}" ${exists||plan.locked?'disabled':''}`):`<div class="actions">${repoIcon('View Python source','view-standard','eye',`data-id="${escape(c.id)}"`)+repoIcon('View case history','view-standard-history','history',`data-id="${escape(c.id)}"`)+(Object.keys(c.metadata.parameters||{}).length?repoIcon('Parameters for '+c.name,'view-parameters','parameters',`data-id="${escape(c.id)}"`):'')}</div>`}</td></tr>`;};
+ const children=(parent,depth)=>state.repositoryFolders.filter(f=>f.parent_id===parent).sort((a,b)=>a.position-b.position).map(f=>`<tr tabindex="0"  class="repository-folder-row" data-folder-node="${escape(f.id)}" data-action="select-repository-folder" data-id="${escape(f.id)}" ${add||f.is_root?'':'draggable="true"'} style="--depth:${depth}"><td><div class="repository-folder-line">${!add?'':f.is_root?'<input type="checkbox" disabled data-selection-root="repository" aria-label="BMC">':repositoryCheck('folder',f.id)}${button(add?'<svg class="disclosure-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#chevron"/></svg>':caseFolderTriangle,'toggle-repository-folder','folder-collapse',`data-id="${escape(f.id)}" aria-label="Toggle folder" aria-expanded="${!state.repositoryCollapsed?.has(f.id)}"`)}<button type="button" class="repository-folder-name" data-action="select-repository-folder" data-id="${escape(f.id)}" aria-pressed="${selected?.id===f.id}" title="${escape(f.folder_path)}">${icon('planFolder')}<strong>${escape(f.name)}</strong><span class="repository-folder-count">(${folderCount(f.id)})</span></button>${state.repositoryRename===f.id?`<input class="repository-rename" data-id="${escape(f.id)}" aria-label="Folder name" value="${escape(f.name)}" maxlength="100">`:''}</div></td>${add?`<td><div class="actions">${button('Add folder to Plan','add-repository-folder','small-button',`data-id="${escape(f.id)}" ${plan.locked?'disabled':''}`)}</div></td>`:'<td></td><td></td>'}</tr>${!query&&state.repositoryCollapsed?.has(f.id)?'':children(f.id,depth+1)+state.repository.filter(c=>c.folder_id===f.id).map(c=>caseRow(c,depth+1)).join('')}`).join('');
+ const html=`${add?'<div class="toolbar"><label><span class="sr-only">Find Test Case</span><input id="repository-search" type="search" placeholder="Find Test Case"></label></div>':''}<div class="table-wrap repository-scroll"><table id="repository-table" class="repository-hierarchy ${add?'':'case-list-columns'}">${add?`<thead><tr><th>${listSelectAll('repository')}Directory / Test Case</th><th>Plan action</th></tr></thead>`:'<colgroup><col><col class="repository-date-column"><col class="repository-actions-column"></colgroup><thead class="sr-only"><tr><th>Directory / Test Case</th><th>Modified_at</th><th>Actions</th></tr></thead>'}<tbody>${children(null,0)}</tbody></table></div>`;
  return html;
 }
 function repositoryWorkspace(add=false,plan=null){
  const selected=selectedRepositoryFolder();state.repositoryFolder=selected.id;
- return `<div class="repository-layout ${!add&&state.repositoryDefinition?'has-preview':''}" style="--preview-width:${state.repositoryPreviewWidth||45}%"><div class="repository-list">${repositoryTable(add,plan)}</div>${!add&&state.repositoryDefinition?`<div class="repository-resizer" role="separator" tabindex="0" aria-label="Resize details panel" aria-orientation="vertical" aria-controls="repository-preview" aria-valuemin="25" aria-valuemax="70" aria-valuenow="${state.repositoryPreviewWidth||45}"></div>${standardPreview(state.repositoryDefinition)}`:''}</div>`;
+ if(add)return `<div class="repository-layout"><div class="repository-list">${repositoryTable(true,plan)}</div></div>`;
+ return `<div class="repository-layout has-preview"><div class="repository-list">${repositoryTable()}</div><div class="repository-resizer" role="separator" tabindex="0" aria-label="Resize details panel" aria-orientation="vertical" aria-controls="repository-preview" aria-valuemin="25" aria-valuemax="70" aria-valuenow="${state.repositoryPreviewWidth||60}"></div><section id="repository-preview" aria-label="Test Case preview">${repositoryPreviewContent()}</section></div>`;
 }
-function standardPreview(def){
- const parameters=Object.entries(def.metadata.parameters||{}),onlyParameters=state.repositoryView==='parameters';
- return `<section id="repository-preview" tabindex="-1" aria-label="Test Case details"><div class="toolbar repository-preview-header"><h2>${escape(def.name)}</h2>${repoIcon('Close','close-standard','close')}</div><div class="repository-preview-content"><h3>${onlyParameters?'Editable parameters':'Python source'}</h3>${onlyParameters?(parameters.length?`<div class="table-wrap"><table><thead><tr><th>Parameter</th><th>Type</th><th>Default</th></tr></thead><tbody>${parameters.map(([key,spec])=>`<tr><td class="parameter-label">${escape(spec.label||key)}${spec.label&&spec.label!==key?`<p class="help">${escape(key)}</p>`:''}</td><td>${escape(spec.type)}</td><td>${escape(JSON.stringify(spec.default))}</td></tr>`).join('')}</tbody></table></div><p class="help">Edit these values after adding the Test Case to a Plan.</p>`:'<p class="help">No editable parameters declared.</p>'):`<pre class="log code">${escape(def.source)}</pre>`}</div></section>`;
+async function refreshRepositoryPreview(pane,id){
+ const code=Boolean(state.repositoryCodeView);
+ const toggle=document.querySelector('[data-action="repo-toggle-code"]');
+ toggle.disabled=!id;
+ updatePreviewModeButton(toggle,code);
+ const mode=code?'code':'step';
+ if(pane.dataset.caseId===(id||'')&&pane.dataset.mode===mode)return;
+ pane.dataset.caseId=id||'';
+ pane.dataset.mode=mode;
+ pane.innerHTML=repositoryPreviewContent(id,code);
+ if(!id||!code)return;
+ const body=pane.querySelector('.plan-step-scroll');
+ try{
+  const definition=await api('/api/repository/testcases/'+encodeURIComponent(id));
+  if(!body.isConnected)return;
+  const pre=document.createElement('pre');
+  pre.setAttribute('data-no-translate','');
+  pre.textContent=definition.source;
+  body.replaceChildren(pre);
+ }catch(error){
+  if(body.isConnected)body.textContent=error.message;
+ }
+}
+function repositoryPreviewContent(id,code=false){
+ const record=state.repository.find(c=>c.id===id);
+ if(!record)return `<div class="plan-step-heading empty-case-preview">
+  <div class="plan-preview-topline"><small class="plan-case-code"></small></div>
+  <h2>${emptyCasePreviewTitle}</h2>
+ </div><div class="plan-step-scroll"></div>`;
+ const attrs='data-id="'+escape(id)+'"';
+ const time=record.source_modified_at||record.modified_at;
+ const parts=/^([A-Za-z]+(?:-\d+)+)\s+(.+)$/.exec(record.name);
+ const info=record.metadata;
+ const parameterCount=Object.keys(info?.parameters||{}).length;
+ const parameterLabel=`Parameters (${parameterCount})`;
+ const parameterButton=parameterCount?button('Parameters','view-parameters','',
+  `${attrs} aria-haspopup="dialog" title="${parameterLabel}" aria-label="${parameterLabel}"`):'';
+ const historyAttrs=attrs+' aria-haspopup="dialog" data-through="'+escape(info?.modified_at??record.source_modified_at??'')+'"';
+ const feature=escape(String(info?.feature_id??info?.Feature_ID??record.feature_id??'').trim()||'—');
+ return `<header class="plan-step-heading"><div class="plan-preview-topline"><small class="plan-case-code">${escape(parts?.[1]||'')}</small><div class="plan-case-info repository-preview-actions">${parameterButton}${button('Case History','view-standard-history','',historyAttrs)}<time data-no-translate>${time?escape(TaipeiTime.format(time)):''}</time><span data-feature-id data-no-translate title="${feature}">${feature}</span></div></div><h2>${escape(parts?.[2]||record.name)}</h2></header><div class="plan-step-scroll">${code?'Loading code…':caseStepsMarkup(info.test_method)}</div>`;
 }
 async function repositoryPage() {
  const directory=await api('/api/repository/case-histories');
@@ -1414,7 +1628,8 @@ async function repositoryPage() {
  if(state.repositorySelection)state.repositorySelection=new Set([...state.repositorySelection].filter(key=>key.startsWith('case:')?state.repository.some(c=>c.id===key.slice(5)):state.repositoryFolders.some(f=>f.id===key.slice(7))));
  const selected=selectedRepositoryFolder(),editing=state.panel==='edit-repository-folder';
  const folderForm=['new-repository-folder','edit-repository-folder'].includes(state.panel)?`<form id="repository-folder-form" class="inline-form" data-id="${editing?escape(selected.id):''}"><h2>${editing?'Edit folder':'New folder'}</h2><p class="help">${escape(editing?selected.folder_path:selected.folder_path+'/')}</p><label class="field"><span>Name</span><input name="name" value="${editing?escape(selected.name):''}" required maxlength="100"></label><div class="form-actions"><button class="primary">${editing?'Save':'Create folder'}</button>${button('Cancel','close-panel')}</div></form>`:'';
- return repositoryTools()+folderForm+(state.panel==='import-python'?`<form id="repository-form" class="inline-form"><h2>Add Test Case</h2><label class="field"><span>Python file</span><input type="file" name="file" accept=".py" required></label><label class="field"><span>Folder</span><select name="folder_id">${repositoryFolderOptions(selected.id)}</select></label><div class="form-actions"><button class="primary">Add to Repository</button>${button('Cancel','close-panel')}</div></form>`:'')+repositoryWorkspace();
+ const header='<div class="plan-controls"><div class="plan-current"><span id="repository-label" data-no-translate>Repository</span></div></div>';
+ return header+`<div id="repository-panel" role="region" aria-labelledby="repository-label" style="--preview-width:${state.repositoryPreviewWidth||60}%">`+repositoryTools()+folderForm+(state.panel==='import-python'?`<form id="repository-form" class="inline-form"><h2>Add Test Case</h2><label class="field"><span>Python file</span><input type="file" name="file" accept=".py" required></label><label class="field"><span>Folder</span><select name="folder_id">${repositoryFolderOptions(selected.id)}</select></label><div class="form-actions"><button class="primary">Add to Repository</button>${button('Cancel','close-panel')}</div></form>`:'')+repositoryWorkspace()+'</div>';
 }
 const settingsGroups=[['BMC connection',[['host','BMC URL'],['username','Username'],['password','Password','password']]],['Console server (optional)',[['cs_host','Host'],['cs_port','Port','number'],['cs_protocol','Protocol'],['cs_username','Username'],['cs_password','Password','password']]],['DUT console commands (optional)',[['dut_connect_cmd','Connect command'],['dut_exit_cmd','Exit command'],['dut_force_connect_cmd','Force connect command']]],['DUT operating system (optional)',[['dut_os_type','OS type'],['dut_os_host_ip','Host IP'],['dut_os_username','Username'],['dut_os_password','Password','password'],['dut_os_prompt_regex','Prompt expression']]]];
 async function settingsPage(task, readOnly=false) {
@@ -1628,7 +1843,8 @@ async function navigate() {
   state.managerTab=state.nextManagerTab||(location.hash==='#/tasks/list'?'list':location.hash==='#/tasks/my-task'?'my-task':location.hash==='#/tasks/my-schedule'?'my-schedule':location.hash.startsWith('#/tasks/info/')?'info':'schedule');state.nextManagerTab=null;
   state.taskInfoEditor=null;state.taskInfoId=null;
   state.infoEditing=false;state.projectImport=null;state.projectInformation=null;state.infoCollapsed=new Set();state.infoSection='spec';
-  previousHash=location.hash||'#/dashboard'; state.route=previousHash.slice(2).split('/').map(decodeURIComponent); state.panel=null;state.dirty=false;state.definition=null;state.caseId=null;state.planSearch='';state.planCollapsed=new Set();state.planFolder=null;state.planRename=null;state.planTargetFolder=null;state.importSource=null;state.repositoryDefinition=null;document.body.classList.toggle('repository-page',state.route[0]==='repository');
+  previousHash=location.hash||'#/dashboard'; state.route=previousHash.slice(2).split('/').map(decodeURIComponent); state.panel=null;state.dirty=false;state.definition=null;state.caseId=null;state.planSearch='';state.planCollapsed=new Set();state.planFolder=null;state.planRename=null;state.planTargetFolder=null;state.importSource=null;state.repositoryPreviewId=null;state.repositoryDefinition=null;document.body.classList.toggle('repository-page',state.route[0]==='repository');
+  if(state.route[0]==='repository')state.repoSearch='';
   const infoId = state.route[0] === 'tasks' && state.route[1] === 'info' ? state.route[2] : null;
   if (infoId) {
     history.replaceState(null,'','#/tasks/list');previousHash='#/tasks/list';state.route=['tasks','list'];state.managerTab='list';
@@ -1652,7 +1868,7 @@ async function confirmDelete(title,message,itemName) {
 function download(name, content, type='text/plain') { const url=URL.createObjectURL(new Blob([content],{type})); const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); }
 function currentSettings(form=$('#case-form'),metadata=state.definition.metadata) { return Object.fromEntries(Object.entries(metadata.parameters||{}).map(([key,spec])=>{const field=form.elements.namedItem('p:'+key);return [key,spec.type==='boolean'?field.checked:['integer','number'].includes(spec.type)?Number(field.value):field.value];})); }
 async function doAction(action, element) {
-  if(action==='view-standard-history')return openCaseTimeline(element.dataset.id);
+  if(action==='view-standard-history')return openCaseTimeline(element.dataset.id,element.dataset.through);
   if(action.startsWith('repo-'))return repositoryOperation(action);
   const {project,plan,task}=taskFormContext();
   if(!executionElementMatches(element))return;
@@ -1754,7 +1970,7 @@ async function doAction(action, element) {
     try{
       if(action==='resort-plan-folder')await api(`/api/plans/${plan.id}/testcases/resort`,'POST',{folder_id:element.dataset.id||null});
       else await api(`/api/repository/folders/${element.dataset.id}/resort`,'POST',{});
-      state.dirty=false;await refresh();toast(action==='resort-plan-folder'?'Folders and Test Cases sorted.':'Test Cases sorted by number.');
+      state.dirty=false;await refresh();toast('Folders and Test Cases sorted.');
     }finally{element.disabled=false;}
   } else if(action==='new-task'){
     if(!discard())return;await TaskInfoDrawer.open(null);
@@ -1813,26 +2029,14 @@ async function doAction(action, element) {
   else if(action==='plan-selection-delete'){
     if(plan.locked||state.importBusy||!discard())return;
     const selection=planSelectionData();if(!selection.folder_ids.length&&!selection.case_ids.length)return;
-    const {subtree,contained}=folderContents(selection.folder_ids,plan.folders,plan.testcases);
-    const direct=selection.case_ids.filter(id=>!contained.has(id));
-    const singleCase=!subtree.size&&direct.length===1&&plan.testcases.find(c=>c.id===direct[0]);
-    let body=subtree.size?`<p>${subtree.size} folders selected for removal</p>`:'';
-    if(singleCase)body=`<p>${escape(singleCase.tc_name)}</p>`;
-    body+=folderRemovalChoice(contained.size)+'<p data-removal-impact></p>';
-    const dialog=planOperationDialog('Remove selected items from Plan?',body,'Delete','danger',async(_,choice)=>{
-      await api('/api/plans/'+plan.id+'/items/remove','POST',{...selection,confirm:true,acknowledgement:true,keep_cases:choice!=='delete'});
-      planSelection().clear();state.caseId=null;state.dirty=false;
-    });
-    const choice=dialog.querySelector('select');
-    const updateImpact=()=>{
-      const removed=new Set(direct);
-      if(choice?.value==='delete')for(const id of contained)removed.add(id);
-      const affected=plan.tasks.filter(t=>t.testcases.some(c=>removed.has(c.id))).length;
-      dialog.querySelector('[data-removal-impact]').textContent=choice&&!choice.value?'Choose how to handle the folder contents.':`${removed.size} Test Cases will be deleted. Results and logs for these cases will be removed from ${affected} affected Tasks.`;
-    };
-    choice?.addEventListener('change',updateImpact);updateImpact();
+    return deleteSelectionDialog({title:'Delete selected items from Plan?',selection,folders:plan.folders,
+      cases:plan.testcases,caseName:c=>c.tc_name,tasks:plan.tasks,
+      save:async(reason,choice)=>{
+        await api('/api/plans/'+plan.id+'/items/remove','POST',{...selection,confirm:true,acknowledgement:true,keep_cases:choice!=='delete',reason});
+        planSelection().clear();state.caseId=null;state.dirty=false;
+      }});
   }
-  else if(action==='repository-batch-delete'){const selection=repositorySelectionData();if(!await confirmDelete('Delete selected items?',`${selection.folder_ids.length} directories and ${selection.case_ids.length} Test Cases selected. Selected directories and all their contents will be permanently deleted. Plan copies remain independent.`))return;await api('/api/repository/batch','POST',{...selection,action:'delete',confirm:true});state.repositorySelection.clear();state.repositoryDefinition=null;await draw();toast('Selected items deleted.');}
+  else if(action==='repository-batch-delete')return repositoryOperation('repo-delete');
   else if(action==='rename-repository-folder'){
     const folder=state.repositoryFolders.find(f=>f.id===element.dataset.id);
     if(!folder||folder.is_root||!discard())return;
@@ -1874,16 +2078,21 @@ async function doAction(action, element) {
     const location=folder?'BMC / '+(folder.folder_path||folder.name):'BMC';
     planOperationDialog('New folder',`<p>Location: ${escape(location)}</p><label class="field"><span>Folder name</span><input maxlength="100" required></label>`,
       'Create folder','plan-create',async name=>{
-        await api('/api/plans/'+plan.id+'/folders','POST',{name,parent_id:parent});
-        state.planCollapsed?.delete(parent);saveFolderExpansions();
-      });
+        const created=await api('/api/plans/'+plan.id+'/folders','POST',{name,parent_id:parent});
+        selectCreatedFolder(created,plan);
+        return created.id;
+      },id=>revealCreatedFolder(id,true));
   }
   else if(action==='new-repository-case'){
     if(state.repositoryImporting)return;
     const picker=$('#repository-file-picker');picker.multiple=true;picker.dataset.folderId=element.dataset.id;picker.value='';picker.click();
   }
   else if(action==='new-repository-folder'){
-    const form=$('#repository-create-folder-form');form.reset();for(const [selector,label,glyph] of [['[type=submit]','Create folder','confirm'],['[data-action=cancel-repository-folder]','Cancel','close']]){const b=form.querySelector(selector);b.innerHTML=icon(glyph);b.classList.add('execution-icon-button');b.title=label;b.setAttribute('aria-label',label);}delete form.dataset.planId;form.dataset.parentId=element.dataset.id;
+    const parent=state.repositoryFolders.find(folder=>folder.id===element.dataset.id);
+    if(!parent)throw Error('Folder unavailable.');
+    const form=$('#repository-create-folder-form');form.reset();delete form.dataset.planId;form.dataset.parentId=parent.id;
+    updateCreateFolderControls(form);
+    $('#repository-create-folder-location').textContent=parent.folder_path;
     $('#repository-create-folder-error').textContent='';$('#repository-create-folder-dialog').showModal();$('#repository-create-folder-name').focus();
   }
   else if(action==='cancel-repository-folder'){if(!state.repositoryCreatingFolder){$('#repository-create-folder-dialog').close();state.dirty=false;}}
@@ -1906,18 +2115,35 @@ async function doAction(action, element) {
   else if(action==='report'){element.disabled=true;try{const response=await fetch(`/api/tasks/${element.dataset.id}/report`);if(!response.ok){const err=await response.json();throw Error(err.error||'Report generation failed.');}const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`BMC_Test_Report_${element.dataset.id}.zip`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Task report generated.');}finally{element.disabled=false;}}
   else if(action==='delete-folder'){const impact=await api(`/api/folders/${element.dataset.id}/impact`);if(!await confirmDelete('Delete folder and contents?',`${impact.testcase_count} Test Case(s), ${impact.descendant_folder_count} child folder(s) and evidence in ${impact.affected_task_count} Task(s) will be deleted.`))return;await api(`/api/folders/${element.dataset.id}`,'DELETE',{confirm:true,acknowledgement:true});state.dirty=false;await refresh();toast('Folder and contents deleted.');}
   else if(['view-standard','view-parameters'].includes(action)){if(state.dirty&&!discard())return;state.dirty=false;const source=action==='view-standard';
-    const dialog=repoDialog(source?'View Python source':'Parameters','<div class="repo-definition" role="status">Loading…</div>');
-    const previewRow=repoRows().find(row=>row.dataset.repositoryId===element.dataset.id);
+    const id=element.dataset.id;
+    const title=source?'View Python source':'Parameters · '+repositoryCaseReference(id).name;
+    const loading=source?'<div class="repo-definition" role="status">Loading…</div>':'<p role="status">Loading…</p>';
+    const dialog=repoDialog(title,loading);
+    const previewRow=repoRows().find(row=>row.dataset.repositoryId===id);
     if(previewRow){
       previewRow.classList.add('case-preview-current');
       dialog.addEventListener('close',()=>previewRow.classList.remove('case-preview-current'),{once:true});
     }
-    const body=dialog.querySelector('.repo-definition');
+    const body=dialog.querySelector(source?'.repo-definition':'.repo-view-content');
     try{
-      const def=await api('/api/repository/testcases/'+encodeURIComponent(element.dataset.id));
-      const settings=Object.fromEntries(Object.entries(def.metadata.parameters||{}).map(([key,spec])=>[key,spec.default]));
-      body.innerHTML='<h3>'+escape(def.name)+'</h3>'+(source?'<pre class="case-source-code" data-no-translate>'+escape(def.source)+'</pre>':'<fieldset disabled><div class="fields">'+parameterFields(def.metadata,settings,true)+'</div></fieldset>');
-    }catch(error){body.textContent=error.message;}}
+      const def=await api('/api/repository/testcases/'+encodeURIComponent(id));
+      if(source){
+        body.innerHTML='<h3>'+escape(def.name)+'</h3><pre class="case-source-code" data-no-translate>'+escape(def.source)+'</pre>';
+      }else{
+        const settings=Object.fromEntries(Object.entries(def.metadata.parameters||{}).map(([key,spec])=>[key,spec.default]));
+        const fields=parameterFields(def.metadata,settings,true);
+        body.innerHTML=fields
+          ? '<p class="help">Repository parameters are read-only.</p><fieldset disabled><div class="fields">'+fields+'</div></fieldset>'
+          : '<p>No parameters declared.</p>';
+      }
+    }catch(error){
+      if(source)body.textContent=error.message;
+      else{
+        body.replaceChildren();
+        dialog.querySelector('[role=alert]').textContent=error.message;
+      }
+    }
+  }
   else if(action==='remove-standard'){
     if(!discard())return;const current=state.repository.find(c=>c.id===element.dataset.id);if(!current)return;
     if(!await confirmDelete(`Remove Test Case: ${current.name}?`,'Remove this Repository Test Case. Existing Plan copies, settings and Task evidence remain.'))return;
@@ -2012,13 +2238,15 @@ async function submit(form) {
    if(state.repositoryCreatingFolder)return;
    const name=values.name.trim();if(!name)throw Error('Enter a name.');
    const parent=form.dataset.parentId;state.repositoryCreatingFolder=true;
+   updateCreateFolderControls(form);
    try{
      const planId=form.dataset.planId;
-     const folder=await api(planId?`/api/plans/${planId}/folders`:'/api/repository/folders','POST',{name,parent_id:parent||null});
-     if(planId){state.planCollapsed?.delete(parent);saveFolderExpansions();state.dirty=false;$('#repository-create-folder-dialog').close();await refresh();toast('Folder created.');return;}
-     state.repositoryCollapsed?.delete(parent);saveFolderExpansions();state.repositoryFolder=folder.id;state.repositorySelection=new Set(['folder:'+folder.id]);state.dirty=false;
-     $('#repository-create-folder-dialog').close();await draw();
-     $(`[data-folder-node="${folder.id}"]`)?.scrollIntoView({block:'nearest'});toast('Folder created.');
+     const created=await api(planId?`/api/plans/${planId}/folders`:'/api/repository/folders','POST',{name,parent_id:parent||null});
+     selectCreatedFolder(created,planId?context().plan:null);
+     state.dirty=false;$('#repository-create-folder-dialog').close();
+     if(planId)await refresh();else await draw();
+     revealCreatedFolder(created.id,Boolean(planId));
+     toast('Folder created.');
    }finally{state.repositoryCreatingFolder=false;}
  }else if(form.id==='repository-folder-form'){const selected=selectedRepositoryFolder(),id=form.dataset.id;const f=await api('/api/repository/folders'+(id?'/'+id:''),id?'PATCH':'POST',{name:values.name,parent_id:id?selected.parent_id:selected.id});state.repositoryFolder=f.id;state.panel=null;state.dirty=false;await draw();toast(id?'Folder updated.':'Repository folder created.');
  }else if(form.id==='repository-form'){
@@ -2100,13 +2328,7 @@ document.addEventListener('click',event=>{
  })().catch(error=>toast(error.message,true));
 },true);
 document.addEventListener('click',event=>{const element=event.target.closest('[data-action]');if(!element||element.disabled)return;doAction(element.dataset.action,element).catch(e=>toast(e.message,true));});
-document.addEventListener('submit',event=>{const form=event.target;if(form.closest('dialog')&&!['plan-create-form','repository-create-folder-form'].includes(form.id))return;event.preventDefault();const buttons=$$('button[type=submit],button:not([type]):not([data-action])',form);buttons.forEach(b=>b.disabled=true);submit(form).catch(e=>{if(form.id==='task-manager-form'){form.querySelector('#manager-form-error').textContent=e.message;}else if(form.id==='plan-create-form'){$('#plan-create-error').textContent=e.message;form.elements.name.focus();}else if(form.id==='repository-create-folder-form'){$('#repository-create-folder-error').textContent=e.message;form.elements.name.focus();}else toast(e.message,true);}).finally(()=>buttons.forEach(b=>b.disabled=false));});
-document.addEventListener('pointerdown',event=>{
- if(event.button===0&&event.target.id==='plan-search')event.target.classList.add('pointer-focus');
-});
-document.addEventListener('focusout',event=>{
- if(event.target.id==='plan-search')event.target.classList.remove('pointer-focus');
-});
+document.addEventListener('submit',event=>{const form=event.target;if(form.closest('dialog')&&!['plan-create-form','repository-create-folder-form'].includes(form.id))return;event.preventDefault();const buttons=$$('button[type=submit],button:not([type]):not([data-action])',form);buttons.forEach(b=>b.disabled=true);submit(form).catch(e=>{if(form.id==='task-manager-form'){form.querySelector('#manager-form-error').textContent=e.message;}else if(form.id==='plan-create-form'){$('#plan-create-error').textContent=e.message;form.elements.name.focus();}else if(form.id==='repository-create-folder-form'){$('#repository-create-folder-error').textContent=e.message;form.elements.name.focus();}else toast(e.message,true);}).finally(()=>{if(form.id==='repository-create-folder-form')updateCreateFolderControls(form);else buttons.forEach(b=>b.disabled=false);});});
 document.addEventListener('input',event=>{
  const el=event.target;
  if(el.dataset.infoSku){const fields=$$('[data-info-sku]',el.closest('tr'));fields.forEach((field,index)=>field.closest('td').classList.toggle('info-sku-different',index>0&&field.value!==fields[0].value));}
@@ -2116,9 +2338,8 @@ document.addEventListener('input',event=>{
  if(el.closest('#task-manager-form')&&['start_date','end_date'].includes(el.name)){const f=el.form;f.elements.start_date.required=false;f.elements.end_date.required=false;f.elements.end_date.min=f.elements.start_date.value;}
  if(el.id==='plan-search'){state.planSearch=el.value;$('#plan-case-list').innerHTML=planCaseTable(context().plan);syncCaseSelections();return;}
  if(el.id==='tree-search'){drawTree();return;}if(el.id==='case-search'||el.id==='folder-filter'){const search=($('#case-search')?.value||'').toLowerCase(),folder=$('#folder-filter')?.value;$$('#case-list [data-search]').forEach(row=>row.hidden=!KeywordSearch.matches(row.dataset.search,search)||(folder&&row.dataset.folder!==folder));return;}
- if((el.id==='repository-search'||el.id==='repo-include-deleted')&&document.body.classList.contains('repository-page')){
+ if(el.id==='repository-search'&&document.body.classList.contains('repository-page')){
    state.repoSearch=$('#repository-search').value;
-   state.includeDeleted=$('#repo-include-deleted').checked;
    $('#repository-table').closest('.repository-list').innerHTML=repositoryTable();
    refreshRepoSelection();return;
  }
@@ -2256,7 +2477,7 @@ document.addEventListener('keydown',async event=>{
 function resizeRepositoryPreview(handle, width){
  const value=Math.max(25,Math.min(70,width));
  state.repositoryPreviewWidth=value;
- handle.closest('.repository-layout').style.setProperty('--preview-width',value+'%');
+ handle.closest('#repository-panel').style.setProperty('--preview-width',value+'%');
  handle.setAttribute('aria-valuenow',Math.round(value));
 }
 document.addEventListener('pointerdown',event=>{
@@ -2270,7 +2491,7 @@ document.addEventListener('pointerdown',event=>{
 });
 document.addEventListener('keydown',event=>{
  const handle=event.target.closest('.repository-resizer');if(!handle)return;
- const width=state.repositoryPreviewWidth||45;
+ const width=state.repositoryPreviewWidth||60;
  const next={ArrowLeft:width+2,ArrowRight:width-2,Home:25,End:70}[event.key];
  if(next===undefined)return;event.preventDefault();resizeRepositoryPreview(handle,next);
 });
@@ -2324,7 +2545,7 @@ async function loadImportSource(value){
  const targetPlan=context().plan?.id,previousSource=state.importSource;let source;
  if(value==='repository'){
    const [cases,folders]=await Promise.all([api('/api/repository/testcases'),api('/api/repository/folders')]);
-   source={type:'repository',label:'Test Case Repository',folders,cases:cases.map(c=>({...c,automation:c.metadata.automation}))};
+   source={type:'repository',label:'Repository',folders,cases:cases.map(c=>({...c,automation:c.metadata.automation}))};
  }else{
    await refresh(false);const id=value.slice(5),project=state.projects.find(p=>p.plans.some(x=>x.id===id)),plan=project?.plans.find(p=>p.id===id);
    if(!plan)throw Error('Source Plan not found');
@@ -2479,6 +2700,7 @@ document.addEventListener('drop',async event=>{
 });
 document.addEventListener('dragend',()=>{planDrag=null;repositoryDrag=null;clearPlanDrop(true);clearRepositoryDrop(true);});
 
+$('#repository-create-folder-name').addEventListener('input',event=>updateCreateFolderControls(event.target.form));
 $('#repository-create-folder-dialog').addEventListener('cancel',event=>{if(state.repositoryCreatingFolder)event.preventDefault();else state.dirty=false;});
 $('#repository-file-picker').addEventListener('change',async event=>{
   const picker=event.target,files=[...picker.files],folder=picker.dataset.folderId;

@@ -259,6 +259,10 @@ def register(app, runtime):
                             if 'version' in before[identity]:
                                 ch.archive(session, identity, before[identity]['version'], data.get('reason'))
                         if changes:
+                            is_delete = request.method == 'DELETE' or (fn.__name__ == 'repository_batch' and data.get('action') == 'delete')
+                            reason = data.get('reason')
+                            if is_delete and isinstance(reason, str) and reason.strip():
+                                changes[0]['deletion_reason'] = reason.strip()
                             session.add(RepositoryHistory(recorded_at=datetime.now(timezone.utc).isoformat(),
                                         operation=data.get('action') if fn.__name__ == 'repository_batch' else fn.__name__.removeprefix('repository_'),
                                         changes=json.dumps(changes, ensure_ascii=False)))
@@ -335,8 +339,7 @@ def register(app, runtime):
 
     @route('/api/repository/folders/<folder_id>/resort', ['POST'])
     def repository_resort(s,data,folder_id):
-        ps.require(s,RepositoryFolder,folder_id)
-        co.reset(s,'repository',folder_id)
+        rt.resort(s,folder_id)
         return jsonify(status='ok')
 
     @route('/api/repository/testcases/<repository_id>/folder', ['PUT'])
@@ -352,8 +355,24 @@ def register(app, runtime):
     @route('/api/repository/history', ['GET'])
     def repository_history(s, data):
         rows = s.query(RepositoryHistory).order_by(RepositoryHistory.id.desc())
-        return jsonify([dict(time=r.recorded_at, operator=r.operator, operation=r.operation,
-                             changes=json.loads(r.changes)) for r in rows])
+        archived = {(identity, version): reason for identity, version, reason in
+                    s.query(CaseHistoryEntry.repository_id, CaseHistoryEntry.modified_at, CaseHistoryEntry.deletion_reason)
+                    .filter(CaseHistoryEntry.deleted_at.isnot(None), CaseHistoryEntry.deletion_reason.isnot(None))}
+        entries = []
+        for row in rows:
+            changes = json.loads(row.changes)
+            reason = changes[0].pop('deletion_reason', None) if changes else None
+            if not reason:
+                # Older operations stored the reason only on the deleted case revision.
+                reasons = {archived.get((change['item'], change['before']['version'] or ''))
+                           for change in changes if not change.get('after') and 'version' in (change.get('before') or {})}
+                if len(reasons) == 1:
+                    reason = reasons.pop()
+            entry = dict(time=row.recorded_at, operator=row.operator, operation=row.operation, changes=changes)
+            if reason:
+                entry['deletion_reason'] = reason
+            entries.append(entry)
+        return jsonify(entries)
 
     @route('/api/repository/case-histories', ['GET'])
     def case_history_directory(s, data):
@@ -554,14 +573,13 @@ def register(app, runtime):
         return jsonify(results)
 
     def overwrite_source(s, tc, path, previous_source, source, settings):
-        s.info.setdefault('plan_import_overwrites', set()).add(tc.configured_name)
+        overwrites = s.info.setdefault('plan_import_overwrites', {})
+        overwrites[tc.system_id] = previous_source != source or overwrites.get(tc.system_id, False)
         reasons = []
         if json.loads(tc.settings_json or '{}') != settings:
             reasons.append('Parameter Modified')
         if previous_source != source:
             reasons.append('Case Modified')
-            s.info.setdefault('plan_source_changes', []).append(dict(kind='Test Case', item=tc.configured_name,
-                before={'source': 'Previous Python source'}, after={'source': 'Replaced during import'}))
         tc.settings_revision=(tc.settings_revision or 0)+1
         for membership in s.query(TaskTestCase).filter_by(testcase_id=tc.system_id):
             if membership.executed_at or membership.result_json or membership.manual_override_json or membership.status in ('Passed','Failed','Block','CP','C-PASS'):

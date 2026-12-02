@@ -4,23 +4,29 @@ from collections import Counter
 from datetime import datetime, timezone
 
 from flask import request
-from sqlalchemy import event
+from sqlalchemy import and_, event, func
 
 import case_order
-from models import PlanFolder, PlanHistory, PlanSKU, ProjectPlan, TestCase
+from models import CaseHistoryEntry, PlanFolder, PlanHistory, PlanSKU, ProjectPlan, TestCase
 
 
 OPERATIONS = {
     'patch_plan': 'Update Plan', 'current_folders': 'Create folder',
     'current_folder': 'Update folder', 'current_folder_reorder': 'Reorder folders',
-    'current_testcase_delete': 'Remove Test Case', 'patch_testcase': 'Update Test Case',
-    'current_delete_selection': 'Remove items', 'remove_with_folder_policy': 'Remove items',
+    'current_testcase_delete': 'Delete Test Case', 'patch_testcase': 'Update Test Case',
+    'current_delete_selection': 'Delete items', 'remove_with_folder_policy': 'Delete items',
     'current_move_selection': 'Move items', 'move_plan_testcases': 'Move Test Cases',
     'reorder_plan_testcases': 'Reorder Test Cases', 'current_case_resort': 'Sort Test Cases',
     'repository_add_to_plan': 'Import Test Cases',
     'repository_folder_add_to_plan': 'Import Test Cases', 'import_cases': 'Import Test Cases',
-    'import_tc': 'Import Test Cases', 'delete_tc': 'Remove Test Cases',
+    'import_tc': 'Import Test Cases', 'delete_tc': 'Delete Test Cases',
     'case_configuration': 'Configure Test Case', 'single_update': 'Update parameters', 'update_from_repository': 'Update Test Case',
+}
+
+LEGACY_OPERATION_LABELS = {
+    'Remove Test Case': 'Delete Test Case',
+    'Remove Test Cases': 'Delete Test Cases',
+    'Remove items': 'Delete items',
 }
 
 
@@ -46,12 +52,20 @@ def snapshot(session, plan_id, order):
     for folder in folders.values():
         items['Folder', folder.id] = dict(path=path(folder.id), position=folder.position + 1)
     cases = session.query(TestCase.system_id, TestCase.display_name, TestCase.folder_id,
-                          TestCase.modified_at, TestCase.case_note, TestCase.settings_json).filter_by(plan_id=plan_id)
+                          TestCase.modified_at, TestCase.case_note, TestCase.settings_json,
+                          CaseHistoryEntry.repository_id).outerjoin(CaseHistoryEntry, and_(
+                              TestCase.script_kind == 'single',
+                              CaseHistoryEntry.repository_id == TestCase.repository_id,
+                              CaseHistoryEntry.modified_at == func.coalesce(TestCase.modified_at, '')
+                          )).filter(TestCase.plan_id == plan_id)
     records = []
     for case in cases:
         label = case.display_name + ('_' + case.case_note if case.case_note else '')
         items['Test Case', case.system_id] = dict(name=label, folder=path(case.folder_id),
             version=case.modified_at, parameters=json.loads(case.settings_json or '{}'))
+        if case.repository_id:
+            items['Test Case', case.system_id]['case_history'] = dict(
+                repository_id=case.repository_id, through=case.modified_at or '')
         if case.case_note:
             items['Test Case', case.system_id]['case_note'] = case.case_note
         if order:
@@ -65,14 +79,19 @@ def snapshot(session, plan_id, order):
     return items
 
 
-def differences(before, after):
+def differences(before, after, overwrites):
     changes = []
     for key in sorted(before.keys() | after.keys()):
         old, new = before.get(key, {}), after.get(key, {})
-        if old == new:
+        overwritten = key[0] == 'Test Case' and key[1] in overwrites
+        if old == new and not overwritten:
             continue
         item = new or old
-        fields = [k for k in dict.fromkeys([*old, *new]) if k != 'parameters' and old.get(k) != new.get(k)]
+        change = dict(kind=key[0], item=item.get('name') or item['path'])
+        if 'case_history' in item:
+            change['case_history'] = item['case_history']
+        fields = [k for k in dict.fromkeys([*old, *new])
+                  if k not in ('parameters', 'case_history') and old.get(k) != new.get(k)]
         previous = {k: old[k] for k in fields if k in old}
         current = {k: new[k] for k in fields if k in new}
         if old and new and old.get('parameters') != new.get('parameters'):
@@ -80,8 +99,14 @@ def differences(before, after):
             names = sorted(k for k in a.keys() | b.keys() if k not in a or k not in b or a[k] != b[k])
             previous['parameters'] = {k: a[k] for k in names if k in a}
             current['parameters'] = {k: b[k] for k in names if k in b}
-        changes.append(dict(kind=key[0], item=item.get('name') or item['path'],
-                            before=previous, after=current))
+        if previous or current:
+            changes.append(dict(change, before=previous, after=current))
+        if overwritten:
+            if overwrites[key[1]]:
+                changes.append(dict(change, before={'source': 'Previous Python source'},
+                                    after={'source': 'Replaced during import'}))
+            elif not previous and not current:
+                changes.append(dict(change, before={}, after={'action': 'Overwrite'}))
     return changes
 
 
@@ -98,12 +123,12 @@ def watch(session, plan_id, operation):
     @event.listens_for(session, 'before_commit', once=True)
     def record(transaction):
         transaction.flush()
-        changes = differences(before, snapshot(transaction, plan_id, order))
-        changes.extend(session.info.get('plan_source_changes', []))
-        recorded_cases = {change['item'] for change in changes if change['kind'] == 'Test Case'}
-        for name in sorted(session.info.get('plan_import_overwrites', set()) - recorded_cases):
-            changes.append(dict(kind='Test Case', item=name, before={}, after={'action': 'Overwrite'}))
+        changes = differences(before, snapshot(transaction, plan_id, order),
+                              transaction.info.get('plan_import_overwrites', {}))
         if changes:
+            reason=session.info.get('plan_deletion_reason')
+            if reason:
+                changes[0]['deletion_reason']=reason
             origin = session.info.get('plan_import_origin')
             if origin:
                 changes[0]['import_origin'] = origin
@@ -118,11 +143,15 @@ def entries(session, plan_id):
         key = (row.batch_id, row.operator)
         changes = json.loads(row.changes)
         origin = changes[0].pop('import_origin', None) if changes else None
-        key = (*key, json.dumps(origin, sort_keys=True))
+        reason = changes[0].pop('deletion_reason', None) if changes else None
+        key = (*key, json.dumps(origin, sort_keys=True), reason)
         if row.batch_id and key in batches:
             batches[key]['changes'].extend(changes)
             continue
-        entry = dict(time=row.recorded_at, operator=row.operator, operation=row.operation, changes=changes)
+        operation = LEGACY_OPERATION_LABELS.get(row.operation, row.operation)
+        entry = dict(time=row.recorded_at, operator=row.operator, operation=operation, changes=changes)
+        if reason:
+            entry['deletion_reason'] = reason
         if origin:
             entry['import_origin'] = origin
         result.append(entry)

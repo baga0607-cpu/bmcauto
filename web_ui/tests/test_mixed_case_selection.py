@@ -75,7 +75,7 @@ class MixedSelectionTest(unittest.TestCase):
         with self.Session() as s:
             member=s.query(TaskTestCase).filter_by(testcase_id=kept).one()
             member.status='Passed';member.log_text='saved log';s.commit()
-        payload={**selection,'confirm':True,'acknowledgement':True,'keep_cases':True}
+        payload={**selection,'confirm':True,'acknowledgement':True,'keep_cases':True,'reason':'Remove obsolete case'}
         with patch.object(self.Session.class_,'commit',side_effect=RuntimeError('failure')):
             self.post('/api/plans/a/items/remove',payload,500)
         with self.Session() as s:

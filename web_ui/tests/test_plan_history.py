@@ -11,6 +11,17 @@ class PlanHistoryTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         return response.get_json()
 
+    def test_removal_requires_and_records_reason(self):
+        case = fixtures.SingleCaseRepositoryTest.add_case(self)
+        payload = dict(case_ids=[case['id']], confirm=True, keep_cases=True)
+        url = '/api/plans/a/items/remove'
+        original = self.history()
+        for reason in (None, '   '):
+            self.assertEqual(self.client.post(url, json={**payload, 'reason':reason}).status_code, 400)
+            self.assertEqual(self.history(), original)
+        self.assertEqual(self.client.post(url, json={**payload, 'reason':'  Retired  '}).status_code, 200)
+        self.assertEqual(self.history()[0]['deletion_reason'], 'Retired')
+
     def test_plan_identity_and_noop_rename(self):
         response = self.client.post('/api/create_plan', json={'project': 'Project', 'plan_name': 'New'},
                                     environ_overrides={'REMOTE_USER': 'QA'})

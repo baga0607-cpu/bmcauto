@@ -29,7 +29,6 @@ body.repository-page .small-button{min-height:28px;padding:3px 8px}
 body.repository-page .automation-tag{width:20px;height:20px;margin-right:6px}
 body.repository-page .automation-tag svg{width:18px;height:18px}
 body.repository-page #repository-preview{padding:16px;top:78px;max-height:calc(100vh - 96px)}
-body.repository-page #repository-preview h2{font-size:1.05rem;margin:0}
 body.repository-page #repository-preview h3{font-size:.95rem;margin:14px 0 10px}
 body.repository-page #repository-preview p.help{margin:8px 0;font-size:.8rem}
 body.repository-page #repository-preview th,body.repository-page #repository-preview td{padding:8px 10px}
@@ -60,7 +59,7 @@ body.repository-page #repository-table.repository-hierarchy td:first-child{paddi
 
 /* Fixed Repository toolbar/header and independently scrolling case list. */
 body.repository-page .app-shell{height:calc(100vh - 62px);min-height:0}
-body.repository-page #workspace{display:flex;flex-direction:column;overflow:hidden;padding:12px 24px 16px}
+body.repository-page #workspace{display:flex;flex-direction:column;overflow:hidden;padding:18px 24px 16px}
 body.repository-page{--repository-button-gap:8px}
 body.repository-page .repository-page-controls{flex:0 0 auto;justify-content:flex-start;gap:var(--repository-button-gap);margin-bottom:10px}
 body.repository-page .repository-page-controls input[type=search]{width:260px;padding:7px 10px}
@@ -99,7 +98,7 @@ body.repository-page .repository-folder-name svg{width:17.5px;height:17.5px}
 body.repository-page #repository-table .repository-folder-row td{padding-top:5px;padding-bottom:5px;line-height:20px}
 
 /* Resizable details pane with a fixed heading and independently scrolling content. */
-body.repository-page .repository-layout.has-preview{grid-template-columns:minmax(0,1fr) 12px minmax(0,var(--preview-width,45%));gap:0}
+body.repository-page .repository-layout.has-preview{grid-template-columns:minmax(0,var(--repository-list-width)) var(--repository-divider-width) minmax(0,1fr);gap:0}
 body.repository-page #repository-preview{display:flex;flex-direction:column;min-height:0;overflow:hidden}
 body.repository-page #repository-preview .repository-preview-header{flex:0 0 auto;margin:0;padding-bottom:12px;align-items:flex-start;gap:12px}
 body.repository-page #repository-preview h2{min-width:0}
@@ -658,7 +657,7 @@ body.plan-workspace #plan-import-workspace-dialog #repository-table th:first-chi
 #plan-import-workspace-dialog .import-source-pane>.import-pane-heading{padding-inline-end:0;overflow:hidden;scrollbar-gutter:stable}
 #import-source-list>.repository-scroll{scrollbar-gutter:stable}
 /* The Plan row baseline: 22px name + 3px gap + date + 3px padding each side. */
-:root{--case-list-row-height:calc(31px + 1.08rem)}
+:root{--case-list-row-height:28px}
 body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table).repository-hierarchy tr:is([data-plan-case],[data-repository-id],[data-import-kind="case"]){height:var(--case-list-row-height)}
 body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table).repository-hierarchy tr:is([data-plan-case],[data-repository-id],[data-import-kind="case"])>td{padding-top:3px;padding-bottom:3px}
 .test-case-scope-list tbody tr,.plan-matrix tbody tr{height:var(--case-list-row-height)}
@@ -732,7 +731,6 @@ body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-t
 body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table).repository-hierarchy tbody .repository-folder-row>td{vertical-align:middle}
 
 /* Compact folders share the first-line baseline of two-line Case rows. */
-body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table).repository-hierarchy tbody .repository-folder-row{height:28px}
 body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table).repository-hierarchy tbody .repository-folder-row>td{padding-top:3px;padding-bottom:3px;vertical-align:top}
 body:is(.repository-page,.plan-workspace) .repository-hierarchy .repository-folder-line{min-height:22px}
 
@@ -875,8 +873,18 @@ dialog.repo-footer-dialog[open]{display:grid;gap:8px;max-inline-size:var(--dialo
 .repo-footer-dialog>:is(h2,h3,p,.field,.actions){margin:0;min-height:0}
 .repo-footer-dialog>p:empty{display:none}
 .repo-footer-dialog>.field{gap:4px;min-width:0}
+.repo-footer-dialog>[data-reason-field][hidden],.repo-footer-dialog>[data-removal-impact]:empty{display:none}
 .repo-footer-dialog>.field :is(input,select){width:100%;min-width:0}
 .repo-footer-dialog>.actions{margin-top:4px}
+dialog.repo-footer-dialog[open]:has(>[data-removal-impact]){
+  display:flex;flex-direction:column;max-block-size:calc(100dvh - 24px);
+  max-inline-size:min(var(--dialog-max-width,520px),calc(100vw - 24px));
+}
+.repo-footer-dialog:has(>[data-removal-impact])>:not([data-removal-impact]){flex:none}
+.repo-footer-dialog>[data-removal-impact]:not(:empty){display:flex;flex-direction:column;gap:8px;min-block-size:0}
+[data-removal-impact]>p{flex:none;margin:0}
+.removal-names{min-block-size:1.5em;max-block-size:12em;line-height:1.5;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.removal-names ul{margin:0;padding-inline-start:1.5em}
 
 dialog.repo-view-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
 .repo-view-dialog>header{flex:none}
@@ -896,9 +904,9 @@ body.plan-workspace #plan-case-list #repository-table{width:100%;max-width:none}
 body.plan-workspace #plan-case-list .repository-folder-line :is(.folder-collapse,.folder-collapse-spacer){grid-column:1}
 
 .plan-header-actions{--plan-button-height:28px;display:flex;align-items:center;gap:6px}
-.plan-workspace .automation-tag svg{fill:currentColor}
-.plan-workspace .automation-hub{fill:var(--surface);stroke:none}
-.plan-workspace .automation-question{fill:none;stroke:var(--surface);stroke-width:2}
+:is(.plan-workspace,body.repository-page .repository-hierarchy) .automation-tag svg{fill:currentColor}
+:is(.plan-workspace,body.repository-page .repository-hierarchy) .automation-hub{fill:var(--surface);stroke:none}
+:is(.plan-workspace,body.repository-page .repository-hierarchy) .automation-question{fill:none;stroke:var(--surface);stroke-width:2}
 .plan-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:7px 0}
 .plan-current{display:flex;align-items:center;gap:10px;min-width:0;max-width:100%;font-size:23px;font-weight:650}
 .plan-current>span{flex:none;padding:2px 14px;color:var(--accent)}
@@ -906,7 +914,6 @@ body.plan-workspace #plan-case-list .repository-folder-line :is(.folder-collapse
 .plan-current option{color:var(--ink);background:var(--surface)}
 
 body:is(.repository-page,.plan-workspace) #repository-table.case-list-columns{table-layout:fixed;width:100%;min-width:650px;max-width:none}
-body:is(.repository-page,.plan-workspace) #repository-table.case-list-columns{--case-list-row-height:36px}
 body:is(.repository-page,.plan-workspace) #repository-table.case-list-columns tr:is([data-repository-id],[data-plan-case])>td{padding-block:1px}
 body:is(.repository-page,.plan-workspace) #repository-table.case-list-columns th:first-child{width:51%}
 body:is(.repository-page,.plan-workspace) #repository-table.case-list-columns th:nth-child(2){width:20%}
@@ -922,39 +929,41 @@ body.plan-workspace #repository-table.case-list-columns th:last-child{width:14%}
 body.plan-list-workspace .plan-inline-editor:has(.plan-step-layout){display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
 body.plan-workspace #workspace .repository-layout.plan-step-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-rows:auto minmax(0,1fr);column-gap:12px;overflow:hidden}
 .plan-step-layout>.repository-list{grid-column:1;grid-row:2;--case-tree-indent:9px}
-.plan-step-layout #plan-case-list tr[data-plan-case]{--case-list-row-height:28.5px}
 .plan-step-layout #plan-case-list #repository-table tr[data-plan-case]>td{padding-block:.5px}
 body.plan-workspace .plan-step-layout #plan-case-list #repository-table tbody tr>td:first-child{padding-left:calc(6px + var(--depth,0)*var(--case-tree-indent))}
 body.plan-workspace .plan-step-layout>.plan-tools{grid-area:1/1;margin:0;min-width:0}
-body.plan-workspace .plan-step-layout>.plan-tools{display:flex;flex-wrap:nowrap;gap:4px;padding-inline:5px}
-.plan-step-layout>.plan-tools>label{flex:0 1 calc(100% / 3 * 2);min-width:0}
-.plan-tools>.plan-manage>summary{width:88px;text-align:center}
-body.plan-workspace .plan-step-layout>.plan-tools input[type=search]{box-sizing:border-box;width:100%;min-width:0;height:var(--plan-button-height);padding:0 14px;border-radius:var(--radius)}
-#plan-search.pointer-focus:focus{outline:none}
+body.plan-workspace .plan-step-layout>.plan-tools{display:flex;flex-wrap:nowrap;padding-inline:5px}
+body.plan-workspace .plan-step-layout>.plan-tools,body.repository-page .repository-tools{column-gap:4px}
+.plan-step-layout>.plan-tools>label,.repository-tools>label{flex:0 1 calc(100% / 3 * 2);min-width:0}
+:is(.plan-tools,.repository-tools)>.plan-manage>summary{width:88px;text-align:center}
+body.plan-workspace .plan-step-layout>.plan-tools input[type=search],
+body.repository-page .repository-tools input[type=search]{box-sizing:border-box;width:100%;min-width:0;height:var(--plan-button-height);padding:0 14px}
+body.plan-workspace .plan-step-layout>.plan-tools input[type=search]{border-radius:var(--radius)}
 .plan-step-layout>.plan-tools>:is(details,button){flex:none;white-space:nowrap}
-body.plan-workspace .plan-step-layout>.plan-tools summary,.plan-case-info>[data-action="plan-case-parameters"]{padding-inline:6px;font-size:13px}
+body.plan-workspace .plan-step-layout>.plan-tools summary{padding-inline:6px}
+.plan-case-info>[data-action="plan-case-parameters"]{padding-inline:6px;font-size:13px}
 
 body.plan-workspace .plan-step-layout #plan-case-list #repository-table{min-width:0}
 body.plan-workspace .plan-step-layout #repository-table.case-list-columns th:first-child{width:76%}
 body.plan-workspace .plan-step-layout #repository-table.case-list-columns th:last-child{width:24%;min-width:0}
-#plan-step-preview{min-width:0;min-height:0;display:flex;flex-direction:column;grid-column:2;grid-row:1/span 2;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+#plan-step-preview{min-width:0;min-height:0;display:flex;flex-direction:column;grid-column:2;grid-row:1/span 2;border:1px solid var(--line)}
 .plan-step-layout>.plan-tools{padding:8px;border:1px solid var(--line);border-radius:8px 8px 0 0;background:#f8fafb;align-items:center}
 .plan-manage{position:relative;z-index:4;margin:0;padding:0;border:0;font:400 14px/1.5 "Segoe UI",Arial,sans-serif;color:var(--ink)}
-body:is(.plan-workspace,.plan-list-workspace){--plan-button-height:33px;--plan-blue:#235e87;--plan-orange:#a54800}
-body:is(.plan-workspace,.plan-list-workspace) :is(button,.plan-manage>summary){
+body:is(.plan-workspace,.plan-list-workspace),body.repository-page :is(button.plan-edit,#repository-create-folder-dialog,button[data-toggle-diff],.repository-preview-actions,.repository-tools){--plan-button-height:33px;--plan-blue:#235e87;--plan-orange:#a54800}
+body:is(.plan-workspace,.plan-list-workspace) :is(button,.plan-manage>summary),body.repository-page :is(button.plan-edit,#repository-create-folder-dialog button,button[data-toggle-diff]){
   box-sizing:border-box;height:var(--plan-button-height);min-height:var(--plan-button-height);max-height:var(--plan-button-height);
   padding-block:0;border-radius:var(--radius);align-self:center;vertical-align:middle
 }
 .plan-manage summary{--plan-button-fill:#fff;--plan-button-ink:#000;cursor:pointer;display:list-item;margin:0;padding:0 14px;font:inherit;font-weight:600;line-height:var(--plan-button-height);border:0;background:transparent;color:var(--plan-button-ink)}
 .plan-tools>button,.plan-step-heading button{padding-inline:14px}
 .plan-manage>div{position:absolute;left:0;top:100%;min-width:150px;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:0 5px 15px #20394c20}
-.plan-tools .plan-manage button{display:block;width:100%;padding:0 10px;border:0;background:transparent;color:var(--plan-button-ink,inherit);font:inherit;text-align:left}
-.plan-tools .plan-manage button.danger{--plan-button-ink:var(--bad)}
-.plan-tools .plan-manage button:disabled{opacity:.44;cursor:default}
+:is(.plan-tools,.repository-tools) .plan-manage button{display:block;width:100%;padding:0 10px;border:0;background:transparent;color:var(--plan-button-ink,inherit);font:inherit;text-align:left}
+:is(.plan-tools,.repository-tools) .plan-manage button.danger{--plan-button-ink:var(--bad)}
+:is(.plan-tools,.repository-tools) .plan-manage button:disabled{opacity:.44;cursor:default}
 .plan-manage :is(summary,button):focus-visible,.plan-version-update:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 body:is(.plan-workspace,.plan-list-workspace) .plan-header-actions>button{flex:none;white-space:nowrap;padding-inline:10px;font-size:13px;border-radius:999px}
 body:is(.plan-workspace,.plan-list-workspace) :is(.plan-manage>summary,.plan-case-info>button){border-radius:999px}
-body.plan-workspace .repository-hierarchy .repository-folder-name svg{height:14px;transform:scale(1.3)}
+body:is(.plan-workspace,.repository-page) .repository-hierarchy .repository-folder-name svg{height:14px;transform:scale(1.3)}
 body.plan-workspace .folder-collapse svg{max-height:100%}
 :is(.plan-header-actions button,.plan-tools>button,.plan-step-heading button,.plan-version-update),
 .plan-inline-editor .empty button[data-action="new-plan"]{
@@ -962,23 +971,25 @@ body.plan-workspace .folder-collapse svg{max-height:100%}
 }
 .plan-manage[open]>summary{background:var(--plan-button-ink);color:var(--plan-button-fill)}
 :is(.plan-header-actions button,.plan-tools button,.plan-step-heading button,.plan-version-update):disabled{background:var(--ground)}
-.plan-header-actions [data-action="new-plan"],.plan-inline-editor .empty [data-action="new-plan"],:where(.plan-workspace,.plan-list-workspace) button.plan-create{
+.plan-header-actions [data-action="new-plan"],.plan-inline-editor .empty [data-action="new-plan"],:where(.plan-workspace,.plan-list-workspace,.repository-page) button.plan-create{
   --plan-button-fill:var(--plan-blue);--plan-button-ink:#fff;border-color:var(--plan-blue)
 }
-.plan-header-actions [data-action="edit-plan"],.plan-case-info [data-action="plan-case-parameters"],.plan-version-update,:where(.plan-workspace,.plan-list-workspace) button.plan-edit{
+.plan-header-actions [data-action="edit-plan"],.plan-case-info [data-action="plan-case-parameters"],.plan-version-update,:where(.plan-workspace,.plan-list-workspace,.repository-page) button.plan-edit{
   --plan-button-fill:#fff;--plan-button-ink:var(--plan-orange);border-color:var(--plan-orange)
 }
-.plan-header-actions [data-action="plan-history"],.plan-case-info [data-action="plan-case-history"],:where(.plan-workspace,.plan-list-workspace) button[data-toggle-diff]{--plan-button-fill:#fff;--plan-button-ink:#000;border-color:#000}
-:root body:is(.plan-workspace,.plan-list-workspace) button:is(.plan-create,.plan-edit,[data-toggle-diff]){
+.plan-header-actions [data-action="plan-history"],
+.plan-case-info :is([data-action="plan-case-history"],[data-action="view-parameters"],[data-action="view-standard-history"]),
+:where(.plan-workspace,.plan-list-workspace,.repository-page) button[data-toggle-diff]{--plan-button-fill:#fff;--plan-button-ink:#000;border-color:#000}
+:root body:is(.plan-workspace,.plan-list-workspace) button:is(.plan-create,.plan-edit,[data-toggle-diff]),:root body.repository-page button:is(.plan-edit,.plan-create),:root body.repository-page button[data-toggle-diff]{
   background:var(--plan-button-fill);color:var(--plan-button-ink);
   border:1px solid var(--plan-button-ink)
 }
-:root body:is(.plan-workspace,.plan-list-workspace) button.plan-create{border-color:var(--plan-blue)}
+:root body:is(.plan-workspace,.plan-list-workspace,.repository-page) button.plan-create{border-color:var(--plan-blue)}
 .plan-step-heading{padding:4px clamp(16px,2vw,32px) 12px}
 .plan-preview-topline{display:flex;align-items:center;gap:8px;overflow-x:auto;padding:4px;margin-inline:-4px;white-space:nowrap}
 .plan-case-code,.plan-action-label{font:600 13px/1.5 Consolas,monospace;color:var(--accent)}
 .plan-case-note{min-height:1lh;margin-top:2px;color:var(--muted);overflow-wrap:anywhere}
-#plan-step-preview h2{margin:2px 0 0;font-size:clamp(19px,1.7vw,27px);line-height:1.25;overflow-wrap:anywhere}
+#plan-step-preview h2,body.repository-page #repository-preview h2{margin:2px 0 0;font-size:clamp(19px,1.7vw,27px);line-height:1.25;overflow-wrap:anywhere}
 .plan-step-heading button{flex:none}
 .plan-step-scroll{min-height:0;overflow:auto;padding:0 clamp(16px,2vw,32px) 18px}
 .plan-reading-step{padding:14px 0;border-top:1px solid var(--line)}
@@ -990,15 +1001,15 @@ body.plan-workspace .folder-collapse svg{max-height:100%}
   grid-template-columns:88px max-content 12em;grid-template-rows:repeat(2,1fr);
   grid-template-areas:"parameters history version" "parameters history feature";line-height:1.25
 }
-.plan-case-info>[data-action="plan-case-parameters"]{grid-area:parameters}
-.plan-case-info>[data-action="plan-case-history"]{grid-area:history;justify-self:start;white-space:nowrap}
+.plan-case-info>:is([data-action="plan-case-parameters"],[data-action="view-parameters"]){grid-area:parameters}
+.plan-case-info>:is([data-action="plan-case-history"],[data-action="view-standard-history"]){grid-area:history;justify-self:start;white-space:nowrap}
 .plan-case-info>time{grid-area:version;font-family:Consolas,monospace}
 .plan-case-info>[data-feature-id]{grid-area:feature;overflow:hidden;text-overflow:ellipsis}
-#plan-step-preview{container-type:inline-size}
+#plan-step-preview,#repository-preview{container-type:inline-size;border-radius:8px;background:var(--surface)}
 @container (max-width:480px){
   .plan-step-heading{padding-inline:8px}
   .plan-preview-topline,.plan-case-info:not([hidden]){column-gap:4px}
-  .plan-case-info>[data-action="plan-case-history"]{padding-inline:6px}
+  .plan-case-info>:is([data-action="plan-case-history"],[data-action="view-standard-history"]){padding-inline:6px}
 }
 .plan-check p,.plan-reading-step h3{white-space:pre-line;overflow-wrap:anywhere}
 .plan-check p{margin:0}
@@ -1014,7 +1025,9 @@ body.plan-workspace #plan-case-list #repository-table .case-selection-label:has(
   }
   :root[data-theme=dark] body:is(.plan-workspace,.plan-list-workspace) button.primary:where(:not([data-action="new-plan"],.plan-create,.plan-edit)){--plan-button-ink:#142030}
   body:is(.plan-workspace,.plan-list-workspace) button.danger{--plan-button-ink:var(--bad)}
-  body:is(.plan-workspace,.plan-list-workspace) :is(button,.plan-manage>summary):where(:not(.folder-collapse,.repository-folder-name,[data-action="new-plan"])):hover:not(:disabled):not([aria-disabled=true]){
+  body:is(.plan-workspace,.plan-list-workspace) :is(button,.plan-manage>summary):where(:not(.folder-collapse,.repository-folder-name,[data-action="new-plan"])):hover:not(:disabled):not([aria-disabled=true]),
+  :root body.repository-page button[data-toggle-diff]:enabled:hover,
+  body.repository-page .repository-preview-actions button:enabled:hover{
     background:var(--plan-button-ink,var(--ink));color:var(--plan-button-fill,var(--surface))
   }
   body:is(.plan-workspace,.plan-list-workspace) button[data-action="new-plan"]:enabled:hover{
@@ -1053,6 +1066,7 @@ body.plan-workspace .plan-step-layout #repository-table.case-list-columns th:onl
 .disclosure-icon{display:inline-block;width:16px;height:16px;flex:none;vertical-align:middle;pointer-events:none}
 button[aria-expanded=true] .disclosure-icon{transform:rotate(90deg)}
 body.plan-workspace #plan-case-list #repository-table .repository-folder-row>td{padding-block:0;vertical-align:middle}
+body.plan-workspace .repository-hierarchy .repository-folder-line{--plan-button-height:22px}
 body.plan-workspace #plan-case-list .repository-folder-line>.folder-collapse{display:grid;place-items:center;transform:none}
 .plan-folder-toggle-icon{display:block;pointer-events:none}
 button[aria-expanded=true] .plan-folder-toggle-icon{transform:rotate(90deg)}
@@ -1076,9 +1090,12 @@ button[aria-expanded=true] .plan-folder-toggle-icon{transform:rotate(90deg)}
   }
 }
 
-.repository-tools .repo-include-deleted,.repository-tools .repo-activity-log{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
-.repository-tools .repo-activity-log svg{width:16px;height:16px}
-
+.repository-tools .plan-manage summary{border-radius:999px}
+.repository-tools .plan-manage button{height:var(--plan-button-height);min-height:var(--plan-button-height);white-space:nowrap}
+.repository-tools .plan-manage button.danger{color:var(--bad)}
+@media(hover:hover){
+ .repository-tools .plan-manage :is(summary,button:enabled):hover{background:var(--ink);color:var(--surface)}
+}
 .case-history-identity{display:flex;align-items:baseline;gap:.5rem;margin:.5rem 0 1rem;white-space:nowrap;overflow-x:auto}
 .case-history-identity strong{margin-inline-end:.75rem}
 .case-history-table{width:100%;table-layout:fixed}
@@ -1088,3 +1105,34 @@ button[aria-expanded=true] .plan-folder-toggle-icon{transform:rotate(90deg)}
 .case-history-table ul{margin:0;padding-inline-start:1.25rem}
 .case-history-table tr[hidden]{display:none}
 dialog.repo-footer-dialog[open]:has(>[data-update-history]){max-inline-size:var(--repo-operation-width);grid-template-columns:minmax(0,1fr)}
+
+/* Keep row controls and inline metadata within the shared case-list height. */
+body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table).repository-hierarchy tbody tr,
+.execution-case-table tbody tr{height:var(--case-list-row-height)}
+body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table).repository-hierarchy tbody tr>td,
+.execution-case-table tbody td,.test-case-scope-list tbody td,.plan-matrix tbody :is(td,th){padding-block:0;vertical-align:middle}
+body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table) tbody :is(.execution-icon-button,.plan-version-update,[data-action="add-case"]),
+.execution-case-table tbody :is(.execution-icon-button,button.status,.repository-folder-name){height:26px;min-height:0;padding-block:0}
+body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table).repository-hierarchy td:has(>.case-selection-label+p.help){display:flex;align-items:center;gap:8px;min-height:27px}
+body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table).repository-hierarchy td>.case-selection-label+p.help{margin:0;white-space:nowrap}
+.task-case .case-row{flex-direction:row;align-items:center;justify-content:space-between;gap:6px}
+
+body.repository-page #repository-table.case-list-columns{--case-tree-indent:9px}
+body.repository-page #repository-table.case-list-columns tbody tr>td:first-child{padding-left:calc(6px + var(--depth,0)*var(--case-tree-indent))}
+.repository-date-column{width:11rem}
+.repository-actions-column{width:8rem}
+.repository-modified{color:var(--muted);white-space:nowrap}
+body.repository-page #repository-table.case-list-columns .folder-collapse{display:grid;place-items:center;transform:none}
+
+@media(hover:hover){
+  body.repository-page #repository-table.case-list-columns tr:is([data-repository-id],[data-folder-node]):not([data-drop],.repo-selected,[data-window-selected]):hover>td{background-color:color-mix(in srgb,var(--surface) 90%,var(--accent))}
+}
+body.repository-page #repository-table.case-list-columns td>.execution-icon-button{vertical-align:middle}
+
+body.repository-page #repository-table.case-list-columns{min-width:0}
+body.repository-page #repository-preview{padding:0}
+.repository-preview-actions button{min-height:var(--plan-button-height);height:var(--plan-button-height);padding:0 10px;border-radius:999px}
+
+#repository-panel{--repository-divider-width:12px;--repository-list-width:calc(100% - var(--preview-width,60%) - var(--repository-divider-width));display:flex;flex:1;flex-direction:column;min-height:0}
+#repository-panel>.repository-tools{width:var(--repository-list-width);flex-wrap:nowrap}
+#repository-panel>.repository-tools>.plan-manage{flex:none}

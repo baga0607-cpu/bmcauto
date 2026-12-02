@@ -284,7 +284,7 @@ def impact(session,folder=None,testcases=None):
     plan=require(session,ProjectPlan,folder.plan_id if folder else testcases[0].plan_id)
     return dict(name=folder.name if folder else testcases[0].configured_name,names=[t.configured_name for t in testcases],descendant_folder_count=len(descendants),testcase_count=len(testcases),affected_task_count=len({r.task_id for r in rows}),task_testcase_count=len(rows),requires_acknowledgement=bool(folder and (testcases or descendants)))
 
-def delete_content(session,main_program_dir,data,folder=None,testcases=None,folders=None):
+def delete_content(session,main_program_dir,data,folder=None,testcases=None,folders=None,require_reason=False):
     preserved=[]
     if folders is not None:
         deleting={}
@@ -315,6 +315,11 @@ def delete_content(session,main_program_dir,data,folder=None,testcases=None,fold
     if data.get('confirm') is not True:raise StateError('Impact confirmation is required')
     if preview['requires_acknowledgement'] and data.get('acknowledgement') is not True:raise StateError('I understand acknowledgement is required')
     unlocked(session,plan_id)
+    if require_reason:
+        reason=data.get('reason','')
+        if not isinstance(reason,str) or (testcases and not reason.strip()):
+            raise StateError('Enter a reason for deleting Test Cases.')
+        session.info['plan_deletion_reason']=reason.strip()
     root=(Path(main_program_dir)/'testcase_database'/'scripts').resolve()
     recovery=root/'.delete-recovery'/str(uuid.uuid4()); staged=[]
     try:
@@ -639,20 +644,20 @@ def install_routes(app, runtime):
     def current_delete_selection(s,data,plan_id):
         return delete_selection(s,data,plan_id)
 
-    def delete_selection(s,data,plan_id):
+    def delete_selection(s,data,plan_id,require_reason=False):
         unlocked(s,plan_id)
         folder_ids=data.get('folder_ids',[]);case_ids=data.get('case_ids',[])
         if not isinstance(folder_ids,list) or not isinstance(case_ids,list) or not(folder_ids or case_ids) or any(not isinstance(i,str) or not i for i in folder_ids+case_ids):raise StateError('Select folders or Test Cases')
         folders=[require(s,PlanFolder,i) for i in dict.fromkeys(folder_ids)]
         cases=[require(s,TestCase,i) for i in dict.fromkeys(case_ids)]
         if any(f.plan_id!=plan_id for f in folders) or any(c.plan_id!=plan_id for c in cases):raise StateError('Selection belongs to another Plan')
-        return jsonify(status='ok',impact=delete_content(s,runtime['MAIN_PROGRAM_DIR'],data,folders=folders,testcases=cases))
+        return jsonify(status='ok',impact=delete_content(s,runtime['MAIN_PROGRAM_DIR'],data,folders=folders,testcases=cases,require_reason=require_reason))
 
     @route('/api/plans/<plan_id>/items/remove',['POST'])
     def remove_with_folder_policy(s,data,plan_id):
         if not isinstance(data.get('keep_cases'),bool):
             raise StateError('Choose how to handle folder contents')
-        return delete_selection(s,data,plan_id)
+        return delete_selection(s,data,plan_id,require_reason=True)
 
     @route('/api/plans/<plan_id>/items/move',['POST'])
     def current_move_selection(s,data,plan_id):

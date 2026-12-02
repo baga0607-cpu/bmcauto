@@ -31,6 +31,17 @@ def siblings(s,parent):
 def normalize(nodes):
  for i,node in enumerate(nodes):node.position=i
 
+def resort(s,identity):
+ ps.require(s,Folder,identity)
+ pending=[identity]
+ while pending:
+  parent=pending.pop()
+  children=s.query(Node,Folder.name).join(Folder,Folder.id==Node.folder_id).filter(Node.parent_id==parent).all()
+  nodes=[node for node,name in sorted(children,key=lambda pair:(co.natural_key(pair[1]),pair[0].folder_id))]
+  normalize(nodes)
+  co.reset(s,'repository',parent)
+  pending.extend(node.folder_id for node in nodes)
+
 def ensure(s):
  if not s.get(Folder,ROOT):
   s.add(Folder(id=ROOT,name='BMC',normalized_name='@bmc-root'));s.flush()
