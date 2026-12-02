@@ -1,6 +1,6 @@
 # BMCAgent 最新交接
 
-本輪從 [2026-11-25 Plan、Task Execution 與 Connection 交接](docs/status/2026-11-25-plan-task-ui-handoff.md) 開始。下方為較早的整合交接。
+下一輪調整測項庫 UI，從 [2026-12-02 測項庫 UI 交接](docs/status/2026-12-02-repository-ui-handoff.md) 開始。較早的工作見 [2026-11-25 Plan、Task Execution 與 Connection 交接](docs/status/2026-11-25-plan-task-ui-handoff.md)。
 
 先讀 [2026-11-11 三個開發對話統合交接](docs/status/2026-11-11-consolidated-handoff.md)，再讀 AGENTS.md、CONTEXT.md 及適用 repository skill。
 

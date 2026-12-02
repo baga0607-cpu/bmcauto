@@ -190,3 +190,5 @@ Latest delivery: [Edit Task mandatory History](2026-10-22-edit-task-history.md).
 2026-11-30 · [Plan 測項註記與配置複製](2026-11-30-plan-case-note.md)。
 
 2026-12-01 · [Plan 操作與資料夾排序](2026-12-01-plan-controls.md)。
+
+2026-12-02 · [新對話入口：測項庫 UI 調整交接](2026-12-02-repository-ui-handoff.md)。

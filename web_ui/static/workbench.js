@@ -212,8 +212,7 @@ async function planEditorList(project,plan=project.plans.find(p=>p.id===activePl
  }).join('');
  const controls=`<div class="plan-controls"><div class="plan-current"><span id="plan-picker-label" data-no-translate>PLAN</span><select id="plan-picker" aria-labelledby="plan-picker-label" ${plan?'':'disabled'}>${options}</select></div>
  <div class="plan-header-actions">${button('Add Plan','new-plan','','aria-haspopup="dialog"')}${button('Edit Plan','edit-plan','','aria-haspopup="dialog" '+(!plan||plan.locked?'disabled':''))}
- ${button('Activity Log','plan-history','','aria-haspopup="dialog" '+(!plan?'disabled':''))}
- ${button('View Code','toggle-plan-code','','data-no-translate aria-pressed="false" aria-controls="plan-step-preview" disabled')}</div></div>`;
+ ${button('Activity Log','plan-history','','aria-haspopup="dialog" '+(!plan?'disabled':''))}</div></div>`;
  return controls+'<section class="plan-inline-editor" aria-label="Plan workspace">'+(plan?await planPage(project,plan):empty('No Test Plans','Use Add Plan to create a Plan.'))+'</section>';
 }
 function reportPage(project){
@@ -440,7 +439,7 @@ async function refreshPlanSteps(plan,selected){
  const id=tc?.id||'';
  for(const row of visible)row.classList.toggle('case-preview-current',row===target);
  const mode=state.planPreviewMode||'step';
- const toggle=document.querySelector('.plan-header-actions [data-action="toggle-plan-code"]');
+ const toggle=document.querySelector('.plan-manage [data-action="toggle-plan-code"]');
  const historyButton=panel.querySelector('[data-action="plan-case-history"]');
  for(const control of document.querySelectorAll('.plan-manage [data-configure-case]')){
    control.disabled=plan.locked||tc?.script_kind!=='single';
@@ -660,6 +659,7 @@ async function planPage(project, plan) {
       ${button('Rename Folder','rename-plan-folder')}
       ${button('Check Version','plan-case-versions')}
       ${button('Delete','plan-selection-delete','danger','aria-haspopup="dialog" disabled')}
+      ${button('View Code','toggle-plan-code','','data-no-translate aria-pressed="false" aria-controls="plan-step-preview" disabled')}
     </div></details></div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div><section id="plan-step-preview" aria-label="Test Case preview"><div class="plan-step-heading">
     <div class="plan-preview-topline"><small class="plan-case-code"></small><div class="plan-case-info" hidden>
       ${button('Parameters','plan-case-parameters','','aria-haspopup="dialog" hidden')}
