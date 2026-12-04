@@ -84,6 +84,21 @@ class SingleCaseRepositoryTest(unittest.TestCase):
         payload = dict(plan_id='a', source=SOURCE, script_kind='single', modified_at='v1')
         self.assertIn(self.client.post('/api/plans/a/testcases/import-python',json=payload).status_code,(404,405))
         self.assertEqual(self.client.post('/api/import_tc',json=payload).status_code,410)
+
+    def test_add_skips_only_exact_source_in_the_destination_folder(self):
+        url = '/api/repository/testcases'
+        folder = self.client.post('/api/repository/folders', json={'name':'Suite'}).json['id']
+        retry = self.client.post(url, json={'source':SOURCE})
+        self.assertEqual(retry.status_code, 200)
+        self.assertTrue(retry.json['already_exists'])
+        self.assertEqual(retry.json['id'], self.repository['id'])
+        other = self.client.post(url, json={'source':SOURCE, 'folder_id':folder})
+        changed = self.client.post(url, json={'source':SOURCE+'\n', 'folder_id':folder})
+        self.assertEqual((other.status_code, changed.status_code), (201, 201))
+        self.assertNotEqual(other.json['id'], changed.json['id'])
+        self.assertEqual(self.client.post(url, json={'source':SOURCE, 'folder_id':folder}).json['id'], other.json['id'])
+        self.assertEqual(len(self.client.get(url).json), 3)
+        self.assertEqual(len(self.client.get(url+'/'+other.json['id']+'/history').json), 1)
         with self.Session() as session:
             self.assertEqual(session.query(TestCase).count(),0)
         self.assertFalse(list(self.root.glob('testcase_database/scripts/*/case.py')))
@@ -148,7 +163,18 @@ class SingleCaseRepositoryTest(unittest.TestCase):
         conflict=self.client.post('/api/plans/b/import-cases',json=payload).get_json()['conflicts'][0]
         self.assertTrue(conflict['same_version'])
         target=conflict['targets'][0]
+        self.assertEqual((conflict['source_scope'], conflict['source_path']), ('Plan A', 'BMC/Custom/Service entry'))
+        self.assertEqual((conflict['target_scope'], target['path']), ('Plan B', 'BMC/Service entry'))
         decision={'action':'overwrite','target_id':target['id'],'target_token':target['token']}
+        suite=self.client.post('/api/plans/b/folders',json={'name':'Suite'}).json['id']
+        moved=self.client.post('/api/plans/b/testcases/move',json={'testcase_ids':[copied['id']],'folder_id':suite})
+        self.assertEqual(moved.status_code,200,moved.json)
+        stale=self.client.post('/api/plans/b/import-cases',json={**payload,'decisions':{source['id']:decision}})
+        self.assertEqual(stale.status_code,409,stale.json)
+        target=stale.json['conflicts'][0]['targets'][0]
+        self.assertEqual(target['path'],'BMC/Suite/Service entry')
+        self.assertNotEqual(target['token'],decision['target_token'])
+        decision['target_token']=target['token']
         result=self.client.post('/api/plans/b/import-cases',json={**payload,'decisions':{source['id']:decision}})
         self.assertEqual(result.status_code,201,result.get_json())
         self.assertEqual(result.get_json()['updated'][0]['id'],copied['id'])
@@ -202,6 +228,9 @@ class SingleCaseRepositoryTest(unittest.TestCase):
         self.assertEqual(response.status_code,409,response.get_json())
         conflict=response.get_json()['conflicts'][0];target=conflict['targets'][0]
         self.assertTrue(target['id'].startswith('incoming:'))
+        self.assertEqual((conflict['source_scope'],conflict['source_path']),('Repository','BMC/Versions/Service entry'))
+        self.assertEqual(target['path'],'BMC/Versions/Service entry')
+        self.assertTrue(target['source_modified_at'])
         self.assertEqual(self.client.get('/api/plans/b/folders').get_json(),[])
         result=self.client.post('/api/plans/b/import-cases',json={**payload,'decisions':{conflict['id']:{'action':'coexist','target_id':target['id'],'target_token':target['token']}}})
         self.assertEqual(result.status_code,201,result.get_json())

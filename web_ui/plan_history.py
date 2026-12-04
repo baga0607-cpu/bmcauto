@@ -1,6 +1,5 @@
 """Record one Plan operation in the same transaction as its changes."""
 import json
-from collections import Counter
 from datetime import datetime, timezone
 
 from flask import request
@@ -30,7 +29,18 @@ LEGACY_OPERATION_LABELS = {
 }
 
 
-def snapshot(session, plan_id, order):
+def operation_targets(args, data):
+    """Return items operated on, excluding drop anchors and destination folders."""
+    targets = {args.get(key) for key in ('folder_id', 'tc_id', 'repository_id', 'testcase_id')}
+    for key in ('case_ids', 'testcase_ids', 'folder_ids', 'ids'):
+        values = data.get(key)
+        if isinstance(values, list):
+            targets.update(i for i in values if isinstance(i, str))
+    targets.discard(None)
+    return targets
+
+
+def snapshot(session, plan_id):
     items = {}
     name = session.query(ProjectPlan.name).filter_by(id=plan_id).scalar()
     if name is None:
@@ -68,18 +78,18 @@ def snapshot(session, plan_id, order):
                 repository_id=case.repository_id, through=case.modified_at or '')
         if case.case_note:
             items['Test Case', case.system_id]['case_note'] = case.case_note
-        if order:
-            records.append(dict(id=case.system_id, name=label, folder_id=case.folder_id,
-                                modified_at=case.modified_at))
-    positions = Counter()
-    ordered = case_order.arrange(session, 'plan:'+plan_id, records) if records else ()
-    for case in ordered:
-        positions[case['folder_id']] += 1
-        items['Test Case', case['id']]['position'] = positions[case['folder_id']]
+        records.append(dict(id=case.system_id, name=label, folder_id=case.folder_id,
+                            modified_at=case.modified_at))
+    scope = 'plan:'+plan_id
+    siblings = sorted(folders.values(), key=lambda f: (f.position, f.id))
+    orders = case_order.tree_orders(session, scope)
+    for key, position in case_order.tree_positions(session, scope,
+            ((f.parent_id, f.id) for f in siblings), records, orders, start=1):
+        items[key]['position'] = position
     return items
 
 
-def differences(before, after, overwrites):
+def differences(before, after, overwrites, targets=()):
     changes = []
     for key in sorted(before.keys() | after.keys()):
         old, new = before.get(key, {}), after.get(key, {})
@@ -88,10 +98,14 @@ def differences(before, after, overwrites):
             continue
         item = new or old
         change = dict(kind=key[0], item=item.get('name') or item['path'])
+        if key[1] in targets:
+            change['direct'] = True
         if 'case_history' in item:
             change['case_history'] = item['case_history']
         fields = [k for k in dict.fromkeys([*old, *new])
                   if k not in ('parameters', 'case_history') and old.get(k) != new.get(k)]
+        if 'folder' in fields and 'position' in old and 'position' in new and 'position' not in fields:
+            fields.append('position')
         previous = {k: old[k] for k in fields if k in old}
         current = {k: new[k] for k in fields if k in new}
         if old and new and old.get('parameters') != new.get('parameters'):
@@ -110,6 +124,43 @@ def differences(before, after, overwrites):
     return changes
 
 
+def action_item(kind, identity, old, new, *, moving=False, overwrite=False):
+    old, new = old or {}, new or {}
+    item = new or old
+    result = dict(kind=kind, item=item.get('name') or item.get('path') or item.get('folder_path'),
+                  identity=identity)
+    if 'case_history' in item:
+        result['case_history'] = item['case_history']
+    fields = [k for k in dict.fromkeys([*old, *new]) if k != 'case_history' and old.get(k) != new.get(k)]
+    if old and new and (moving or fields and set(fields) <= {'position','folder'}):
+        def location(record):
+            return dict(path=record.get('folder') or record.get('path') or record.get('folder_path'),
+                        position=record.get('position'))
+        result['move'] = dict(source=location(old), destination=location(new))
+    else:
+        result['before'] = {k:old[k] for k in fields if k in old}
+        result['after'] = {k:new[k] for k in fields if k in new}
+        if overwrite:
+            result['after']['action'] = 'Overwrite'
+    return result
+
+
+def import_case_values(tc):
+    values = dict(name=tc.configured_name, version=tc.modified_at, parameters=json.loads(tc.settings_json or '{}'))
+    if tc.case_note:
+        values['case_note'] = tc.case_note
+    return values
+
+
+def record_case_import(session, tc, source_path, previous=None):
+    values = import_case_values(tc)
+    if tc.repository_id and session.get(CaseHistoryEntry, (tc.repository_id, tc.modified_at or '')):
+        values['case_history'] = dict(repository_id=tc.repository_id, through=tc.modified_at or '')
+    item = action_item('Test Case', tc.system_id, previous, values, overwrite=previous is not None)
+    item['import_case'] = dict(action='add' if previous is None else 'overwrite', source_path=source_path)
+    session.info.setdefault('plan_import_items', []).append(item)
+
+
 def watch(session, plan_id, operation):
     # Some handlers commit internally to coordinate their filesystem changes.
     # Attach to that first commit, before the database transaction is finalized.
@@ -117,15 +168,39 @@ def watch(session, plan_id, operation):
     if plan_id in watched:
         return
     watched.add(plan_id)
-    order = operation in ('Move items', 'Move Test Cases', 'Reorder Test Cases', 'Sort Test Cases')
-    before = snapshot(session, plan_id, order)
+    data = request.get_json(silent=True) or {}
+    folder_move = operation == 'Update folder' and ('relative_to' in data or 'parent_id' in data) and 'name' not in data
+    before = snapshot(session, plan_id)
     operator = request.environ.get('REMOTE_USER')
+    targets = operation_targets(request.view_args or {}, data)
     @event.listens_for(session, 'before_commit', once=True)
     def record(transaction):
         transaction.flush()
-        changes = differences(before, snapshot(transaction, plan_id, order),
-                              transaction.info.get('plan_import_overwrites', {}))
+        after = snapshot(transaction, plan_id)
+        overwrites = transaction.info.get('plan_import_overwrites', {})
+        changes = differences(before, after, overwrites, targets)
         if changes:
+            if operation == 'Sort Test Cases':
+                key = ('Folder', data.get('folder_id'))
+                changes[0]['action_items'] = [dict(item=after.get(key, {}).get('path', 'BMC'), kind='Folder')]
+            else:
+                imports = transaction.info.get('plan_import_items', [])
+                imported_keys = set()
+                for item in imports:
+                    key = ('Test Case', item['identity'])
+                    imported_keys.add(key)
+                    dest = after[key]
+                    receipt = item['import_case']
+                    receipt.update(destination_plan=after['Plan', plan_id]['name'],
+                                   destination_path=dest['folder']+'/'+item['item'])
+                    if receipt['action'] == 'add':
+                        item['after']['position'] = dest['position']
+                        item['after']['folder'] = dest['folder']
+                keys = [key for key in sorted(before.keys() | after.keys())
+                        if key not in imported_keys and (before.get(key) != after.get(key) or key[1] in overwrites)]
+                changes[0]['changed_items'] = imports + [action_item(key[0], key[1], before.get(key), after.get(key),
+                    moving=folder_move or operation.startswith(('Move','Reorder')), overwrite=key[1] in overwrites)
+                    for key in keys]
             reason=session.info.get('plan_deletion_reason')
             if reason:
                 changes[0]['deletion_reason']=reason
@@ -142,14 +217,24 @@ def entries(session, plan_id):
     for row in rows:
         key = (row.batch_id, row.operator)
         changes = json.loads(row.changes)
+        items = changes[0].pop('action_items', None) if changes else None
+        changed = changes[0].pop('changed_items', None) if changes else None
         origin = changes[0].pop('import_origin', None) if changes else None
         reason = changes[0].pop('deletion_reason', None) if changes else None
-        key = (*key, json.dumps(origin, sort_keys=True), reason)
+        key = (*key, json.dumps(origin, sort_keys=True), reason, items is not None, changed is not None)
         if row.batch_id and key in batches:
             batches[key]['changes'].extend(changes)
+            if items is not None:
+                batches[key]['action_items'].extend(items)
+            if changed is not None:
+                batches[key]['changed_items'].extend(changed)
             continue
         operation = LEGACY_OPERATION_LABELS.get(row.operation, row.operation)
         entry = dict(time=row.recorded_at, operator=row.operator, operation=operation, changes=changes)
+        if items is not None:
+            entry['action_items'] = items
+        if changed is not None:
+            entry['changed_items'] = changed
         if reason:
             entry['deletion_reason'] = reason
         if origin:

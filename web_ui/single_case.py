@@ -11,11 +11,12 @@ from taipei_time import TAIPEI
 from datetime import datetime, timezone
 from pathlib import Path
 from flask import jsonify, request
-from models import CaseListOrder, RepositoryHistory, RepositoryCase, RepositoryFolder, RepositoryFolderCase, TestCase, TaskTestCase
+from models import RepositoryHistory, RepositoryCase, RepositoryFolder, RepositoryFolderCase, TestCase, TaskTestCase
 import plan_state as ps
 import repository_tree as rt
 import case_order as co
 import case_history as ch
+from plan_history import action_item, import_case_values, operation_targets, record_case_import
 from models import CaseHistoryEntry
 
 
@@ -228,14 +229,84 @@ def execute_script(root, module_path, client, context, preset):
 
 def repository_snapshot(session):
     items = {}
-    for folder in rt.records(session):
+    folders = rt.records(session)
+    cases = []
+    for folder in folders:
         items[folder['id']] = {key: folder[key] for key in ('folder_path', 'position')}
     for row, folder in session.query(RepositoryCase, RepositoryFolderCase.folder_id).join(
             RepositoryFolderCase, RepositoryFolderCase.repository_id == RepositoryCase.id):
         items[row.id] = dict(name=row.name, folder=items[folder]['folder_path'], version=row.modified_at)
-    for order in session.query(CaseListOrder).filter_by(scope='repository'):
-        items['order:'+order.folder] = dict(folder=items.get(order.folder, {}).get('folder_path'), order=json.loads(order.case_ids))
+        cases.append(dict(id=row.id, name=row.name, modified_at=row.modified_at, folder_id=folder))
+    orders = {f['id']: f['child_order'] for f in folders}
+    for (_, identity), position in co.tree_positions(session, 'repository',
+            ((f['parent_id'], f['id']) for f in folders), cases, orders, start=0):
+        items[identity]['position'] = position
     return items
+
+
+def import_child_orders(session, plan_id, parents):
+    """Read the list order for just the folders involved in a copy."""
+    if plan_id is None:
+        scope = 'repository'
+        folders = session.query(rt.Node.parent_id, rt.Node.folder_id).filter(
+            rt.Node.parent_id.in_(parents)).order_by(rt.Node.position, rt.Node.folder_id)
+        records = session.query(RepositoryFolderCase.folder_id, RepositoryCase.id,
+            RepositoryCase.name, RepositoryCase.modified_at).join(RepositoryCase,
+            RepositoryCase.id == RepositoryFolderCase.repository_id).filter(RepositoryFolderCase.folder_id.in_(parents))
+        cases = [dict(folder_id=f, id=i, name=n, modified_at=m) for f,i,n,m in records]
+    else:
+        scope = 'plan:'+plan_id
+        def in_parents(column):
+            condition = column.in_(parents)
+            return condition | column.is_(None) if None in parents else condition
+        folders = session.query(ps.PlanFolder.parent_id, ps.PlanFolder.id).filter(
+            ps.PlanFolder.plan_id == plan_id, in_parents(ps.PlanFolder.parent_id)
+        ).order_by(ps.PlanFolder.position, ps.PlanFolder.id)
+        rows = session.query(TestCase).filter(TestCase.plan_id == plan_id, in_parents(TestCase.folder_id))
+        cases = [dict(folder_id=r.folder_id, id=r.system_id, name=r.configured_name, modified_at=r.modified_at) for r in rows]
+    children = co.ordered_children(session, scope, folders, cases, co.tree_orders(session, scope))
+    return {parent: ['folder:'+i if kind=='Folder' else i for kind,i in items]
+            for parent, items in children.items()}
+
+
+def ordered_import_selection(session, source_plan, parents_by_key):
+    parents = set(parents_by_key.values())
+    if len(parents) == 1:
+        root = next(iter(parents))
+    else:
+        root = None if source_plan else rt.ROOT
+        model = ps.PlanFolder if source_plan else rt.Node
+        for parent in list(parents):
+            while parent != root:
+                parent = ps.require(session, model, parent).parent_id
+                if parent in parents:
+                    break
+                parents.add(parent)
+    children = import_child_orders(session, source_plan, list(parents))
+    def walk(parent):
+        for key in children.get(parent, ()):
+            if key in parents_by_key:
+                yield key
+            elif key.startswith('folder:') and key[7:] in parents:
+                yield from walk(key[7:])
+    return list(walk(root))
+
+
+def preserve_import_order(session, source_plan, target_plan, folder_copies, new_keys):
+    if not folder_copies or not new_keys:
+        return
+    source = import_child_orders(session, source_plan, list(folder_copies))
+    target = import_child_orders(session, target_plan, list(folder_copies.values()))
+    appended_by_folder = {}
+    for src, dest in folder_copies.items():
+        appended_by_folder.setdefault(dest, []).extend(new_keys[key] for key in source.get(src, ()) if key in new_keys)
+    for dest, appended in appended_by_folder.items():
+        if appended:
+            current = target[dest]
+            added = set(appended)
+            order = [key for key in current if key not in added] + appended
+            if order != current:
+                co.save(session, 'plan:'+target_plan, dest, order, tree=True)
 
 
 def register(app, runtime):
@@ -255,15 +326,31 @@ def register(app, runtime):
                         after = repository_snapshot(session)
                         changes = [dict(item=i, before=before.get(i), after=after.get(i))
                                    for i in sorted(before.keys() | after.keys()) if before.get(i) != after.get(i)]
+                        targets = operation_targets(kwargs, data)
+                        for change in changes:
+                            if change['item'] in targets:
+                                change['direct'] = True
                         for identity in before.keys() - after.keys():
                             if 'version' in before[identity]:
                                 ch.archive(session, identity, before[identity]['version'], data.get('reason'))
                         if changes:
+                            sort = fn.__name__ == 'repository_resort'
+                            moving = fn.__name__ == 'repository_case_move' or data.get('action') == 'move' or (
+                                fn.__name__ == 'repository_folder_modify' and 'name' not in data and request.method == 'PATCH')
+                            subjects = sorted(targets) if sort else [change['item'] for change in changes]
+                            summaries = []
+                            for identity in subjects:
+                                record = after.get(identity) or before[identity]
+                                kind = 'Folder' if 'folder_path' in record else 'Test Case'
+                                summaries.append(dict(item=record['folder_path'],kind=kind) if sort else
+                                    action_item(kind,identity,before.get(identity),after.get(identity),moving=moving))
+                            changes[0]['action_items' if sort else 'changed_items'] = summaries
                             is_delete = request.method == 'DELETE' or (fn.__name__ == 'repository_batch' and data.get('action') == 'delete')
                             reason = data.get('reason')
                             if is_delete and isinstance(reason, str) and reason.strip():
                                 changes[0]['deletion_reason'] = reason.strip()
                             session.add(RepositoryHistory(recorded_at=datetime.now(timezone.utc).isoformat(),
+                                        operator=request.environ.get('REMOTE_USER'),
                                         operation=data.get('action') if fn.__name__ == 'repository_batch' else fn.__name__.removeprefix('repository_'),
                                         changes=json.dumps(changes, ensure_ascii=False)))
                     session.commit()
@@ -292,11 +379,17 @@ def register(app, runtime):
         if not isinstance(source, str) or not source.strip():
             raise ps.StateError('Provide Python source from a .py file')
         meta = metadata(source)
+        folder = ps.require(s, RepositoryFolder, data.get('folder_id') or rt.ROOT)
+        existing = (s.query(RepositoryCase).join(RepositoryFolderCase)
+                    .filter(RepositoryFolderCase.folder_id == folder.id, RepositoryCase.source_text == source)
+                    .order_by(RepositoryCase.id).first())
+        if existing:
+            return jsonify(id=existing.id, name=existing.name, modified_at=existing.modified_at,
+                           already_exists=True, **source_dates(meta))
         row = RepositoryCase(id=str(uuid.uuid4()), name=meta['name'].strip(),
                              modified_at=meta.get('modified_at'), source_text=source)
         s.add(row); s.flush()
         ch.capture(s, row, meta, 'import')
-        folder=ps.require(s,RepositoryFolder,data.get('folder_id') or rt.ROOT)
         s.add(RepositoryFolderCase(repository_id=row.id,folder_id=folder.id))
         s.flush()
         return jsonify(id=row.id, name=row.name, modified_at=row.modified_at, **source_dates(meta)), 201
@@ -361,6 +454,8 @@ def register(app, runtime):
         entries = []
         for row in rows:
             changes = json.loads(row.changes)
+            items = changes[0].pop('action_items', None) if changes else None
+            changed = changes[0].pop('changed_items', None) if changes else None
             reason = changes[0].pop('deletion_reason', None) if changes else None
             if not reason:
                 # Older operations stored the reason only on the deleted case revision.
@@ -369,6 +464,10 @@ def register(app, runtime):
                 if len(reasons) == 1:
                     reason = reasons.pop()
             entry = dict(time=row.recorded_at, operator=row.operator, operation=row.operation, changes=changes)
+            if items is not None:
+                entry['action_items'] = items
+            if changed is not None:
+                entry['changed_items'] = changed
             if reason:
                 entry['deletion_reason'] = reason
             entries.append(entry)
@@ -452,6 +551,16 @@ def register(app, runtime):
         for path in reversed(paths):
             path.unlink(missing_ok=True);path.parent.rmdir()
 
+    def repository_source_path(s, row):
+        member = s.get(RepositoryFolderCase, row.id)
+        if member is None:
+            rt.ensure(s)
+            member = ps.require(s, RepositoryFolderCase, row.id)
+        folders = s.info.setdefault('import_repository_paths', {})
+        if member.folder_id not in folders:
+            folders[member.folder_id] = '/'.join(rt.path(s, member.folder_id))
+        return folders[member.folder_id]+'/'+row.name
+
     @route('/api/plans/<plan_id>/repository/testcases', ['POST'])
     def repository_add_to_plan(s,data,plan_id):
         s.info['plan_import_origin'] = {'type': 'repository'}
@@ -460,7 +569,9 @@ def register(app, runtime):
             raise ps.StateError('A Test Case with this name already exists in the Plan',409)
         folder=ps.resolve_folder(s,plan_id,data);paths=[]
         try:
-            tc=copy_case(s,row,plan_id,folder,paths);s.commit()
+            tc=copy_case(s,row,plan_id,folder,paths)
+            record_case_import(s, tc, repository_source_path(s, row))
+            s.commit()
         except Exception:
             s.rollback();remove_copies(paths);raise
         return jsonify(tc.to_dict()),201
@@ -474,15 +585,22 @@ def register(app, runtime):
         added=[];skipped=[];paths=[]
         try:
             destinations={}
+            existing_folders={f.id for f in s.query(ps.PlanFolder.id).filter_by(plan_id=plan_id)}
+            new_keys={}
             base=rt.path(s,folder_id)
             for identity in rt.subtree(s,folder_id):
                 segments=rt.path(s,identity)[len(base)-1:]
                 destinations[identity]=ps.resolve_folder(s,plan_id,{'folder_path':segments})
+                if destinations[identity].id not in existing_folders:
+                    new_keys['folder:'+identity]='folder:'+destinations[identity].id
             folder=destinations[folder_id]
             for row in rows:
                 if row.name.casefold() in names:
                     skipped.append(dict(id=row.id,name=row.name));continue
                 names.add(row.name.casefold());added.append(copy_case(s,row,plan_id,destinations[s.get(RepositoryFolderCase,row.id).folder_id],paths))
+                record_case_import(s, added[-1], repository_source_path(s, row))
+                new_keys[row.id]=added[-1].system_id
+            preserve_import_order(s,None,plan_id,{key:f.id for key,f in destinations.items()},new_keys)
             s.commit()
         except Exception:
             s.rollback();remove_copies(paths);raise
@@ -531,6 +649,9 @@ def register(app, runtime):
                 member.mark_for_retest('Case Note Modified')
         return jsonify(tc.to_dict())
 
+    def source_with_lf(text):
+        return text.replace('\r\n', '\n').replace('\r', '\n')
+
     @route('/api/plans/<plan_id>/case-versions', ['GET'])
     def plan_case_versions(s, data, plan_id):
         plan = ps.require(s, ps.ProjectPlan, plan_id)
@@ -564,8 +685,8 @@ def register(app, runtime):
                         item['status'] = 'Repository update available'
                     elif local > remote:
                         item['status'] = 'Plan source modified'
-                    elif source == reference.source_text.replace('\r\n', '\n').replace('\r', '\n'):
-                        item['status'] = 'Up to date'
+                    elif source == source_with_lf(reference.source_text):
+                        item['status'] = 'Up to date' if tc.display_name == reference.name else 'Repository name update available'
                     else:
                         item['status'] = 'Different source'
             except (OSError, UnicodeError, SyntaxError, ps.StateError):
@@ -603,13 +724,23 @@ def register(app, runtime):
         remote = reference.modified_at
         if ('case_note' in data and data['case_note'] != tc.case_note):
             raise ps.StateError('The Test Case note changed. Run Check Version again.', 409)
-        if (reference.id != data.get('repository_id') or not local or not remote or remote <= local
+        if (reference.id != data.get('repository_id') or not local or not remote or remote < local
                 or local != data.get('plan_modified') or remote != data.get('repository_modified')):
             raise ps.StateError('The versions changed. Run Check Version again.', 409)
-        collision = s.query(TestCase).filter_by(plan_id=plan_id, normalized_name=tc.normalized_name,
+        if remote == local:
+            # An earlier Update could copy the source but leave the old display name.
+            if tc.display_name == reference.name or source_with_lf(previous) != source_with_lf(reference.source_text):
+                raise ps.StateError('The versions changed. Run Check Version again.', 409)
+        collision = s.query(TestCase).filter_by(plan_id=plan_id, normalized_name=reference.name.strip().casefold(),
                                                 note_key=tc.note_key, modified_at=remote)
         if collision.filter(TestCase.system_id != tc_id).first():
             raise ps.StateError('This configuration already has a copy at the repository version.', 409)
+        s.info['plan_import_origin'] = {'type': 'repository'}
+        if remote == local:
+            tc.display_name = reference.name
+            tc.settings_revision = (tc.settings_revision or 0) + 1
+            s.commit()
+            return jsonify(id=tc_id, modified_at=remote)
         meta = metadata(reference.source_text)
         current = json.loads(tc.settings_json or '{}')
         settings = {}
@@ -620,9 +751,9 @@ def register(app, runtime):
             except ps.StateError:
                 value = spec['default']
             settings[key] = value
-        s.info['plan_import_origin'] = {'type': 'repository'}
         try:
             overwrite_source(s, tc, path, previous, reference.source_text, settings)
+            tc.display_name = reference.name
             tc.modified_at = remote
             tc.settings_json = json.dumps(settings, ensure_ascii=False)
             s.commit()
@@ -639,7 +770,7 @@ def register(app, runtime):
         target=ps.require(s,ps.PlanFolder,data['target_folder_id']) if data.get('target_folder_id') else None
         if target and target.plan_id!=plan_id: raise ps.StateError('Destination belongs to another Plan')
         kind=data.get('kind'); source_type=data.get('source_type'); identity=data.get('id')
-        if kind not in ('case','folder','selection') or source_type not in ('repository','plan'):
+        if kind not in ('case','folder','selection','root') or source_type not in ('repository','plan'):
             raise ps.StateError('Choose a case or folder source')
         folder_ids=data.get('folder_ids',[])
         if kind=='selection' and (not isinstance(folder_ids,list) or any(not isinstance(value,str) or not value for value in folder_ids)):
@@ -651,11 +782,17 @@ def register(app, runtime):
         else:
             case_ids=[identity] if kind=='case' else []
         if kind=='selection' and not(case_ids or folder_ids):raise ps.StateError('Select folders or Test Cases')
-        anchor=None
-        if 'relative_to' in data or 'insertion' in data:
-            anchor=ps.require(s,TestCase,data.get('relative_to'))
-            if (kind not in ('case','selection') or kind=='selection' and folder_ids) or data.get('insertion') not in ('before','after') or anchor.plan_id!=plan_id or anchor.folder_id!=(target.id if target else None):
-                raise ps.StateError('Choose a Test Case in the destination folder and before/after insertion.')
+        placement=None
+        target_id=target.id if target else None
+        if any(key in data for key in ('relative_to','insertion','anchor_kind')):
+            anchor_kind=data.get('anchor_kind','case')
+            if anchor_kind not in ('case','folder') or data.get('insertion') not in ('before','after'):
+                raise ps.StateError('Choose a valid sibling and before/after insertion for the import.')
+            anchor=ps.require(s,ps.PlanFolder if anchor_kind=='folder' else TestCase,data.get('relative_to'))
+            parent=anchor.parent_id if anchor_kind=='folder' else anchor.folder_id
+            if anchor.plan_id!=plan_id or parent!=target_id:
+                raise ps.StateError('Choose a sibling in the destination folder.')
+            placement=dict(relative_to=data['relative_to'],anchor_kind=anchor_kind,insertion=data['insertion'])
         source_plan=data.get('source_plan_id')
         if source_type=='plan':
             origin_plan = ps.require(s,ps.ProjectPlan,source_plan)
@@ -666,19 +803,29 @@ def register(app, runtime):
         decisions=data.get('decisions') or {}
         if not isinstance(decisions,dict): raise ps.StateError('Invalid conflict decisions')
         incoming=[]
-        def read_item(row):
+        def plan_folder_path(folder):
+            return 'BMC/'+folder.path if folder else 'BMC'
+
+        target_path = plan_folder_path(target)
+        folder_paths = {}
+
+        def read_item(row, destination_folder_path):
             if source_type=='repository':
                 meta=metadata(row.source_text)
                 item=dict(id=row.id,name=row.name,note='',source=row.source_text,version=row.modified_at,
                           settings={k:v['default'] for k,v in meta.get('parameters',{}).items()},repository_id=row.id)
+                item['source_path'] = repository_source_path(s, row)
             else:
                 if row.plan_id!=source_plan: raise ps.StateError('Case belongs to another source Plan')
                 if row.script_kind!='single': raise ps.StateError('Only single-file Test Cases can be imported')
                 definition_data=definition(runtime['MAIN_PROGRAM_DIR'],row);meta=definition_data['metadata']
                 item=dict(id=row.system_id,name=row.display_name,note=row.case_note,source=script_file(runtime['MAIN_PROGRAM_DIR'],row).read_bytes().decode('utf-8'),version=row.modified_at,
                           settings=validate_settings(meta,definition_data['settings']),repository_id=row.repository_id)
+                item['source_path'] = plan_folder_path(row.folder_obj)+'/'+row.configured_name
+            item['destination_folder_path'] = destination_folder_path
+            item.update(source_dates(meta))
             item['canonical']=meta['name'].strip().casefold();incoming.append(item);return item
-        def read_folder(identity):
+        def read_folder(identity, parent_path, top=False):
             if source_type=='repository':
                 folder=ps.require(s,RepositoryFolder,identity)
                 children=[n.folder_id for n in rt.siblings(s,identity)]
@@ -687,37 +834,68 @@ def register(app, runtime):
                 folder=ps.require(s,ps.PlanFolder,identity)
                 if folder.plan_id!=source_plan: raise ps.StateError('Folder belongs to another source Plan')
                 children=[f.id for f in ps.siblings(s,source_plan,identity)]
-                rows=s.query(TestCase).filter_by(plan_id=source_plan,folder_id=identity).order_by(TestCase.position,TestCase.system_id).all()
-            return dict(name=folder.name,items=[read_item(row) for row in rows],children=[read_folder(child) for child in children])
-        tree=read_folder(identity) if kind=='folder' else None
-        trees=[];direct=[]
+                rows=s.query(TestCase).filter_by(plan_id=source_plan,folder_id=identity,script_kind='single').order_by(TestCase.position,TestCase.system_id).all()
+            merge_target = bool(top and kind!='root' and not placement and target and target.normalized_name==folder.name.casefold())
+            path = parent_path if merge_target else parent_path+'/'+folder.name
+            path = folder_paths.setdefault(path.casefold(), path)
+            return dict(id=identity,name=folder.name,merge_target=merge_target,items=[read_item(row,path) for row in rows],
+                        children=[read_folder(child,path) for child in children])
+        source_scope=source_plan if source_type=='plan' else None
+        selection={}
+        selection_parents={}
+        covered=set()
+        if kind=='root':
+            root=None if source_type=='plan' else rt.ROOT
+            if source_type=='repository':
+                rt.ensure(s)
+            for key in import_child_orders(s,source_scope,[root]).get(root,()):
+                if key.startswith('folder:'):
+                    selection[key]=key[7:]
+                else:
+                    row=ps.require(s,TestCase if source_type=='plan' else RepositoryCase,key)
+                    if source_type=='repository' or row.script_kind=='single':
+                        selection[key]=row
+        if kind=='folder':
+            if not isinstance(identity,str) or not identity:raise ps.StateError('Choose a source folder.')
+            selection['folder:'+identity]=identity
         if kind=='selection':
             source_folders=[ps.require(s,RepositoryFolder if source_type=='repository' else ps.PlanFolder,value) for value in dict.fromkeys(folder_ids)]
             if source_type=='plan' and any(folder.plan_id!=source_plan for folder in source_folders):
                 raise ps.StateError('Folder belongs to another source Plan')
             if source_type=='repository' and any(folder.id==rt.ROOT for folder in source_folders):
                 raise ps.StateError('The BMC root cannot be selected for batch import')
-            covered=set()
             for folder in source_folders:
                 covered.update(rt.subtree(s,folder.id) if source_type=='repository' else [folder.id]+[child.id for child in ps.folder_descendants(s,folder)])
             roots=[folder for folder in source_folders if (ps.require(s,rt.Node,folder.id).parent_id if source_type=='repository' else folder.parent_id) not in covered]
-            trees=[read_folder(folder.id) for folder in roots]
-            for case_id in case_ids:
-                row=ps.require(s,RepositoryCase if source_type=='repository' else TestCase,case_id)
-                if source_type=='plan' and row.plan_id!=source_plan:raise ps.StateError('Case belongs to another source Plan')
-                member=s.get(RepositoryFolderCase,case_id) if source_type=='repository' else row
-                if not member or member.folder_id not in covered:direct.append(read_item(row))
-        elif kind=='case':
-            for case_id in case_ids:
-                direct.append(read_item(ps.require(s,RepositoryCase if source_type=='repository' else TestCase,case_id)))
-        def fingerprint(source,settings,version,note):
-            return hashlib.sha256(json.dumps([source,settings,version,note],sort_keys=True).encode()).hexdigest()
+            for folder in roots:
+                selection['folder:'+folder.id]=folder.id
+                selection_parents['folder:'+folder.id]=(ps.require(s,rt.Node,folder.id) if source_type=='repository' else folder).parent_id
+        for case_id in case_ids:
+            row=ps.require(s,RepositoryCase if source_type=='repository' else TestCase,case_id)
+            if source_type=='plan' and row.plan_id!=source_plan:raise ps.StateError('Case belongs to another source Plan')
+            member=s.get(RepositoryFolderCase,case_id) if source_type=='repository' else row
+            if member is None:
+                rt.ensure(s)
+                member=ps.require(s,RepositoryFolderCase,case_id)
+            if member.folder_id not in covered:
+                selection[case_id]=row
+                selection_parents[case_id]=member.folder_id
+        keys=ordered_import_selection(s,source_scope,selection_parents) if selection_parents and len(selection)>1 else selection
+        if any(key.startswith('folder:') for key in selection):
+            for folder in s.query(ps.PlanFolder).filter_by(plan_id=plan_id):
+                path = plan_folder_path(folder)
+                folder_paths[path.casefold()] = path
+        items={key:read_folder(selection[key],target_path,top=True) if key.startswith('folder:') else read_item(selection[key],target_path) for key in keys}
+        def fingerprint(source,settings,version,note,path):
+            return hashlib.sha256(json.dumps([source,settings,version,note,destination.name,path],sort_keys=True).encode()).hexdigest()
         existing=[];actual={}
         for tc in s.query(TestCase).filter_by(plan_id=plan_id).order_by(TestCase.system_id):
             try: source=script_file(runtime['MAIN_PROGRAM_DIR'],tc).read_text(encoding='utf-8');canonical=metadata(source)['name'].strip().casefold()
             except (OSError,UnicodeError,SyntaxError,ps.StateError): source='';canonical=tc.normalized_name
+            folder_path = plan_folder_path(tc.folder_obj)
+            path = folder_path+'/'+tc.configured_name
             existing.append(dict(id=tc.system_id,name=tc.display_name,note=tc.case_note,canonical=canonical,modified_at=tc.modified_at,**source_dates_for_case(runtime['MAIN_PROGRAM_DIR'],tc),
-                                 token=fingerprint(source,json.loads(tc.settings_json or '{}'),tc.modified_at,tc.case_note)))
+                                 folder_path=folder_path,path=path,token=fingerprint(source,json.loads(tc.settings_json or '{}'),tc.modified_at,tc.case_note,path)))
             actual[tc.system_id]=tc
         conflicts=[]
         for item in incoming:
@@ -729,21 +907,30 @@ def register(app, runtime):
                 valid_target=next((x for x in candidates if x['id']==decision.get('target_id') and x['token']==decision.get('target_token')),None)
                 valid=valid_target and decision.get('action') in (('overwrite','skip') if same else ('overwrite','coexist','skip'))
                 if not valid:
-                    conflicts.append(dict(id=item['id'],name=(item['name']+'_'+item['note'] if item['note'] else item['name']),modified_at=item['version'],same_version=bool(same),targets=candidates));continue
+                    conflicts.append(dict(id=item['id'],name=(item['name']+'_'+item['note'] if item['note'] else item['name']),modified_at=item['version'],same_version=bool(same),
+                                          source_scope=origin_plan.name if source_type=='plan' else 'Repository',source_path=item['source_path'],
+                                          target_scope=destination.name,targets=[candidate.copy() for candidate in candidates]));continue
                 item['action']=decision['action'];item['target_id']=valid_target['id']
                 if item['action']=='skip':continue
             if item['action']=='overwrite':
                 descriptor=next(x for x in existing if x['id']==item['target_id'])
             else:
                 name=item['name'];item['display_name']=name
-                descriptor=dict(id='incoming:'+item['id'],name=name);existing.append(descriptor)
-            descriptor.update(note=item['note'],canonical=item['canonical'],modified_at=item['version'],token=fingerprint(item['source'],item['settings'],item['version'],item['note']))
+                descriptor=dict(id='incoming:'+item['id'],name=name,folder_path=item['destination_folder_path']);existing.append(descriptor)
+            name=descriptor['name']+('_'+item['note'] if item['note'] else '')
+            path=descriptor['folder_path']+'/'+name
+            descriptor.update(note=item['note'],canonical=item['canonical'],modified_at=item['version'],path=path,
+                              source_created_at=item['source_created_at'],source_modified_at=item['source_modified_at'],
+                              token=fingerprint(item['source'],item['settings'],item['version'],item['note'],path))
         if conflicts:return jsonify(error='Resolve Test Case conflicts before importing.',conflicts=conflicts),409
         paths=[];originals={};added=[];updated=[];skipped=[]
+        folder_copies={};new_keys={}
         def apply_item(item,folder):
             if item['action']=='skip':skipped.append(item['name']);return
+            previous = None
             if item['action']=='overwrite':
                 tc=actual[item['target_id']];path=script_file(runtime['MAIN_PROGRAM_DIR'],tc)
+                previous = import_case_values(tc)
                 previous_bytes = path.read_bytes()
                 previous_source = previous_bytes.decode('utf-8')
                 originals.setdefault(path, previous_bytes)
@@ -754,30 +941,61 @@ def register(app, runtime):
                 tc=copy_case(s,row,plan_id,folder,paths,item['note']);actual['incoming:'+item['id']]=tc;added.append(tc)
             tc.case_note=item['note'];tc.repository_id=item['repository_id'];tc.modified_at=item['version']
             tc.settings_json=json.dumps(item['settings'],ensure_ascii=False)
-        def apply_folder(node,parent):
+            record_case_import(s, tc, item['source_path'], previous)
+            return tc
+        def apply_folder(node,parent,folder=None):
             parent_id=parent.id if parent else None
-            folder=next((f for f in ps.siblings(s,plan_id,parent_id) if f.normalized_name==node['name'].casefold()),None)
-            if folder is None:folder=ps.create_folder(s,plan_id,node['name'],parent_id)
-            for item in node['items']:apply_item(item,folder)
+            if folder is None:
+                folder=next((f for f in ps.siblings(s,plan_id,parent_id) if f.normalized_name==node['name'].casefold()),None)
+            if folder is None:
+                folder=ps.create_folder(s,plan_id,node['name'],parent_id)
+                new_keys['folder:'+node['id']]='folder:'+folder.id
+            folder_copies[node['id']]=folder.id
+            for item in node['items']:
+                tc=apply_item(item,folder)
+                if item['action'] in ('new','coexist'):
+                    new_keys[item['id']]=tc.system_id
             for child in node['children']:apply_folder(child,folder)
+            return folder
         try:
             destination.folders_migrated=True
-            if tree:apply_folder(tree,target)
-            else:
-                for node in trees:apply_folder(node,target)
-                for item in direct:apply_item(item,target)
-            if anchor and added:
-                added_ids=[tc.system_id for tc in added]
-                ordered=co.plan_rows(s,plan_id,s.query(TestCase).filter(TestCase.plan_id==plan_id,TestCase.folder_id==anchor.folder_id,TestCase.system_id.notin_(added_ids)).all())
-                index=next(i for i,tc in enumerate(ordered) if tc.system_id==anchor.system_id)+(data['insertion']=='after')
-                ordered[index:index]=added
-                ps.normalize(ordered);co.save(s,'plan:'+plan_id,anchor.folder_id,[tc.system_id for tc in ordered])
+            placed={}
+            for key,item in items.items():
+                if key.startswith('folder:'):
+                    merge_target=target if item['merge_target'] else None
+                    apply_folder(item,target,merge_target)
+                    if merge_target and len(items)>1:
+                        child_keys=import_child_orders(s,source_scope,[item['id']]).get(item['id'],())
+                        placed.update((child,new_keys[child]) for child in child_keys if child in new_keys)
+                    if key in new_keys:
+                        placed[key]=new_keys[key]
+                else:
+                    tc=apply_item(item,target)
+                    if item['action'] in ('new','coexist'):
+                        placed[key]=tc.system_id
+            preserve_import_order(s,source_scope,plan_id,folder_copies,new_keys)
+            if placed and (placement or len(items)>1):
+                placed_keys=list(placed.values())
+                folders={'folder:'+f.id:f for f in ps.siblings(s,plan_id,target_id)}
+                rows=co.plan_rows(s,plan_id,s.query(TestCase).filter_by(plan_id=plan_id,folder_id=target_id))
+                cases={tc.system_id:tc for tc in rows}
+                try:
+                    order=co.tree_insertion(s,'plan:'+plan_id,target_id,[f.id for f in folders.values()],list(cases),placed_keys,placement)
+                except ValueError as error:
+                    raise ps.StateError(str(error)) from error
+                ps.normalize([cases[key] for key in order if key in cases])
+                ps.normalize([folders[key] for key in order if key in folders])
+                co.save(s,'plan:'+plan_id,target_id,order,tree=True)
             s.commit()
         except Exception:
             s.rollback()
             for path,original in originals.items():path.write_bytes(original)
             remove_copies(paths);raise
-        return jsonify(added=[tc.to_dict() for tc in added],updated=[tc.to_dict() for tc in updated],skipped=skipped),201
+        folders_created=sum('folder:'+identity in new_keys for identity in folder_copies)
+        return jsonify(added=[tc.to_dict() for tc in added],updated=[tc.to_dict() for tc in updated],skipped=skipped,
+                       direct_folders=sum(key.startswith('folder:') for key in items),
+                       direct_cases=sum(item['action']!='skip' for key,item in items.items() if not key.startswith('folder:')),
+                       folders_created=folders_created,folders_merged=len(folder_copies)-folders_created),201
 
     @route('/api/plans/<plan_id>/testcases/<tc_id>/definition', ['GET'])
     def single_definition(s, data, plan_id, tc_id):

@@ -20,12 +20,26 @@ test('case upper/lower halves represent before/after; self is rejected',()=>{
  x.fire('dragover',n,105);assert.equal(n.dataset.drop,'before');x.fire('dragover',n,135);assert.equal(n.dataset.drop,'after');
  const self=x.node({repositoryId:'a'});assert.equal(x.fire('dragover',self).prevented,undefined);assert.equal(n.dataset.drop,undefined);
 });
-test('folder cycles and batch folders beside cases are not shown as destinations',()=>{
+test('folder cycles are rejected and mixed selections can be placed beside a Case',()=>{
  const x=setup(),n=x.node({folderNode:'child'});vm.runInContext("repositoryDrag={kind:'folder',id:'f'}",x.c);
  assert.equal(x.fire('dragenter',n).prevented,undefined);
  vm.runInContext("repositoryDrag={kind:'batch',folder_ids:['g'],case_ids:['a']}",x.c);
- assert.equal(x.fire('dragover',x.node({repositoryId:'b'})).prevented,undefined);
+ const target=x.node({repositoryId:'b'});
+ assert.equal(x.fire('dragover',target,105).prevented,true);
+ assert.equal(target.dataset.drop,'before');
 });
+for(const plan of [false,true]){
+ test((plan?'Plan':'Repository')+' resolves drop zones by target type for both source types',()=>{
+  const x=setup(),folder=x.node(plan?{planFolder:'f'}:{folderNode:'f'}),tc=x.node(plan?{planCase:'b'}:{repositoryId:'b'});
+  for(const [kind,id] of [['folder','g'],['case','a']]){
+   vm.runInContext((plan?'planDrag':'repositoryDrag')+'='+JSON.stringify({kind,id,planId:'p'}),x.c);
+   for(const [target,y,mode] of [[folder,105,'before'],[folder,120,'inside'],[folder,135,'after'],[tc,105,'before'],[tc,135,'after']]){
+    assert.equal(x.fire('dragover',target,y).prevented,true);
+    assert.equal(target.dataset.drop,mode);
+   }
+  }
+ });
+}
 test('Plan insertion frame, root target, execution lock and read-only source',()=>{
  const x=setup(),n=x.node({planCase:'b'});vm.runInContext("planDrag={kind:'case',id:'a',planId:'p'}",x.c);
  x.fire('dragenter',n,105);assert.equal(n.dataset.drop,'before');
@@ -33,6 +47,60 @@ test('Plan insertion frame, root target, execution lock and read-only source',()
  const root=x.node({planFolder:''});assert.equal(x.fire('dragenter',root).prevented,true);assert.equal(root.dataset.drop,'inside');
  x.plan.locked=true;assert.equal(x.fire('dragover',n).prevented,undefined);
 });
+for(const kind of ['case','folder','selection']){
+test('import '+kind+' uses folder edges and center; the BMC root only accepts inside',async()=>{
+ for(const [id,y,parent,placement] of [
+  ['child',105,'f',{relative_to:'child',anchor_kind:'folder',insertion:'before'}],
+  ['child',135,'f',{relative_to:'child',anchor_kind:'folder',insertion:'after'}],
+   ['child',120,'child',{}],['',105,null,{}],['',135,null,{}]
+ ]){
+  const x=setup(),target=x.node({planFolder:id});
+  let request;
+  Object.assign(x.c,{importDroppedCases:async(plan,drag,folder,insert)=>{request={folder,...insert};return {added:[],updated:[],skipped:[]};},saveFolderExpansions(){},refresh(){}});
+  vm.runInContext("planDrag="+JSON.stringify({kind:'import',itemKind:kind,id:'source',planId:'p'}),x.c);
+  x.fire('dragover',target,y);
+  assert.equal(target.dataset.drop,placement.insertion||'inside');
+  await x.fire('drop',target,y).done;
+  assert.deepEqual(request,{folder:parent,...placement});
+ }
+});
+}
+test('imported folders use both Case edges, including a selected folder',async()=>{
+ for(const kind of ['folder','selection']){
+  for(const [y,side] of [[105,'before'],[135,'after']]){
+   const x=setup(),target=x.node({planCase:'b'});
+   let request;
+   Object.assign(x.c,{importDroppedCases:async(plan,drag,folder,insert)=>{request={folder,...insert};return {added:[],updated:[],skipped:[]};},saveFolderExpansions(){},refresh(){}});
+   vm.runInContext("planDrag={kind:'import',itemKind:'"+kind+"',id:'source',planId:'p'}",x.c);
+   x.fire('dragover',target,y);
+   assert.equal(target.dataset.drop,side);
+   await x.fire('drop',target,y).done;
+   assert.deepEqual(request,{folder:'f',relative_to:'b',anchor_kind:'case',insertion:side});
+  }
+ }
+});
+for(const query of ['','child']){
+test('import expands only the destination view on a center drop, search = '+JSON.stringify(query),async()=>{
+ for(const [y,open] of [[105,false],[120,true],[135,false]]){
+  const x=setup(),target=x.node({planFolder:'child'});
+  x.state.importSource={type:'repository'};
+  const view={planSearch:query,planCollapsed:new Set(['child']),planSearchCollapse:{ids:new Set(['child'])}};
+  x.state.importTargetView=view;
+  x.state.planSearch='main';
+  x.state.planCollapsed=new Set(['child','f']);
+  x.state.planSearchCollapse={ids:new Set(['child'])};
+  let saved=0;
+  Object.assign(x.c,{importDroppedCases:async()=>({added:[],updated:[],skipped:[]}),saveFolderExpansions(){saved++},refresh(){}});
+  vm.runInContext("planDrag={kind:'import',itemKind:'case',id:'source',planId:'p'}",x.c);
+  await x.fire('drop',target,y).done;
+  assert.equal(view.planSearchCollapse.ids.has('child'),!(query&&open));
+  assert.equal(view.planCollapsed.has('child'),!(!query&&open));
+  assert.ok(x.state.planSearchCollapse.ids.has('child'));
+  assert.deepEqual([...x.state.planCollapsed],['child','f']);
+  assert.equal(saved,0);
+ }
+});
+}
 for(const [position,y] of [['before',105],['after',135],['inside',120]]){
  test('Plan folder drop '+position+' preserves or reveals the target as appropriate',async()=>{
   const x=setup(),target=x.node({planFolder:'f'});

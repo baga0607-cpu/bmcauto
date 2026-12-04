@@ -68,7 +68,8 @@ def subtree(s,identity):
  return result
 
 def records(s):
- return [dict(id=i,name=ps.require(s,Folder,i).name,parent_id=s.get(Node,i).parent_id,position=s.get(Node,i).position,folder_path='/'.join(path(s,i)),count=s.query(Member).filter_by(folder_id=i).count(),is_root=i==ROOT) for i in subtree(s,ROOT)]
+ orders=co.tree_orders(s,'repository')
+ return [dict(id=i,name=ps.require(s,Folder,i).name,parent_id=s.get(Node,i).parent_id,position=s.get(Node,i).position,child_order=orders.get(i,[]),folder_path='/'.join(path(s,i)),count=s.query(Member).filter_by(folder_id=i).count(),is_root=i==ROOT) for i in subtree(s,ROOT)]
 
 def validate(s,name,parent,identity=None):
  if not isinstance(name,str) or not name.strip() or len(name.strip())>100 or any(c in name for c in '/\\'):
@@ -98,7 +99,9 @@ def change(s,identity,data):
   index=next(i for i,n in enumerate(destination) if n.folder_id==relative)+(insertion=='after')
  else:index=min(node.position,len(destination)) if parent==old else len(destination)
  f.name=name;node.parent_id=parent;destination.insert(index,node);normalize(destination);s.flush()
- if old!=parent:normalize(siblings(s,old))
+ if old!=parent:
+  co.forget(s,'repository',old,['folder:'+identity])
+  normalize(siblings(s,old))
  return next(r for r in records(s) if r['id']==identity)
 
 def remove(s,identity,data):
@@ -135,9 +138,22 @@ def batch(s,data):
  if action=='move':
   target=data.get('folder_id');ps.require(s,Folder,target)
   if target in covered:raise ps.StateError('Cannot move a selection into its own directory tree.',409)
+  mixed=None
+  if 'anchor_kind' in data:
+   records=[dict(id=r.id,name=r.name,modified_at=r.modified_at,folder_id=target) for r in
+            s.query(RepositoryCase).join(Member,Member.repository_id==RepositoryCase.id).filter(Member.folder_id==target)]
+   try:
+    mixed=co.tree_insertion(s,'repository',target,[n.folder_id for n in siblings(s,target)],
+        [r['id'] for r in co.arrange(s,'repository',records)],['folder:'+i for i in roots]+direct,data)
+   except ValueError as error:
+    raise ps.StateError(str(error))
   for i in roots:validate(s,s.get(Folder,i).name,target,i)
   for i in roots:change(s,i,{'parent_id':target})
-  if data.get('relative_to') is not None and roots:raise ps.StateError('Only Test Cases can be inserted beside a Test Case.')
-  if direct:move_cases(s,direct,data)
+  if mixed is None and data.get('relative_to') is not None and roots:raise ps.StateError('Only Test Cases can be inserted beside a Test Case.')
+  if direct:move_cases(s,direct,{'folder_id':target} if mixed is not None else data)
+  if mixed is not None:
+   children={'folder:'+n.folder_id:n for n in siblings(s,target)}
+   normalize([children[key] for key in mixed if key in children])
+   co.save(s,'repository',target,mixed,tree=True)
   s.flush();return dict(status='ok',moved_folders=len(roots),moved_cases=len(direct))
  raise ps.StateError('Choose move or delete.')

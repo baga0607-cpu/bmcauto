@@ -322,6 +322,7 @@ def get_projects():
                     for case in task['testcases']:
                         case.pop('log_text', None); case.pop('api_log_text', None)
                 plans.append(dict(id=plan.id, name=plan.name, testcases=cases, tasks=tasks,
+                    tree_order=ps.co.tree_orders(s,'plan:'+plan.id),
                     folders=[f.to_dict() for f in s.query(ps.PlanFolder).filter_by(plan_id=plan.id).order_by(ps.PlanFolder.position)],
                     locked=any(task['execution_active'] for task in tasks)))
             projects.append(dict(id=project.id, name=project.name, plans=plans,

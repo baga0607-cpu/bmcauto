@@ -64,16 +64,46 @@ class PlanCaseNoteTest(unittest.TestCase):
         delta = self.configure(self.add_case(),'Delta').json
         fsp = self.configure(delta,'FSP',True).json
         newer = source.replace(first,latest).replace("'name':",f"'modify_from':'{first}','change_summary':['Revised check'],'name':")
+        newer = newer.replace('Service entry', 'Renamed entry')
         url = '/api/repository/testcases/'+self.repository['id']
         self.assertEqual(self.client.put(url,json=dict(source=newer,previous_modified_at=delta['modified_at'])).status_code,200)
         checks = self.client.get('/api/plans/a/case-versions').json
         self.assertEqual({r['name'] for r in checks},{delta['tc_name'],fsp['tc_name']})
         check = next(r for r in checks if r['id']==delta['id'])
+        conflict = self.configure(self.add_case(), 'DELTA').json
+        blocked = self.client.post('/api/plans/a/testcases/'+delta['id']+'/repository-update',json=dict(check,confirm=True))
+        self.assertEqual(blocked.status_code,409,blocked.json)
+        self.assertEqual(self.definition(delta)['source'],source)
+        self.assertEqual(self.definition(delta)['tc_name'],'Service entry_Delta')
+        self.assertEqual(self.configure(conflict, 'Other').status_code,200)
         result = self.client.post('/api/plans/a/testcases/'+delta['id']+'/repository-update',json=dict(check,confirm=True))
         self.assertEqual(result.status_code,200,result.json)
+        self.assertEqual(self.definition(delta)['tc_name'],'Renamed entry_Delta')
+        self.assertEqual(self.definition(fsp)['tc_name'],'Service entry_FSP')
         self.assertEqual(self.definition(delta)['case_note'],'Delta')
         self.assertEqual(self.definition(fsp)['modified_at'],fsp['modified_at'])
         self.assertNotEqual(self.definition(delta)['modified_at'],fsp['modified_at'])
+
+    def test_repair_display_name_at_already_adopted_version(self):
+        source = fixtures.SOURCE.replace("'name':", "'modified_at':'2026-11-25T00:00:00Z', 'name':")
+        self.repository = self.client.post('/api/repository/testcases',json={'source':source}).json
+        tc = self.configure(self.add_case(),'Nightly').json
+        stale = self.client.patch('/api/testcases/'+tc['id'],json={'display_name':'Earlier name'})
+        self.assertEqual(stale.status_code,200)
+        self.assertEqual(self.update(tc,dict(settings_revision=tc['settings_revision'],
+            settings={'preset':'/custom','expected':204})).status_code,200)
+        before = self.definition(tc)
+        check = self.client.get('/api/plans/a/case-versions').json[0]
+        self.assertEqual(check['status'],'Repository name update available')
+        url = '/api/plans/a/testcases/'+tc['id']+'/repository-update'
+        response = self.client.post(url,json=dict(check,confirm=True))
+        self.assertEqual(response.status_code,200,response.json)
+        after = self.definition(tc)
+        self.assertEqual(after['tc_name'],'Service entry_Nightly')
+        for key in ('source','modified_at','settings','case_note','repository_id'):
+            self.assertEqual(after[key],before[key])
+        self.assertEqual(self.client.get('/api/plans/a/case-versions').json[0]['status'],'Up to date')
+        self.assertEqual(self.client.post(url,json=dict(check,confirm=True)).status_code,409)
 
     def test_automatic_evidence_survives_note_edit(self):
         tc = self.configure(self.add_case(),'Before').json

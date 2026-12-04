@@ -82,6 +82,7 @@ def change_folder(session,folder_id,data):
     destination=[row for row in siblings(session,f.plan_id,parent) if row.id!=f.id]
     f.name=name; f.normalized_name=name.casefold()
     if parent!=old_parent:
+        co.forget(session,'plan:'+f.plan_id,old_parent,['folder:'+f.id])
         f.position=len(destination); f.parent_id=parent
         session.flush(); normalize(siblings(session,f.plan_id,old_parent))
         session.expire(f,['parent'])
@@ -676,7 +677,17 @@ def install_routes(app, runtime):
         if target and target.plan_id!=plan_id:raise StateError('Destination belongs to another Plan')
         if target and target.id in covered:raise StateError('Cannot move selection into its own folder tree',409)
         anchor=None
-        if 'relative_to' in data or 'insertion' in data:
+        mixed=None
+        destination_id=target.id if target else None
+        if 'anchor_kind' in data:
+            children=siblings(s,plan_id,destination_id)
+            rows=co.plan_rows(s,plan_id,s.query(TestCase).filter_by(plan_id=plan_id,folder_id=destination_id))
+            try:
+                mixed=co.tree_insertion(s,'plan:'+plan_id,destination_id,[f.id for f in children],
+                    [c.system_id for c in rows],['folder:'+f.id for f in roots]+[c.system_id for c in direct],data)
+            except ValueError as error:
+                raise StateError(str(error))
+        elif 'relative_to' in data or 'insertion' in data:
             anchor=require(s,TestCase,data.get('relative_to'))
             if roots or data.get('insertion') not in ('before','after') or anchor.plan_id!=plan_id or anchor.folder_id!=(target.id if target else None) or anchor.system_id in case_ids:raise StateError('Choose another Test Case in the destination folder')
         for folder in roots:change_folder(s,folder.id,{'parent_id':target.id if target else None})
@@ -684,7 +695,13 @@ def install_routes(app, runtime):
         ordered=co.plan_rows(s,plan_id,s.query(TestCase).filter(TestCase.plan_id==plan_id,TestCase.folder_id==(target.id if target else None),TestCase.system_id.notin_(ids)).all())
         for case in direct:
             co.forget(s,'plan:'+plan_id,case.folder_id,ids);assign_folder(s,case,target)
-        if direct:
+        if mixed is not None:
+            children={'folder:'+f.id:f for f in siblings(s,plan_id,destination_id)}
+            normalize([children[key] for key in mixed if key in children])
+            by_id={c.system_id:c for c in ordered+direct}
+            normalize([by_id[key] for key in mixed if key in by_id])
+            co.save(s,'plan:'+plan_id,destination_id,mixed,tree=True)
+        elif direct:
             index=next(i for i,c in enumerate(ordered) if c.system_id==anchor.system_id)+(data['insertion']=='after') if anchor else len(ordered)
             ordered[index:index]=direct;normalize(ordered);co.save(s,'plan:'+plan_id,target.id if target else None,[c.system_id for c in ordered])
         s.commit();return jsonify(status='ok',moved_folders=len(roots),moved_cases=len(direct))

@@ -29,6 +29,27 @@ class BatchCaseImportTest(unittest.TestCase):
         plan = next(p for project in projects for p in project['plans'] if p['id']=='a')
         self.assertEqual([row['id'] for row in plan['testcases']], ids)
 
+    def test_folder_edge_imports_preserve_mixed_siblings_and_source_cases(self):
+        parent=self.client.post('/api/plans/a/folders',json={'name':'Group'}).get_json()['id']
+        anchor=self.client.post('/api/plans/a/folders',json={'name':'Network','parent_id':parent}).get_json()['id']
+        first=self.repository_case('First')
+        second=self.repository_case('Second')
+        origin=self.request([second],target='b').get_json()['added'][0]['id']
+        place=dict(target_folder_id=parent,relative_to=anchor,anchor_kind='folder')
+        before=self.request([first],insertion='before',**place)
+        after=self.request([origin],source_type='plan',source_plan_id='b',insertion='after',**place)
+        self.assertEqual(before.status_code,201,before.get_json())
+        self.assertEqual(after.status_code,201,after.get_json())
+        a=before.get_json()['added'][0]
+        b=after.get_json()['added'][0]
+        plans={p['id']:p for project in self.client.get('/api/projects').get_json()['projects'] for p in project['plans']}
+        self.assertEqual(plans['a']['tree_order'][parent],[a['id'],'folder:'+anchor,b['id']])
+        self.assertEqual([a['folder_id'],b['folder_id']],[parent,parent])
+        self.assertEqual(plans['b']['testcases'][0]['id'],origin)
+        self.assertEqual(self.client.get('/api/repository/testcases/'+first).status_code,200)
+        invalid=self.request([first],relative_to=anchor,anchor_kind='folder',insertion='before')
+        self.assertEqual(invalid.status_code,400)
+
     def test_batch_rejects_invalid_ids_ownership_and_locks_without_partial_data(self):
         first = self.repository_case('First'); second = self.repository_case('Second')
         for ids in ([], [first, first], [first, 'missing'], [first, None], 'invalid'):
