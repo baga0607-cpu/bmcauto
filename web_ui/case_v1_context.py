@@ -41,14 +41,12 @@ class _Redfish:
 
 
 class _Context:
-    def __init__(self, definition, context, report, stack, preset):
+    def __init__(self, definition, context, report, stack):
         self.definition = definition
         self.context = context
         self.report = report
         self.stack = stack
         self.parameters = dict(context.get("case_settings") or {})
-        if preset is not None:
-            self.parameters["preset"] = preset
         self.sessions = {}
         self.routes = {}
         self.blocked = ""
@@ -104,6 +102,11 @@ class _Context:
 
 
 def execute_case(definition, run, context, preset, failure_type, records=()):
+    """Compatibility entry point for stored Plan copies."""
+    return run_case(definition, run, context, failure_type, records)
+
+
+def run_case(definition, run, context, failure_type, records=()):
     if not isinstance(context, dict):
         raise RuntimeError("Missing execution context")
     methods = []
@@ -115,7 +118,7 @@ def execute_case(definition, run, context, preset, failure_type, records=()):
     observations = {}
     error = blocked = ""
     with ExitStack() as stack:
-        ctx = _Context(definition, context, report, stack, preset)
+        ctx = _Context(definition, context, report, stack)
         try:
             observations = run(ctx) or {}
             blocked = ctx.blocked

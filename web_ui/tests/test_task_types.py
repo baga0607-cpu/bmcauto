@@ -91,6 +91,7 @@ class TaskTypesTest(unittest.TestCase):
         self.add_skus()
         response=self.client.post('/api/create_plan',json={'project':'SKY-712V4','plan_name':'Custom plan','sku_id':'e3s'})
         self.assertEqual(response.status_code,200,response.get_json())
+        self.assertEqual(response.get_json()['plan_name'],'Custom_plan')
         pid=response.get_json()['plan_id']
         rows=self.client.get('/api/tasks/options').get_json()['projects'][0]['plans']
         self.assertEqual(next(p for p in rows if p['id']==pid)['sku_id'],'e3s')
@@ -98,6 +99,19 @@ class TaskTypesTest(unittest.TestCase):
         self.assertEqual(full_sku_name('FWA-6084','FWA-6084 BMC'),'FWA-6084 BMC')
         self.assertEqual(full_sku_name('FWA-6084','FWA6084 BMC'),'FWA6084 BMC')
         self.assertEqual(self.post(task_type='Test',project_id='project',sku_id='e3s',plan_id=pid).get_json()['name'],'Test-Customplan-001')
+
+    def test_plan_names_normalize_without_merging_existing_plans(self):
+        with self.Session() as session:
+            session.add(ProjectPlan(id='collision', project_id='project', name='Plan_A'))
+            session.flush()
+            api.ps.migrate_plan_names(session)
+            api.ps.migrate_plan_names(session)
+            self.assertEqual(session.get(ProjectPlan,'a').name,'Plan A')
+            self.assertEqual(session.get(ProjectPlan,'b').name,'Plan_B')
+            session.commit()
+        self.assertEqual(self.client.patch('/api/plans/b',json={'name':'Plan   A'}).status_code,409)
+        response=self.client.post('/api/rename_plan',json={'project':'Project','old_name':'Plan_B','new_name':'  Thermal\t Plan  '})
+        self.assertEqual(response.json['new_name'],'Thermal_Plan')
 
     def test_existing_test_names_are_readable_but_cannot_be_renamed_or_bulk_changed(self):
         self.assertEqual(self.client.patch('/api/tasks/task1',json={'name':'Changed'}).status_code,400)
@@ -132,7 +146,7 @@ class TaskTypesTest(unittest.TestCase):
             self.assertEqual(rows[task['id']]['sku_id'],'sata')
             self.assertEqual(rows[task['id']]['sku_name'],'SKY-712V5 SATA revised')
         self.assertEqual(rows[testing['id']]['plan_id'],'a')
-        self.assertEqual(rows[testing['id']]['plan_name'],'Renamed Plan')
+        self.assertEqual(rows[testing['id']]['plan_name'],'Renamed_Plan')
         project=self.client.get('/api/projects').get_json()['projects'][0]
         self.assertEqual(project['planning_task_count'],1)
         self.assertEqual(len(next(p for p in project['plans'] if p['id']=='a')['tasks']),3)

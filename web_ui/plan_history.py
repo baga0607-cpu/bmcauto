@@ -20,6 +20,7 @@ OPERATIONS = {
     'repository_folder_add_to_plan': 'Import Test Cases', 'import_cases': 'Import Test Cases',
     'import_tc': 'Import Test Cases', 'delete_tc': 'Delete Test Cases',
     'case_configuration': 'Configure Test Case', 'single_update': 'Update parameters', 'update_from_repository': 'Update Test Case',
+    'batch_update_from_repository': 'Update Test Case',
 }
 
 LEGACY_OPERATION_LABELS = {
@@ -173,11 +174,30 @@ def watch(session, plan_id, operation):
     before = snapshot(session, plan_id)
     operator = request.environ.get('REMOTE_USER')
     targets = operation_targets(request.view_args or {}, data)
+    batch_update = request.endpoint == 'batch_update_from_repository'
+
+    def add_entry(transaction, changes, at):
+        transaction.add(PlanHistory(plan_id=plan_id, recorded_at=at, operator=operator,
+            operation=operation, changes=json.dumps(changes, ensure_ascii=False)))
+
     @event.listens_for(session, 'before_commit', once=True)
     def record(transaction):
         transaction.flush()
         after = snapshot(transaction, plan_id)
         overwrites = transaction.info.get('plan_import_overwrites', {})
+        at = datetime.now(timezone.utc).isoformat()
+        if batch_update:
+            # Each selected Plan copy owns its audit entry, even when several
+            # copies with distinct notes adopt the same Repository revision.
+            for update in data['items']:
+                identity = update['id']
+                key = ('Test Case', identity)
+                old, new = before[key], after[key]
+                changes = differences({key: old}, {key: new}, overwrites, (identity,))
+                changes[0]['changed_items'] = [action_item('Test Case', identity, old, new, overwrite=identity in overwrites)]
+                changes[0]['import_origin'] = {'type': 'repository'}
+                add_entry(transaction, changes, at)
+            return
         changes = differences(before, after, overwrites, targets)
         if changes:
             if operation == 'Sort Test Cases':
@@ -207,8 +227,7 @@ def watch(session, plan_id, operation):
             origin = session.info.get('plan_import_origin')
             if origin:
                 changes[0]['import_origin'] = origin
-            transaction.add(PlanHistory(plan_id=plan_id, recorded_at=datetime.now(timezone.utc).isoformat(),
-                operator=operator, operation=operation, changes=json.dumps(changes, ensure_ascii=False)))
+            add_entry(transaction, changes, at)
 
 
 def entries(session, plan_id):

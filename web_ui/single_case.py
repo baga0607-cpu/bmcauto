@@ -3,9 +3,13 @@ import ast
 import inspect
 import hashlib
 import json
+import logging
 import math
+import shutil
 import sys
+import tempfile
 import uuid
+from dataclasses import dataclass
 from types import ModuleType, SimpleNamespace
 from taipei_time import TAIPEI
 from datetime import datetime, timezone
@@ -62,11 +66,11 @@ def metadata(source):
     validate_settings(meta, {key: spec['default'] for key, spec in parameters.items()})
     functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'execute']
     if len(functions) != 1:
-        raise ps.StateError('Define one synchronous execute(client, context=None, preset=None) function')
+        raise ps.StateError('Define one synchronous execute(client, context=None) function')
     args = functions[0].args
     names = [arg.arg for arg in args.posonlyargs + args.args]
-    if not names or names[0] != 'client' or 'context' not in names or 'preset' not in names:
-        raise ps.StateError('execute must accept client, context and preset')
+    if not names or names[0] != 'client' or 'context' not in names:
+        raise ps.StateError('execute must accept client and context')
     # Required extra arguments would make the declared runtime interface unusable.
     required = names[:len(names) - len(args.defaults)]
     if any(name not in ('client', 'context', 'preset') for name in required) or any(default is None for default in args.kw_defaults):
@@ -111,13 +115,17 @@ def stamp_source_edit(source):
     return (raw[:start] + b"'modified_at': " + stamp + b", " + raw[start:]).decode()
 
 
-def source_dates_for_case(root, tc):
+def plan_case_metadata(root, tc):
     if not root or tc.script_kind != 'single':
-        return source_dates({})
+        return {}
     try:
-        return source_dates(metadata(script_file(root,tc).read_text(encoding='utf-8')))
+        return metadata(script_file(root,tc).read_text(encoding='utf-8'))
     except (OSError, UnicodeError, SyntaxError, ps.StateError):
-        return source_dates({})
+        return {}
+
+
+def source_dates_for_case(root, tc):
+    return source_dates(plan_case_metadata(root,tc))
 
 
 def migrate_modified_at(conn, root):
@@ -177,9 +185,7 @@ def script_file(root, tc):
 
 
 def automation_for_case(root, tc):
-    if not root or tc.script_kind != 'single': return 'unclassified'
-    try: return metadata(script_file(root,tc).read_text(encoding='utf-8'))['automation']
-    except (OSError, UnicodeError, SyntaxError, ps.StateError): return 'unclassified'
+    return plan_case_metadata(root,tc).get('automation','unclassified')
 
 def parameter_count_for_case(root, tc):
     if not root or tc.script_kind != 'single': return 0
@@ -203,7 +209,7 @@ def definition(root, tc):
     return dict(**tc.to_dict(), source=source, metadata=meta, **source_dates(meta), settings=json.loads(tc.settings_json or '{}'))
 
 
-def execute_script(root, module_path, client, context, preset):
+def execute_script(root, module_path, client, context):
     path = Path(root).joinpath(*module_path.split('.')).with_suffix('.py').resolve()
     if not path.is_relative_to(Path(root).resolve()):
         raise ps.StateError('Invalid script path')
@@ -215,11 +221,14 @@ def execute_script(root, module_path, client, context, preset):
     sys.modules[module_path] = module
     try:
         exec(compile(path.read_text(encoding='utf-8'), str(path), 'exec'), module.__dict__)
-        inspect.signature(module.execute).bind(client, context=context, preset=preset)
+        kwargs = {'context': context}
+        # Stored Plan copies can still use the earlier single-file entry point.
+        if 'preset' in inspect.signature(module.execute).parameters:
+            kwargs['preset'] = (context.get('case_settings') or {}).get('preset')
         log = (context or {}).get('log')
         if hasattr(log, 'declare_methods'):
             log.declare_methods(getattr(module, 'TEST_CASE', {}).get('test_method') or [])
-        module.execute(client, context=context, preset=preset)
+        module.execute(client, **kwargs)
     finally:
         if previous is None:
             sys.modules.pop(module_path, None)
@@ -310,6 +319,35 @@ def preserve_import_order(session, source_plan, target_plan, folder_copies, new_
 
 
 def register(app, runtime):
+    def record_activity(session, operation, changes):
+        session.add(RepositoryHistory(recorded_at=datetime.now(timezone.utc).isoformat(),
+                    operator=request.environ.get('REMOTE_USER'), operation=operation,
+                    changes=json.dumps(changes, ensure_ascii=False)))
+
+    def record_replacements(session, files, changes):
+        identities = [file['repository_id'] for file in files]
+        groups = {identity: [] for identity in identities}
+        direct = {c['item']: c for c in changes if c['item'] in groups}
+        # A single rename may shift neighbours. In a name-matched batch the
+        # only possible shifts are among siblings tied on their natural name key.
+        def order_group(record):
+            return record['folder'], tuple(co.natural_key(record['name']))
+        destinations = {order_group(c['after']): identity for identity, c in direct.items()}
+        for change in changes:
+            if change['item'] not in groups:
+                record = change['after']
+                owner = identities[0] if len(identities) == 1 else destinations[order_group(record)]
+                change.pop('direct', None)
+                groups[owner].append(change)
+        for identity, neighbours in groups.items():
+            change = direct[identity]
+            change['direct'] = True
+            entry = [change, *neighbours]
+            summaries = [action_item('Test Case', c['item'], c['before'], c['after']) for c in entry]
+            summaries[0]['case_history'] = dict(repository_id=identity, through=change['after']['version'])
+            change['changed_items'] = summaries
+            record_activity(session, 'replace', entry)
+
     def route(rule, methods):
         def decorate(fn):
             def handle(**kwargs):
@@ -333,7 +371,9 @@ def register(app, runtime):
                         for identity in before.keys() - after.keys():
                             if 'version' in before[identity]:
                                 ch.archive(session, identity, before[identity]['version'], data.get('reason'))
-                        if changes:
+                        if fn.__name__ == 'repository_replace_many':
+                            record_replacements(session, data['files'], changes)
+                        elif changes:
                             sort = fn.__name__ == 'repository_resort'
                             moving = fn.__name__ == 'repository_case_move' or data.get('action') == 'move' or (
                                 fn.__name__ == 'repository_folder_modify' and 'name' not in data and request.method == 'PATCH')
@@ -344,15 +384,13 @@ def register(app, runtime):
                                 kind = 'Folder' if 'folder_path' in record else 'Test Case'
                                 summaries.append(dict(item=record['folder_path'],kind=kind) if sort else
                                     action_item(kind,identity,before.get(identity),after.get(identity),moving=moving))
-                            changes[0]['action_items' if sort else 'changed_items'] = summaries
                             is_delete = request.method == 'DELETE' or (fn.__name__ == 'repository_batch' and data.get('action') == 'delete')
                             reason = data.get('reason')
                             if is_delete and isinstance(reason, str) and reason.strip():
                                 changes[0]['deletion_reason'] = reason.strip()
-                            session.add(RepositoryHistory(recorded_at=datetime.now(timezone.utc).isoformat(),
-                                        operator=request.environ.get('REMOTE_USER'),
-                                        operation=data.get('action') if fn.__name__ == 'repository_batch' else fn.__name__.removeprefix('repository_'),
-                                        changes=json.dumps(changes, ensure_ascii=False)))
+                            changes[0]['action_items' if sort else 'changed_items'] = summaries
+                            operation = data.get('action') if fn.__name__ == 'repository_batch' else fn.__name__.removeprefix('repository_')
+                            record_activity(session, operation, changes)
                     session.commit()
                     return result
                 except (SyntaxError, UnicodeError) as error:
@@ -516,16 +554,20 @@ def register(app, runtime):
             raise ps.StateError('The Test Case changed. Reopen the replacement dialog.', 409)
         source = data.get('source')
         meta = validate_replacement(row, source)
-        row.name, row.source_text, row.modified_at = meta['name'].strip(), source, meta['modified_at']
-        ch.capture(s, row, meta, 'replace')
+        apply_replacement(s, row, source, meta)
         return jsonify(id=row.id, name=row.name, modified_at=row.modified_at)
 
-    def validate_replacement(row, source):
+    def apply_replacement(s, row, source, meta):
+        row.name, row.source_text, row.modified_at = meta['name'].strip(), source, meta['modified_at']
+        ch.capture(s, row, meta, 'replace')
+
+    def validate_replacement(row, source, meta=None):
         if not isinstance(source, str):
             raise ps.StateError('Choose a Python file.')
         if source == row.source_text:
             raise ps.StateError('Replacement rejected: the Python source is identical to the current Test Case.', 409)
-        meta = metadata(source)
+        if meta is None:
+            meta = metadata(source)
         stamp = meta.get('modified_at')
         if not stamp or (row.modified_at and stamp <= row.modified_at):
             raise ps.StateError('Update TEST_CASE.modified_at to a later modification time.', 409)
@@ -534,6 +576,74 @@ def register(app, runtime):
         if not meta.get('change_summary'):
             raise ps.StateError('Provide at least one change_summary item.')
         return meta
+
+    def replacement_items(s, data, confirming=False):
+        files = data.get('files') if isinstance(data, dict) else None
+        if not isinstance(files, list) or not files:
+            raise ps.StateError('Choose one or more Python files.')
+        scope = data.get('case_ids', [])
+        if not isinstance(scope, list) or not all(isinstance(i, str) and i for i in scope):
+            raise ps.StateError('Invalid Repository Case selection.')
+        candidates = s.query(RepositoryCase)
+        if scope:
+            candidates = candidates.filter(RepositoryCase.id.in_(scope))
+        items, by_target = [], {}
+        for file in files:
+            filename = file.get('filename') if isinstance(file, dict) else None
+            item = dict(filename=filename)
+            items.append(item)
+            try:
+                if not isinstance(filename, str) or not filename.lower().endswith('.py'):
+                    raise ps.StateError('Choose a .py file.')
+                source = file.get('source')
+                if not isinstance(source, str):
+                    raise ps.StateError('Provide Python source from a .py file.')
+                meta = metadata(source)
+                item['metadata'] = meta
+                if len(files) == 1 and len(scope) == 1 and file.get('repository_id') == scope[0]:
+                    row = ps.require(s, RepositoryCase, scope[0])
+                else:
+                    name = meta['name'].strip()
+                    matches = candidates.filter_by(name=name).limit(2).all()
+                    if not matches:
+                        raise ps.StateError(f'No matching Repository Case for "{name}" in this scope.')
+                    if len(matches) > 1:
+                        raise ps.StateError(f'Multiple Repository Cases match "{name}". Select the intended Case.')
+                    row = matches[0]
+                item.update(repository_id=row.id, current_name=row.name, previous_modified_at=row.modified_at)
+                by_target.setdefault(row.id, []).append(item)
+                if confirming and (file.get('repository_id') != row.id or 'previous_modified_at' not in file
+                                   or file['previous_modified_at'] != row.modified_at):
+                    raise ps.StateError('Repository Case changed. Preview the files again.', 409)
+                if not confirming:
+                    item['diff'] = ch.diff(row.source_text, source)
+                validate_replacement(row, source, meta)
+            except (SyntaxError, UnicodeError) as error:
+                item['error'] = f'Invalid Python source: {error}'
+            except ps.StateError as error:
+                item['error'] = str(error)
+        for matches in by_target.values():
+            if len(matches) > 1:
+                for item in matches:
+                    item['error'] = 'Multiple files target the same Repository Case.'
+        return items
+
+    @route('/api/repository/replacements/preview', ['POST'])
+    def replacements_preview(s, data):
+        items = replacement_items(s, data)
+        return jsonify(items=items, valid=all('error' not in item for item in items))
+
+    @route('/api/repository/replacements/confirm', ['POST'])
+    def repository_replace_many(s, data):
+        # The route wrapper holds BEGIN IMMEDIATE across validation, all writes and audit.
+        items = replacement_items(s, data, confirming=True)
+        for item in items:
+            if 'error' in item:
+                raise ps.StateError(f"{item['filename']}: {item['error']}", 409)
+        for item, file in zip(items, data['files']):
+            row = ps.require(s, RepositoryCase, item['repository_id'])
+            apply_replacement(s, row, file['source'], item['metadata'])
+        return jsonify(count=len(items))
 
     def copy_case(s,row,plan_id,folder,paths,case_note=""):
         identity=str(uuid.uuid4());meta=metadata(row.source_text)
@@ -707,20 +817,39 @@ def register(app, runtime):
                 membership.mark_for_retest(*(reasons or ['Case Overwritten']))
         path.write_bytes(source.encode('utf-8'))
 
-    @route('/api/plans/<plan_id>/testcases/<tc_id>/repository-update', ['POST'])
-    def update_from_repository(s, data, plan_id, tc_id):
-        if data.get('confirm') is not True:
-            raise ps.StateError('Confirm the Test Case update.')
-        ps.begin_write(s)
-        ps.unlocked(s, plan_id)
+    @dataclass
+    class PlanUpdate:
+        tc: TestCase
+        reference: RepositoryCase
+        path: Path
+        previous: str
+        local_version: str
+        settings: dict
+        summary: list
+
+        def token(self):
+            tc, ref = self.tc, self.reference
+            state = [tc.plan_id, tc.system_id, tc.display_name, tc.case_note, self.previous,
+                     tc.settings_revision, tc.settings_json, ref.id, ref.name, ref.modified_at, ref.source_text]
+            return hashlib.sha256(json.dumps(state, ensure_ascii=False).encode('utf-8')).hexdigest()
+
+        def preview(self):
+            tc, ref = self.tc, self.reference
+            return dict(id=tc.system_id, name=tc.configured_name, repository_id=ref.id, case_note=tc.case_note,
+                        new_name=f'{ref.name}_{tc.case_note}' if tc.case_note else ref.name,
+                        plan_modified=self.local_version, repository_modified=ref.modified_at,
+                        diff=ch.diff(self.previous, ref.source_text), change_summary=self.summary,
+                        preview_token=self.token())
+
+    def prepare_plan_update(s, data, plan_id, tc_id):
         tc = ps.require(s, TestCase, tc_id)
         if tc.plan_id != plan_id or tc.script_kind != 'single':
             raise ps.StateError('Test Case is unavailable in this Plan.', 404)
         reference = ps.require(s, RepositoryCase, tc.repository_id)
         path = script_file(runtime['MAIN_PROGRAM_DIR'], tc)
-        original = path.read_bytes()
-        previous = original.decode('utf-8')
-        local = metadata(previous).get('modified_at')
+        previous = path.read_bytes().decode('utf-8')
+        previous_meta = metadata(previous)
+        local = previous_meta.get('modified_at')
         remote = reference.modified_at
         if ('case_note' in data and data['case_note'] != tc.case_note):
             raise ps.StateError('The Test Case note changed. Run Check Version again.', 409)
@@ -735,14 +864,14 @@ def register(app, runtime):
                                                 note_key=tc.note_key, modified_at=remote)
         if collision.filter(TestCase.system_id != tc_id).first():
             raise ps.StateError('This configuration already has a copy at the repository version.', 409)
-        s.info['plan_import_origin'] = {'type': 'repository'}
-        if remote == local:
-            tc.display_name = reference.name
-            tc.settings_revision = (tc.settings_revision or 0) + 1
-            s.commit()
-            return jsonify(id=tc_id, modified_at=remote)
         meta = metadata(reference.source_text)
         current = json.loads(tc.settings_json or '{}')
+        # Upgrade the RF-01-005 field only when adopting its renamed declaration.
+        if (previous_meta['name'].split()[:1] == ['RF-01-005']
+                and set(previous_meta.get('parameters', {})) == {'preset'}
+                and set(meta.get('parameters', {})) == {'expected_redfish_version'}
+                and 'preset' in current):
+            current.setdefault('expected_redfish_version', current['preset'])
         settings = {}
         for key, spec in meta.get('parameters', {}).items():
             value = current.get(key, spec['default'])
@@ -751,17 +880,107 @@ def register(app, runtime):
             except ps.StateError:
                 value = spec['default']
             settings[key] = value
+        return PlanUpdate(tc, reference, path, previous, local, settings, meta.get('change_summary', []))
+
+    def commit_plan_updates(s, updates):
+        s.info['plan_import_origin'] = {'type': 'repository'}
+        tempdirs = set()
+        staged, replaced = [], []
         try:
-            overwrite_source(s, tc, path, previous, reference.source_text, settings)
-            tc.display_name = reference.name
-            tc.modified_at = remote
-            tc.settings_json = json.dumps(settings, ensure_ascii=False)
+            for update in updates:
+                tc, ref = update.tc, update.reference
+                tc.display_name = ref.name
+                if update.local_version == ref.modified_at:
+                    tc.settings_revision = (tc.settings_revision or 0) + 1
+                    continue
+                # Stage on the same volume so publishing and restoring are atomic file renames.
+                folder = Path(tempfile.mkdtemp(prefix='.update-', dir=update.path.parent))
+                tempdirs.add(folder)
+                backup, new = folder/'original.py', folder/'updated.py'
+                shutil.copy2(update.path, backup)
+                overwrite_source(s, tc, new, update.previous, ref.source_text, update.settings)
+                tc.modified_at = ref.modified_at
+                tc.settings_json = json.dumps(update.settings, ensure_ascii=False)
+                staged.append((new, update.path, backup))
+            s.flush()
+            for new, path, backup in staged:
+                new.replace(path)
+                replaced.append((path, backup))
             s.commit()
-        except Exception:
+        except Exception as error:
+            recovery = []
+            for path, backup in reversed(replaced):
+                try:
+                    backup.replace(path)
+                except OSError:
+                    tempdirs.discard(backup.parent)
+                    recovery.append(str(backup))
             s.rollback()
-            path.write_bytes(original)
+            if recovery:
+                raise RuntimeError('Update rolled back. File recovery required from '+', '.join(recovery)) from error
             raise
+        finally:
+            for folder in tempdirs:
+                try:
+                    (folder/'updated.py').unlink(missing_ok=True)
+                    (folder/'original.py').unlink(missing_ok=True)
+                    folder.rmdir()
+                except OSError:
+                    logging.exception('Plan update staging cleanup pending: %s', folder)
+
+    @route('/api/plans/<plan_id>/testcases/<tc_id>/repository-update', ['POST'])
+    def update_from_repository(s, data, plan_id, tc_id):
+        if data.get('confirm') is not True:
+            raise ps.StateError('Confirm the Test Case update.')
+        ps.begin_write(s)
+        ps.unlocked(s, plan_id)
+        update = prepare_plan_update(s, data, plan_id, tc_id)
+        remote = update.reference.modified_at
+        commit_plan_updates(s, [update])
         return jsonify(id=tc_id, modified_at=remote)
+
+    def prepare_plan_batch(s, data, plan_id, confirming=False):
+        ps.begin_write(s)
+        ps.unlocked(s, plan_id)
+        items = data.get('items')
+        if not isinstance(items, list) or not items:
+            raise ps.StateError('Select at least one Test Case to update.')
+        seen_ids, destinations = set(), set()
+        updates = []
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get('id'), str) or not item['id']:
+                raise ps.StateError('Provide a Test Case ID for each update.')
+            identity = item['id']
+            if identity in seen_ids:
+                raise ps.StateError('Select each Test Case only once.')
+            seen_ids.add(identity)
+            if 'case_note' not in item:
+                raise ps.StateError('Run Check Version again to verify the Case Note.', 409)
+            try:
+                update = prepare_plan_update(s, item, plan_id, identity)
+            except ps.StateError as error:
+                raise ps.StateError(f'{identity}: {error}', error.code) from error
+            if confirming and item.get('preview_token') != update.token():
+                raise ps.StateError(f'{update.tc.configured_name} changed. Preview the selected updates again.', 409)
+            ref = update.reference
+            dest = (ref.name.strip().casefold(), update.tc.note_key, ref.modified_at)
+            if dest in destinations:
+                raise ps.StateError(f'The selected updates would create duplicate copies of {update.tc.configured_name}.', 409)
+            destinations.add(dest)
+            updates.append(update)
+        return updates
+
+    @route('/api/plans/<plan_id>/repository-updates/preview', ['POST'])
+    def preview_repository_updates(s, data, plan_id):
+        return jsonify(items=[update.preview() for update in prepare_plan_batch(s, data, plan_id)])
+
+    @route('/api/plans/<plan_id>/repository-updates/confirm', ['POST'])
+    def batch_update_from_repository(s, data, plan_id):
+        if data.get('confirm') is not True:
+            raise ps.StateError('Confirm the selected Test Case updates.')
+        updates = prepare_plan_batch(s, data, plan_id, confirming=True)
+        commit_plan_updates(s, updates)
+        return jsonify(count=len(updates))
 
     @route('/api/plans/<plan_id>/import-cases', ['POST'])
     def import_cases(s,data,plan_id):

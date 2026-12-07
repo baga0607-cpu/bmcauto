@@ -34,8 +34,8 @@ const sourceSearchText = c => [c.tc_name || c.name, ...[c.source_created_at,c.so
 const repositorySearchText = (c,names=[]) => [sourceSearchText(c),c.id,...names].join(' ');
 const sourceDateLabel = c => '<span data-no-translate title="'+escape('Created: '+TaipeiTime.format(c.source_created_at)+' / Modified: '+TaipeiTime.format(c.source_modified_at))+'">'+escape(TaipeiTime.format(latestSourceDate(c)))+'</span>';
 function toast(message, error=false) { clearTimeout(notificationTimer); $('#notifications').innerHTML=`<div class="toast ${error?'error':''}" role="${error?'alert':'status'}">${escape(message)}</div>`; notificationTimer=setTimeout(()=>$('#notifications').replaceChildren(),error?12000:5000); }
-async function api(url, method='GET', data) {
-  const response = await fetch(url, {method,headers:data ? {'Content-Type':'application/json'} : {},body:data ? JSON.stringify(data) : undefined});
+async function api(url, method='GET', data, signal) {
+  const response = await fetch(url, {method,signal,headers:data ? {'Content-Type':'application/json'} : {},body:data ? JSON.stringify(data) : undefined});
   const result = await response.json().catch(()=>({error:'The service returned an unreadable response.'}));
   if (!response.ok) { const error=new Error(result.error || `Request failed (${response.status}).`); error.status=response.status;error.details=result; throw error; }
   return result;
@@ -155,6 +155,7 @@ function matrixStatus(value) {
   const style={PASS:'passed','C-PASS':'c-pass',FAIL:'failed',Block:'blocked',NR:'tbd',Running:'running'}[value];
   return `<span class="status ${style}">${value}</span>`;
 }
+function normalizedPlanName(value){return value.trim().replace(/\s+/gu,'_');}
 function sizeImportPlanTitle(dialog){
   const title=dialog.querySelector('.import-target-pane h1');
   const height=dialog.querySelector('#plan-search').getBoundingClientRect().height;
@@ -418,7 +419,7 @@ function savedFolderCollapse(scope,folders){
    state.folderCollapseCache[scope]=new Set(Array.isArray(saved)?saved.filter(id=>typeof id==='string'):[]);
  }
  const collapsed=state.folderCollapseCache[scope];
- const hasPlanRoot=scope.startsWith('plan:')||scope.startsWith('import:plan:');
+ const hasPlanRoot=scope.startsWith('plan:')||scope.startsWith('import:plan:')||scope.startsWith('execution:');
  for(const id of collapsed)if(!(id===''&&hasPlanRoot)&&!folders.some(folder=>folder.id===id))collapsed.delete(id);
  return collapsed;
 }
@@ -609,17 +610,42 @@ function canDeletePlanSelection(rows=planRows()){
  const selected=planSelection();
  return selected.size>0&&!selected.has('folder:')&&selectionMatchesList(planListViewState().planSearch,rows,selected,planRowKey);
 }
+// Keep folder actions anchored to the selected folder while highlighting its entire subtree.
+function folderSelectionContents(selected,folders,cases){
+ const branches=new Set([...selected].filter(key=>key.startsWith('folder:')).map(key=>key.slice(7)));
+ const included=new Set();
+ if(!branches.size)return included;
+ const children=new Map();
+ for(const folder of folders){
+   const parent=folder.parent_id??'';
+   if(!children.has(parent))children.set(parent,[]);
+   children.get(parent).push(folder.id);
+ }
+ for(const parent of branches){
+   for(const id of children.get(parent)||[]){
+     branches.add(id);
+     included.add('folder:'+id);
+   }
+ }
+ for(const c of cases)if(branches.has(c.folder_id??''))included.add('case:'+c.id);
+ return included;
+}
+function highlightTreeSelection(rows,rowKey,selected,included){
+ for(const key of included)selected.delete(key);
+ for(const row of rows){
+   const key=rowKey(row),active=selected.has(key)||included.has(key);
+   row.classList.toggle('repo-selected',active);
+   row.setAttribute('aria-selected',String(active));
+   row.querySelector('.repository-folder-name')?.setAttribute('aria-pressed',String(active));
+ }
+}
 function refreshPlanSelection(){
  const plan=context().plan;
  if(!plan)return;
- const selected=planSelection(),{folder_ids,case_ids}=planSelectionData();
+ const selected=planSelection(),rows=planRows();
+ highlightTreeSelection(rows,planRowKey,selected,folderSelectionContents(selected,plan.folders,plan.testcases));
+ const {folder_ids,case_ids}=planSelectionData();
  updateSearchActions($('#plan-search'),selected);
- const rows=planRows();
- for(const row of rows){
-   const active=selected.has(planRowKey(row));
-   row.classList.toggle('repo-selected',active);
-   row.querySelector('.repository-folder-name')?.setAttribute('aria-pressed',String(active));
- }
  refreshPlanSteps(plan,selected);
  const folder=folder_ids[0]||'',oneFolder=selected.size===1&&folder_ids.length===1;
  const parent=folder||plan.testcases.find(c=>c.id===case_ids[0])?.folder_id||'';
@@ -689,14 +715,17 @@ function caseListCaption(name) {
     const caption=parts?`<span class="plan-list-code" data-no-translate>${escape(parts[1])}</span>${escape(parts[2])}`:escape(name);
     return `<span class="plan-case-caption"><span>${caption}</span></span>`;
 }
-function treeChildren(folders,cases,order,renderFolder,renderCase){
-  const rows=folders.map(folder=>({key:'folder:'+folder.id,html:renderFolder(folder)}))
-    .concat(cases.map(tc=>({key:tc.id,html:renderCase(tc)})));
+function orderedTreeChildren(folders,cases,order){
+  const rows=folders.map(folder=>({key:'folder:'+folder.id,folder}))
+    .concat(cases.map(tc=>({key:tc.id,tc})));
   if(order?.length){
     const rank=new Map(order.map((key,index)=>[key,index]));
     rows.sort((a,b)=>(rank.get(a.key)??rank.size)-(rank.get(b.key)??rank.size));
   }
-  return rows.map(row=>row.html).join('');
+  return rows;
+}
+function treeChildren(folders,cases,order,renderFolder,renderCase){
+  return orderedTreeChildren(folders,cases,order).map(row=>row.folder?renderFolder(row.folder):renderCase(row.tc)).join('');
 }
 const noCaseSearchResults='<tr><td>No Test Case</td></tr>';
 function planCaseTable(plan) {
@@ -746,27 +775,10 @@ function refreshImportSelection(){
    for(const f of source.folders)if(!f.is_root&&f.parent_id===root)selected.add('folder:'+f.id);
    for(const c of source.cases)if(c.folder_id===root)selected.add('case:'+c.id);
  }
- const folders=new Set([...selected].filter(key=>key.startsWith('folder:')).map(key=>key.slice(7)));
- const included=new Set();
- let childFolders=0;
- if(folders.size){
-   const children=new Map();
-   for(const folder of source.folders){
-     if(!children.has(folder.parent_id))children.set(folder.parent_id,[]);
-     children.get(folder.parent_id).push(folder.id);
-   }
-   // Set iteration also visits folders discovered while walking the subtrees.
-   for(const id of folders){
-     for(const child of children.get(id)||[]){
-       folders.add(child);
-       included.add('folder:'+child);
-     }
-   }
-   childFolders=included.size;
-   for(const c of source.cases)if(folders.has(c.folder_id))included.add('case:'+c.id);
-   for(const key of included)selected.delete(key);
- }
- const directFolders=folders.size-childFolders;
+ const included=folderSelectionContents(selected,source.folders,source.cases);
+ for(const key of included)selected.delete(key);
+ const directFolders=[...selected].filter(key=>key.startsWith('folder:')).length;
+ const childFolders=[...included].filter(key=>key.startsWith('folder:')).length;
  counter.textContent=importCountText('Selected',directFolders,selected.size-directFolders,childFolders,included.size-childFolders);
  for(const row of importRows()){
    const key=importRowKey(row),active=wholeSource||selected.has(key)||included.has(key);
@@ -923,97 +935,153 @@ function executionIconButton(label,action,name,kind='',extra=''){
 }
 function executionRunButton(task){return task.execution_active?executionIconButton('Stop Execution','stop','stop','danger'):executionIconButton('Run Selected Cases','run','play','primary',executionBusy()||state.executionSelectionBusy?'disabled':'');}
 Object.assign(icons,{reportPreview:'M4 3h11l4 4v6 M14 3v5h5 M8 11h5 M8 15h3 M4 3v18h7 M21 21l-3-3 M19 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0',log:'M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h7',play:'M7 4l14 8-14 8z',stop:'M5 5h14v14H5z',parameters:'M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6',scope:'M8 4h12v17H4V4h4 M8 2h8v4H8z M8 11l2 2 5-5 M8 17h8',connection:'M8 3v5 M16 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4'});
-const executionCollapsed=new Map();
 const executionAnchors=new Map();
 function collapsedExecutionFolders(task){
- if(!executionCollapsed.has(task.id))executionCollapsed.set(task.id,new Set());
- return executionCollapsed.get(task.id);
+ return savedFolderCollapse('execution:'+task.id,context().plan.folders);
 }
 function formatExecutionTime(ms){
- if(!Number.isFinite(ms))return '\u2014';
+ if(!Number.isFinite(ms))return '--:--:--';
  const seconds=Math.floor(Math.max(0,ms)/1000);
  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
+function executionDurationHeader(task){
+ return '<span>Total Duration <strong data-execution-total>'+formatExecutionTime(task?executionTotal(task):null)+'</strong></span>';
+}
+function executionTree(task,plan){
+ const members=new Map(executionCases(task).map(c=>[c.id,c]));
+ const groups=new Map();
+ const childFolders=new Map(),childCases=new Map();
+ function append(map,parent,item){
+   if(!map.has(parent))map.set(parent,[]);
+   map.get(parent).push(item);
+ }
+ for(const folder of plan.folders)append(childFolders,folder.parent_id||'',folder);
+ for(const tc of plan.testcases)if(members.has(tc.id))append(childCases,tc.folder_id||'',members.get(tc.id));
+ function branch(id,name,path){
+   const folder={id,name,path,children:[],eligible:[]};
+   groups.set(id,folder);
+   const folders=(childFolders.get(id)||[]).sort((a,b)=>a.position-b.position);
+   for(const row of orderedTreeChildren(folders,childCases.get(id)||[],plan.tree_order?.[id])){
+     if(row.folder){
+       const nested=branch(row.folder.id,row.folder.name,path+'/'+row.folder.name);
+       if(nested.children.length)folder.children.push({folder:nested});
+       for(const tc of nested.eligible)folder.eligible.push(tc);
+     }else{
+       folder.children.push(row);
+       if(row.tc.script_kind==='single')folder.eligible.push(row.tc);
+     }
+   }
+   return folder;
+ }
+ const root=branch('','BMC','BMC');
+ return {root,groups};
+}
 function executionRows(task){
- const cases=executionCases(task),collapsed=collapsedExecutionFolders(task);
- if(!cases.length)return '<tr><td colspan="4" class="empty">'+(task.testcases.length?'No matching Test Cases.':'No Test Cases. Use Scope to add cases.')+'</td></tr>';
- const root={children:new Map(),cases:[]};
- const positions=new Map((context().plan?.folders||[]).map(f=>[f.folder_path,f.position]));
- for(const c of cases){
-   let node=root,path='';
-   for(const name of (c.folder_path||'').split('/').filter(Boolean)){
-     path=path?path+'/'+name:name;
-     if(!node.children.has(name))node.children.set(name,{name,path,children:new Map(),cases:[]});
-     node=node.children.get(name);
-   }
-   node.cases.push(c);
- }
+ const {root}=executionTree(task,context().plan),collapsed=collapsedExecutionFolders(task);
+
  function branch(node,depth){
-   const path=node.path||'',open=!collapsed.has(path);
-   const folder=button('<svg class="disclosure-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#chevron"/></svg>'+' '+icon('folder')+' '+escape(node.name||'BMC'),'execution-folder','repository-folder-name','data-path="'+escape(path)+'" aria-expanded="'+open+'"');
-   let html='<tr class="repository-folder-row" style="--depth:'+depth+'"><td>'+folder+'</td><td></td><td></td><td></td></tr>';
-   if(open){
-     for(const child of [...node.children.values()].sort((a,b)=>(positions.get(a.path)||0)-(positions.get(b.path)||0)))html+=branch(child,depth+1);
-     for(const c of node.cases)html+=executionCaseRow(task,c,depth+1);
-   }
-   return html;
+   const open=!collapsed.has(node.id),selected=node.eligible.length>0&&node.eligible.every(c=>c.selected);
+   const toggle=node.children.length?button(caseFolderTriangle,'execution-folder','execution-disclosure','data-path="'+escape(node.id)+'" aria-label="Toggle '+escape(node.path)+'" aria-expanded="'+open+'"'):'<span class="execution-disclosure" aria-hidden="true"></span>';
+   const count=node===root?'<span class="repository-folder-count">('+task.testcases.length+')</span>':'';
+   const name='<span class="execution-folder-name" title="'+escape(node.path)+'">'+icon('planFolder')+'<strong>'+escape(node.name)+'</strong>'+count+'</span>';
+   const row='<tr tabindex="0" class="repository-folder-row" data-execution-folder="'+escape(node.id)+'" aria-selected="'+selected+'" style="--depth:'+depth+'"><td>'+toggle+name+'</td><td colspan="2"></td></tr>';
+   return row+(open?node.children.map(child=>child.folder?branch(child.folder,depth+1):executionCaseRow(task,child.tc,depth+1)).join(''):'');
  }
- return branch(root,0);
+ const emptyRow=root.children.length?'':'<tr><td colspan="3" class="empty">'+(task.testcases.length?'No matching Test Cases.':'No Test Cases. Use Scope to add cases.')+'</td></tr>';
+ return branch(root,0)+emptyRow;
 }
 function executionCaseRow(task,c,depth){
- const busy=executionBusy()||state.executionSelectionBusy;
  const attrs='data-id="'+escape(c.id)+'"';
  const label=({TBD:'NR',Passed:'PASS','C-PASS':'C-PASS',Failed:'FAIL',Block:'Block',Running:'Running'})[c.status]||'NR';
- const result=button(label,'execution-annotation','status '+escape(String(c.status).toLowerCase()),attrs+(c.status==='Running'?' data-no-translate':'')+' aria-label="Result Annotation: '+escape(c.tc_name)+'"');
- const run=task.execution_active&&c.status==='Running'?executionIconButton('Stop this case and continue with the next selected case','execution-stop-one','stop','danger',attrs):executionIconButton('Run: '+c.tc_name,'execution-run-one','play','',attrs+' '+(busy||c.script_kind!=='single'?'disabled':''));
- const actions=run+executionIconButton('Log: '+c.tc_name,'execution-log','log','',attrs)+executionIconButton('Report preview: '+c.tc_name,'execution-report-preview','reportPreview','',attrs)+(c.automation==='automatic'?'':executionIconButton('Parameters: '+c.tc_name,'execution-parameters','parameters','',attrs+' '+(busy||c.script_kind!=='single'?'disabled':'')));
- const name=automation(c.automation)+'<strong data-no-translate>'+escape(c.tc_name)+'</strong>';
+ const result=button(label,'execution-annotation','status '+escape(String(c.status).toLowerCase()),attrs+(c.status==='Running'?' data-no-translate':'')+' aria-label="Result Annotation: '+label+' · '+escape(c.tc_name)+'"');
+ const name=automation(c.automation)+'<span data-no-translate>'+caseListCaption(c.tc_name)+'</span>';
  const reason=escape(c.retest_message || 'Rerun needed');
  const reminder=c.needs_retest
    ? '<span class="retest-indicator" tabindex="0" role="img" aria-label="'+reason+'">&#8635;<span class="retest-tooltip" aria-hidden="true">'+reason+'</span></span>'
    : '';
- return '<tr tabindex="0" class="execution-case-row" data-execution-case="'+escape(c.id)+'" aria-selected="'+Boolean(c.selected)+'" style="--depth:'+depth+'"><td><div class="execution-case-name">'+name+reminder+'</div></td><td data-execution-time>'+formatExecutionTime(c.duration_ms)+'</td><td>'+result+'</td><td><div class="actions">'+actions+'</div></td></tr>';
+ return '<tr tabindex="0" class="execution-case-row" data-execution-case="'+escape(c.id)+'" aria-selected="'+Boolean(c.selected)+'" style="--depth:'+depth+'"><td><div class="execution-case-name">'+name+reminder+'</div></td><td data-execution-time title="Duration">'+formatExecutionTime(executionElapsed(task,c))+'</td><td>'+result+'</td></tr>';
 }
 function selectExecutionRow(event){
- const row=event.target.closest('[data-execution-case]');
- if(!row||event.target.closest('button')||!executionElementMatches(row))return;
+ const selector='[data-execution-case],[data-execution-folder]';
+ const row=event.target.closest(selector);
+ const disclosure=row?.querySelector('button.execution-disclosure');
+ const onArrow=disclosure?.contains(event.target);
+ if(!row||(!onArrow&&event.target.closest('button,.retest-indicator'))||!executionElementMatches(row))return;
  if(event.type==='keydown'&&!['Enter',' '].includes(event.key))return;
  event.preventDefault();
- const task=context().task;
- if(!task||executionBusy())return;
- const eligible=executionCases(task).filter(c=>c.script_kind==='single');
- const ids=new Set(eligible.map(c=>c.id)),id=row.dataset.executionCase;
- if(!ids.has(id))return;
- const visible=$$('[data-execution-case]',row.closest('tbody')).map(r=>r.dataset.executionCase).filter(key=>ids.has(key));
- const anchor=visible.indexOf(executionAnchors.get(task.id)),index=visible.indexOf(id);
+ const {task,plan}=context();
+ if(!task)return;
+ const toggle=disclosure&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.repeat&&
+   (onArrow||(event.type==='click'&&event.detail>0&&event.clientX<row.querySelector('.execution-folder-name svg').getBoundingClientRect().left));
+ if(onArrow||toggle)event.stopImmediatePropagation();
+ if(toggle){
+   const id=row.dataset.executionFolder,collapsed=collapsedExecutionFolders(task);
+   if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id);
+   saveFolderExpansions();
+ }
+ if(row.dataset.executionCase)syncExecutionPreview(task,row.dataset.executionCase);
+ if(!executionBusy())applyExecutionSelection(event,row,selector,task,plan);
+ if(toggle){
+   syncExecutionControls();
+   const current=$$('[data-execution-folder]',document.querySelector('.execution-case-table')).find(r=>r.dataset.executionFolder===row.dataset.executionFolder);
+   current?.querySelector('.execution-disclosure')?.focus({preventScroll:true});
+ }
+}
+function applyExecutionSelection(event,row,selector,task,plan){
+ const {root,groups}=executionTree(task,plan),eligible=root.eligible;
+ const allowed=new Set(eligible.map(c=>c.id));
+ const key=r=>r.dataset.executionCase?'case:'+r.dataset.executionCase:'folder:'+r.dataset.executionFolder;
+ const ids=r=>r.dataset.executionCase?(allowed.has(r.dataset.executionCase)?[r.dataset.executionCase]:[]):groups.get(r.dataset.executionFolder).eligible.map(c=>c.id);
+ const target=ids(row);
+ if(!target.length)return;
+ const visible=$$(selector,row.closest('tbody')),index=visible.indexOf(row);
+ const anchor=visible.findIndex(r=>key(r)===executionAnchors.get(task.id));
  const additive=event.ctrlKey||event.metaKey;
  const selected=new Set(additive?eligible.filter(c=>c.selected).map(c=>c.id):[]);
  if(event.shiftKey&&anchor>=0){
-   for(const key of visible.slice(Math.min(anchor,index),Math.max(anchor,index)+1))selected.add(key);
+   for(const item of visible.slice(Math.min(anchor,index),Math.max(anchor,index)+1)){
+     for(const id of ids(item))selected.add(id);
+   }
  }else{
-   if(additive&&selected.has(id))selected.delete(id);else selected.add(id);
-   executionAnchors.set(task.id,id);
+   const remove=additive&&target.every(id=>selected.has(id));
+   for(const id of target){if(remove)selected.delete(id);else selected.add(id);}
+   executionAnchors.set(task.id,key(row));
  }
  const changes=eligible.filter(c=>Boolean(c.selected)!==selected.has(c.id)).map(c=>[c.id,selected.has(c.id)]);
  if(changes.length)saveExecutionSelection(task,changes).catch(e=>toast(e.message,true));
 }
-document.addEventListener('click',selectExecutionRow);
-document.addEventListener('keydown',selectExecutionRow);
+document.addEventListener('click',selectExecutionRow,true);
+document.addEventListener('keydown',selectExecutionRow,true);
+let restoringExecutionRowFocus=false;
+document.addEventListener('focusin',event=>{
+ const row=event.target.closest('[data-execution-case]');
+ if(!restoringExecutionRowFocus&&row&&executionElementMatches(row))syncExecutionPreview(context().task,row.dataset.executionCase);
+});
 function executionControlsContent(project,plan,task,totalInHeader=false){
  const busy=executionBusy(),filter=executionView().filters?.[task.id]||'all';
- return '<div class="execution-toolbar" role="toolbar" aria-label="Task controls"><label class="execution-filter"><span class="sr-only">Automation filter</span><select id="execution-filter" aria-label="Automation filter">'+[['all','All cases'],['automatic','Fully automatic'],['operator','Semi-automatic + Manual']].map(([v,l])=>'<option value="'+v+'" '+(filter===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><div class="actions">'+executionIconButton('Select All','execution-select-all','checkAll','',busy?'disabled':'')+executionIconButton('Clear Selection','execution-select-none','clearSelection','',busy?'disabled':'')+'</div><div class="actions">'+'<span data-execution-run-control>'+executionRunButton(task)+'</span>'+(task.execution_active&&!state.activeTask?button('Resume monitoring','resume'):'')+'</div><div class="actions execution-configuration">'+executionIconButton('Scope','execution-scope','scope','',plan.locked?'disabled':'')+executionIconButton('Connection','execution-connection','connection')+'</div></div><div class="execution-case-scroll" tabindex="0" aria-label="Test Cases"><table class="execution-case-table" aria-label="Test Cases"><thead><tr><th>Directory / Test Case</th><th aria-label="Exe_Time"></th><th aria-label="Result"></th><th aria-label="Actions"></th></tr></thead><tbody>'+executionRows(task)+'</tbody>'+(totalInHeader?'':'<tfoot><tr><th>Total Task time</th><td data-execution-total>'+formatExecutionTime(executionTotal(task))+'</td><td></td><td></td></tr></tfoot>')+'</table></div>';
+ const pane='<aside class="execution-log-pane" data-execution-task-id="'+escape(task.id)+'" aria-label="Test log">'+
+   '<header><div><h2>Test log</h2><p data-execution-log-case data-no-translate></p></div><button type="button" data-execution-export disabled>Export</button></header>'+
+   '<p class="help" data-execution-log-notice hidden></p><nav class="execution-log-navigation" aria-label="Saved log sections" hidden><button type="button" data-execution-log-previous>Previous</button><span data-execution-log-range></span><button type="button" data-execution-log-next>Next</button></nav>'+
+   '<pre class="log code" data-execution-log data-no-translate tabindex="0"></pre><div data-execution-input></div><p class="execution-dialog-error" data-execution-log-error role="alert" hidden></p><button type="button" data-execution-log-retry hidden>Retry</button></aside>';
+ return '<div class="execution-toolbar" role="toolbar" aria-label="Task controls"><label class="execution-filter"><span class="sr-only">Automation filter</span><select id="execution-filter" aria-label="Automation filter">'+[['all','All cases'],['automatic','Fully automatic'],['operator','Semi-automatic + Manual']].map(([v,l])=>'<option value="'+v+'" '+(filter===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><div class="actions">'+executionIconButton('Clear Selection','execution-select-none','clearSelection','',busy?'disabled':'')+'</div><div class="actions">'+'<span data-execution-run-control>'+executionRunButton(task)+'</span>'+(task.execution_active&&!state.activeTask?button('Resume monitoring','resume'):'')+'</div><div class="actions execution-configuration">'+executionIconButton('Parameters','execution-parameters','parameters','','disabled aria-haspopup="dialog"')+executionIconButton('Report preview','execution-report-preview','reportPreview','','disabled aria-haspopup="dialog"')+executionIconButton('Scope','execution-scope','scope','',plan.locked?'disabled':'')+executionIconButton('Connection','execution-connection','connection')+'</div></div><div class="execution-evidence-layout"><div class="execution-case-scroll" tabindex="0" aria-label="Test Cases"><table class="execution-case-table" aria-label="Test Cases"><colgroup><col><col class="execution-time-column"><col class="execution-result-column"></colgroup><tbody>'+executionRows(task)+'</tbody>'+(totalInHeader?'':'<tfoot><tr><th>Total Duration</th><td data-execution-total>'+formatExecutionTime(executionTotal(task))+'</td><td></td></tr></tfoot>')+'</table></div>'+pane+'</div>';
 }
 function syncExecutionControls(){
  const task=context().task,body=$('.execution-case-table tbody');if(!task||!body)return;
- const focus=document.activeElement,caseId=focus?.closest('[data-execution-case]')?.dataset.executionCase,action=focus?.dataset.action,folder=focus?.dataset.path;
+ const focus=document.activeElement,caseId=focus?.closest('[data-execution-case]')?.dataset.executionCase,action=focus?.dataset.action,folder=focus?.dataset.path??focus?.closest('[data-execution-folder]')?.dataset.executionFolder;
  const markup=executionRows(task);if(body._executionMarkup!==markup){body.innerHTML=markup;body._executionMarkup=markup;}
+ syncExecutionPreview(task);
  updateRunningLabel();
- if(!executionDialog&&caseId){const row=$$('[data-execution-case]').find(r=>r.dataset.executionCase===caseId);(action?Array.from(row?.querySelectorAll('[data-action]')||[]).find(b=>b.dataset.action===action):row)?.focus({preventScroll:true});}
- if(!executionDialog&&folder!==undefined)$$('[data-action=execution-folder]',body).find(b=>b.dataset.path===folder)?.focus({preventScroll:true});
+ if(!executionDialog&&caseId){
+   const row=$$('[data-execution-case]',body).find(r=>r.dataset.executionCase===caseId);
+   const target=action?Array.from(row?.querySelectorAll('[data-action]')||[]).find(b=>b.dataset.action===action):row;
+   restoringExecutionRowFocus=true;
+   try{target?.focus({preventScroll:true});}finally{restoringExecutionRowFocus=false;}
+ }
+ if(!executionDialog&&folder!==undefined){const row=$$('[data-execution-folder]',body).find(r=>r.dataset.executionFolder===folder);(action?row?.querySelector('[data-action=execution-folder]'):row)?.focus({preventScroll:true});}
  planCaseDialog?.syncLock?.();
  const toolbar=$('.execution-toolbar'),resume=toolbar?.querySelector('[data-action=resume]');if(task.execution_active&&!state.activeTask&&!resume)toolbar?.insertAdjacentHTML('beforeend',button('Resume monitoring','resume'));else if(!task.execution_active||state.activeTask)resume?.remove();
  const runControl=$('[data-execution-run-control]');if(runControl){const markup=executionRunButton(task);if(runControl._markup!==markup){const focused=runControl.contains(document.activeElement);runControl.innerHTML=markup;runControl._markup=markup;if(focused&&!executionDialog)runControl.querySelector('button')?.focus({preventScroll:true});}}
- const busy=executionBusy();for(const b of $$('.execution-toolbar [data-action]')){if(['run','execution-select-all','execution-select-none'].includes(b.dataset.action))b.disabled=busy||Boolean(state.executionSelectionBusy);if(b.dataset.action==='stop')b.disabled=!task.execution_active;}
+ const busy=executionBusy();for(const b of $$('.execution-toolbar [data-action]')){if(['run','execution-select-none'].includes(b.dataset.action))b.disabled=busy||Boolean(state.executionSelectionBusy);if(b.dataset.action==='stop')b.disabled=!task.execution_active;}
 }
 let executionSelectionQueue=Promise.resolve(),selectionRevision=0;
 let batchSelectionSupported=true;
@@ -1145,19 +1213,12 @@ async function openExecutionDialog(kind,caseId,opener){
  const tc=task.testcases.find(c=>c.id===caseId);
  if(caseId&&!tc)throw Error('Test Case is no longer in this Task.');
  if(kind==='parameters')return openPlanCaseDialog(plan,caseId,false,opener);
- const titles={scope:'Scope',connection:'Connection',annotation:'Result Annotation',log:'Test log'};
+ const titles={scope:'Scope',connection:'Connection',annotation:'Result Annotation'};
  const el=document.createElement('dialog');el.className='execution-dialog';el.dataset.kind=kind;el.setAttribute('aria-labelledby','execution-dialog-title');
  const d={el,kind,taskId:task.id,planId:plan.id,caseId,dirty:false,saving:false,opener};executionDialog=d;
- el.innerHTML='<header class="execution-dialog-header"><div><h2 id="execution-dialog-title">'+titles[kind]+'</h2><p class="help" data-no-translate>'+escape(task.name+(tc?' / '+tc.tc_name:''))+'</p></div><div class="execution-dialog-actions">'+(kind==='log'?'<button type="button" data-execution-export disabled>Export</button>':'')+'<button type="button" data-execution-close aria-label="Close" title="Close" class="execution-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#close"/></svg></button></div></header><div class="execution-dialog-body">Loading…</div><p class="execution-dialog-error" role="alert"></p>';
- const exportButton=el.querySelector('[data-execution-export]');
- if(exportButton)exportButton.onclick=()=>{
-   updateExecutionLog();
-   const log=el.querySelector('[data-execution-log]');if(!log||!d.logText)return;
-   const safe=value=>String(value).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/g,'').slice(0,80);
-   download(safe(task.name)+'__'+safe(tc.tc_name)+'__test.log',d.logText,'text/plain;charset=utf-8');
- };
+ el.innerHTML='<header class="execution-dialog-header"><div><h2 id="execution-dialog-title">'+titles[kind]+'</h2><p class="help" data-no-translate>'+escape(task.name+(tc?' / '+tc.tc_name:''))+'</p></div><div class="execution-dialog-actions"><button type="button" data-execution-close aria-label="Close" title="Close" class="execution-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#close"/></svg></button></div></header><div class="execution-dialog-body">Loading…</div><p class="execution-dialog-error" role="alert"></p>';
  document.body.append(el);el.showModal();el.querySelector('[data-execution-close]').onclick=()=>closeExecutionDialog();el.addEventListener('cancel',e=>{e.preventDefault();closeExecutionDialog();});
- el.addEventListener('input',e=>{e.stopPropagation();if(kind!=='log')d.dirty=true;});
+ el.addEventListener('input',e=>{e.stopPropagation();d.dirty=true;});
  el.addEventListener('change',e=>e.stopPropagation());
  el.addEventListener('submit',async e=>{
  e.preventDefault();e.stopPropagation();if(d.saving)return;
@@ -1165,7 +1226,6 @@ async function openExecutionDialog(kind,caseId,opener){
  try{
  if(kind==='scope'){if(plan.locked||task.execution_active)throw Error('Scope is locked during execution.');const ids=plan.testcases.filter(c=>d.included.has(c.id)).map(c=>c.id);if(task.testcases.some(c=>!ids.includes(c.id))&&!window.confirm('Remove these cases from the Task? Their current results and logs will be removed.'))return;await api('/api/tasks/'+d.taskId+'/testcases/import','POST',{testcases:ids});}
  else if(kind==='annotation'){await api('/api/tasks/'+d.taskId+'/testcases/'+d.caseId+'/status','PATCH',{status:values.status,reason:values.reason});await api('/api/task_tc/annotate','POST',{task_id:d.taskId,testcase_id:d.caseId,bug_id:values.bug_id});}
- else if(kind==='log'){await api('/api/input','POST',{session_id:form.dataset.session,value:values.value});state.prompt=null;form.remove();return;}
  d.dirty=false;closeExecutionDialog(true);await refresh();toast('Saved.');
  }catch(error){el.querySelector('.execution-dialog-error').textContent=error.message;}
  finally{d.saving=false;if(el.isConnected){el.querySelectorAll('button').forEach(b=>b.disabled=false);}}
@@ -1174,7 +1234,6 @@ async function openExecutionDialog(kind,caseId,opener){
  let html='';
  if(kind==='scope')html='<form><div class="actions"><button type="button" data-scope-all aria-label="Select all" title="Select all" class="execution-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#checkAll"/></svg></button><button type="button" data-scope-none aria-label="Clear selection" title="Clear selection" class="execution-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#clearSelection"/></svg></button></div><div class="table-wrap"><table class="execution-scope-tree"><thead><tr><th>Directory / Test Case</th></tr></thead><tbody></tbody></table></div><div class="form-actions"><button type="submit" class="primary">Save scope</button></div></form>';
  if(kind==='annotation')html=(tc.manual_override?'<p class="help">'+escape([tc.manual_override.case_name,tc.manual_override.reason].filter(Boolean).join(' · '))+'</p>':'')+'<form><fieldset '+(task.execution_active?'disabled':'')+'><div class="fields"><label class="field"><span>Status</span><select name="status">'+[['TBD','NR'],['Passed','PASS'],['C-PASS','C-PASS'],['Failed','FAIL'],['Block','Block']].map(([v,l])=>'<option value="'+v+'" '+(tc.status===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><label class="field"><span>Reason / Note for C-PASS</span><input name="reason" required></label><label class="field"><span>Bug ID</span><input name="bug_id" value="'+escape(tc.bug_id)+'"></label></div><div class="form-actions"><button type="submit" class="primary">Save annotation</button></div></fieldset></form>';
- if(kind==='log')html='<p class="help" data-execution-log-notice hidden>Showing the latest 65,536 characters. Export saves the complete test log.</p><pre class="log code" data-execution-log data-no-translate></pre><div data-execution-input></div>';
  if(executionDialog!==d)return;el.querySelector('.execution-dialog-body').innerHTML=html;
  if(kind==='scope')bindExecutionScope(d,plan,task);
  updateExecutionLog();
@@ -1183,17 +1242,80 @@ async function openExecutionDialog(kind,caseId,opener){
 window.addEventListener('beforeunload',event=>{if(executionDialog?.dirty||executionDialog?.saving){event.preventDefault();event.returnValue='';}});
 // Bound DOM work independently of the complete evidence retained for Export.
 const executionLogPreviewLimit=65536;
-let executionLogUpdateTimer=null;
+let executionLogUpdateTimer=null,executionLogPreview=null;
+function logSectionStart(text,end){
+ const start=Math.max(0,end-executionLogPreviewLimit),code=text.charCodeAt(start);
+ return start>0&&code>=0xDC00&&code<=0xDFFF?start+1:start;
+}
+function syncExecutionPreview(task,requested){
+ const pane=$('.execution-log-pane');
+ if(!pane||!task||pane.dataset.executionTaskId!==task.id){
+   executionLogPreview?.request?.abort();executionLogPreview=null;return;
+ }
+ const view=executionView(),rows=$$('[data-execution-case]',$('.execution-case-table'));
+ const cases=new Map(task.testcases.map(c=>[c.id,c]));
+ const visible=rows.map(r=>cases.get(r.dataset.executionCase)).filter(Boolean);
+ const following=task.execution_active||state.activeTask===task.id;
+ let tc;
+ if(following){
+   tc=task.testcases.find(c=>c.status==='Running');
+   if(!cases.get(view.cases[task.id])?.selected)delete view.cases[task.id];
+ }else{
+   const preferred=requested||view.cases[task.id];
+   tc=visible.find(c=>c.id===preferred)||visible.find(c=>c.selected);
+   if(tc)view.cases[task.id]=tc.id;
+ }
+ const caseId=tc?.id;
+ const reveal=following&&caseId&&executionLogPreview?.runningId!==caseId;
+ for(const row of rows)row.toggleAttribute('data-execution-previewed',row.dataset.executionCase===caseId);
+ if(reveal)rows.find(row=>row.dataset.executionCase===caseId)?.scrollIntoView({block:'nearest',inline:'nearest'});
+ const report=$('.execution-toolbar [data-action=execution-report-preview]');
+ report.disabled=!tc;report.dataset.id=caseId||'';
+ report.title=tc?'Report preview: '+tc.tc_name:'Select a Test Case to preview its report';
+ report.setAttribute('aria-label',report.title);
+ const parameters=$('.execution-toolbar [data-action=execution-parameters]');
+ parameters.dataset.id=caseId||'';
+ parameters.disabled=!tc||tc.automation==='automatic'||tc.script_kind!=='single'||executionBusy()||Boolean(state.executionSelectionBusy);
+ parameters.title=tc?'Parameters: '+tc.tc_name:'Select a Test Case to view its parameters';
+ parameters.setAttribute('aria-label',parameters.title);
+ if(executionLogPreview?.el!==pane||executionLogPreview.caseId!==caseId){
+   executionLogPreview?.request?.abort();
+   executionLogPreview={el:pane,taskId:task.id,caseId,pageFromEnd:0};
+   const d=executionLogPreview;
+   pane.querySelector('[data-execution-log-previous]').onclick=()=>{d.pageFromEnd++;updateExecutionLog();};
+   pane.querySelector('[data-execution-log-next]').onclick=()=>{d.pageFromEnd--;updateExecutionLog();};
+   pane.querySelector('[data-execution-log-retry]').onclick=()=>{if(d===executionLogPreview&&d.key&&!d.request){void loadExecutionLog(d,d.key);updateExecutionLog();}};
+   pane.querySelector('[data-execution-log-error]').hidden=true;
+   pane.querySelector('[data-execution-log-retry]').hidden=true;
+   pane.querySelector('[data-execution-input]').replaceChildren();
+   const out=pane.querySelector('[data-execution-log]');
+   out.textContent='';out.scrollTop=0;out.scrollLeft=0;
+ }
+ const name=pane.querySelector('[data-execution-log-case]');
+ executionLogPreview.runningId=following?caseId:null;
+ if(name.textContent!==(tc?.tc_name||''))name.textContent=tc?.tc_name||'';
+ updateExecutionLog();
+}
 async function loadExecutionLog(d,key){
- if(d.loadingLog)return;
- d.loadingLog=true;d.logKey=key;
+ const request=new AbortController();
+ d.request?.abort();d.request=request;d.key=key;
+ const error=d.el.querySelector('[data-execution-log-error]');
+ const retry=d.el.querySelector('[data-execution-log-retry]');
+ error.hidden=true;retry.hidden=true;
  try{
-  const data=await api('/api/tasks/'+encodeURIComponent(d.taskId)+'/testcases/'+encodeURIComponent(d.caseId)+'/logs?text_only=1');
-  if(executionDialog!==d)return;
-  if(data.case_name)d.el.querySelector('.execution-dialog-header .help').textContent=context().task.name+' / '+data.case_name;
-  d.logText=data.log_text||'';d.logLoadedAt=Date.now();d.el.querySelector('.execution-dialog-error').textContent='';
- }catch(error){if(executionDialog===d){d.el.querySelector('.execution-dialog-error').textContent=error.message;d.logLoadedAt=Date.now();}}
- finally{d.loadingLog=false;if(executionDialog===d)updateExecutionLog();}
+   const data=await api('/api/tasks/'+encodeURIComponent(d.taskId)+'/testcases/'+encodeURIComponent(d.caseId)+'/logs?text_only=1','GET',undefined,request.signal);
+   if(executionLogPreview!==d||d.request!==request)return;
+   d.logText=data.log_text||'';
+   d.boundaries=[d.logText.length];
+   for(let end=d.logText.length;end>0;){end=logSectionStart(d.logText,end);d.boundaries.push(end);}
+ }catch(e){
+   if(request.signal.aborted||executionLogPreview!==d)return;
+   error.textContent=e.message;error.hidden=false;retry.hidden=false;
+ }finally{
+   if(executionLogPreview===d&&d.request===request){
+     d.request=null;d.loadedAt=Date.now();updateExecutionLog();
+   }
+ }
 }
 function scheduleExecutionLogUpdate(){
  if(executionLogUpdateTimer!==null)return;
@@ -1201,25 +1323,69 @@ function scheduleExecutionLogUpdate(){
 }
 function updateExecutionLog(){
  if(executionLogUpdateTimer!==null){clearTimeout(executionLogUpdateTimer);executionLogUpdateTimer=null;}
- const toolbar=$('.execution-toolbar');
- if(toolbar){let response=toolbar.querySelector('[data-action="execution-response"]');if(state.prompt&&state.activeTask===context().task?.id){if(!response){response=document.createElement('button');response.type='button';response.dataset.action='execution-response';response.textContent='Response required';response.className='primary';toolbar.append(response);}}else response?.remove();}
- const d=executionDialog;if(!d||d.kind!=='log')return;
- const task=context().task,tc=task?.id===d.taskId?task.testcases.find(c=>c.id===d.caseId):null;
- const out=d.el.querySelector('[data-execution-log]');if(out&&tc){
-  const live=state.activeTask===task.id&&tc.status==='Running';
-  if(live){d.logText=state.log;d.logKey=null;}
-  else{
-   const key=JSON.stringify([tc.status,tc.executed_at,tc.result_updated_at]);
-   if(!d.loadingLog&&(d.logKey!==key||(tc.status==='Running'&&Date.now()-(d.logLoadedAt||0)>=2000)))void loadExecutionLog(d,key);
-  }
-  const full=d.logText||'',text=TaipeiTime.logText(full.slice(-executionLogPreviewLimit))||(d.loadingLog?'Loading test log…':'No test log available.');
-  const notice=d.el.querySelector('[data-execution-log-notice]');if(notice)notice.hidden=full.length<=executionLogPreviewLimit;
-  d.el.querySelector('[data-execution-export]').disabled=!full||d.saving||(!live&&d.loadingLog);
-  if(out.textContent!==text){const atEnd=out.scrollTop+out.clientHeight>=out.scrollHeight-30;out.textContent=text;if(atEnd)out.scrollTop=out.scrollHeight;}
+ const toolbar=$('.execution-toolbar'),task=context().task;
+ if(toolbar){
+   let response=toolbar.querySelector('[data-action="execution-response"]');
+   if(state.prompt&&state.activeTask===task?.id){
+     if(!response){response=document.createElement('button');response.type='button';response.dataset.action='execution-response';response.textContent='Response required';response.className='primary';toolbar.append(response);}
+   }else response?.remove();
  }
- const slot=d.el.querySelector('[data-execution-input]');if(!slot)return;
- const prompt=state.activeTask===d.taskId&&tc?.status==='Running'?state.prompt:null;
- if(prompt&&!slot.querySelector('form'))slot.innerHTML=inputForm(prompt.session,prompt.text);
+ const d=executionLogPreview;
+ if(!d?.el.isConnected||!task||d.taskId!==task.id)return;
+ const tc=task.testcases.find(c=>c.id===d.caseId);
+ const live=tc?.status==='Running'&&streamActivity?.taskId===task.id&&streamActivity.caseId===d.caseId;
+ if(live){
+   d.request?.abort();d.request=null;d.key=null;d.pageFromEnd=0;d.logText=state.log;
+   d.el.querySelector('[data-execution-log-error]').hidden=true;
+   d.el.querySelector('[data-execution-log-retry]').hidden=true;
+ }else if(tc){
+   const key=JSON.stringify([tc.status,tc.executed_at,tc.duration_ms,tc.result_updated_at]);
+   if(d.key!==key){d.logText='';d.boundaries=[];d.pageFromEnd=0;void loadExecutionLog(d,key);}
+   else if(!d.request&&tc.status==='Running'&&Date.now()-d.loadedAt>=2000)void loadExecutionLog(d,key);
+ }
+ const full=d.logText||'',out=d.el.querySelector('[data-execution-log]');
+ const pageCount=live?Math.max(1,Math.ceil(full.length/executionLogPreviewLimit)):Math.max(1,(d.boundaries?.length||0)-1);
+ d.pageFromEnd=Math.max(0,Math.min(d.pageFromEnd,pageCount-1));
+ const start=live?logSectionStart(full,full.length):d.boundaries?.[d.pageFromEnd+1]||0;
+ const end=live?full.length:d.boundaries?.[d.pageFromEnd]||0;
+ const raw=full.slice(start,end);
+ let placeholder='';
+ if(!raw){
+   if(!tc)placeholder=task.execution_active||state.activeTask===task.id?'Waiting for a running Test Case…':'Select a Test Case to view its log.';
+   else if(live)placeholder='Waiting for test output…';
+   else placeholder=d.request?'Loading test log…':'No test log available.';
+ }
+ const notice=d.el.querySelector('[data-execution-log-notice]');
+ notice.hidden=pageCount===1;
+ const message=live?'Showing the latest 65,536 characters. Export saves the complete test log.':'Use Previous and Next to read the saved log. Export saves the complete test log.';
+ if(!notice.hidden&&notice.textContent!==message)notice.textContent=message;
+ const nav=d.el.querySelector('.execution-log-navigation');
+ nav.hidden=live||pageCount===1;
+ if(!nav.hidden){
+   const range=nav.querySelector('[data-execution-log-range]'),position=(pageCount-d.pageFromEnd)+' / '+pageCount;
+   if(range.textContent!==position)range.textContent=position;
+   nav.querySelector('[data-execution-log-previous]').disabled=d.pageFromEnd===pageCount-1;
+   nav.querySelector('[data-execution-log-next]').disabled=d.pageFromEnd===0;
+ }
+ const exportButton=d.el.querySelector('[data-execution-export]');
+ exportButton.disabled=!full||Boolean(d.request);
+ exportButton.onclick=()=>{
+   if(executionLogPreview!==d||!tc||!executionElementMatches(d.el))return;
+   const safe=value=>String(value).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/g,'').slice(0,80);
+   const current=live&&streamActivity?.taskId===task.id&&streamActivity.caseId===tc.id;
+   download(safe(task.name)+'__'+safe(tc.tc_name)+'__test.log',current?state.log:full,'text/plain;charset=utf-8');
+ };
+ const pageChanged=d.renderedPage!==undefined&&d.renderedPage!==d.pageFromEnd;
+ if(d.renderedRaw!==raw||d.placeholder!==placeholder){
+   const atEnd=out.scrollTop+out.clientHeight>=out.scrollHeight-30;
+   out.textContent=placeholder||TaipeiTime.logText(raw);
+   if(atEnd&&!pageChanged)out.scrollTop=out.scrollHeight;
+   d.renderedRaw=raw;d.placeholder=placeholder;
+ }
+ if(pageChanged)out.scrollTop=0;
+ d.renderedPage=d.pageFromEnd;
+ const slot=d.el.querySelector('[data-execution-input]'),prompt=live?state.prompt:null;
+ if(prompt&&slot.firstElementChild?.executionPrompt!==prompt){slot.innerHTML=inputForm(prompt.session,prompt.text);slot.firstElementChild.executionPrompt=prompt;}
  if(!prompt&&slot.firstChild)slot.replaceChildren();
 }
 let executionPolling=false,executionPolledAt=0,executionPolledTask=null;
@@ -1230,7 +1396,17 @@ setInterval(async()=>{
  if(executionPolledTask===task.id&&Date.now()-executionPolledAt<interval)return;
  const revision=selectionRevision;
  executionPolling=true;executionPolledAt=Date.now();executionPolledTask=task.id;
- try{const [summary,result]=await Promise.all([api('/api/tasks/'+task.id+'/summary'),api('/api/tasks')]);if(context().task?.id!==task.id||revision!==selectionRevision||state.executionSelectionBusy||state.executionStarting)return;executionView().available=result.tasks.filter(t=>t.task_type==='Test');executionView().task=summary;syncExecutionControls();updateExecutionLog();}
+ try{
+   const [summary,result,workspace]=await Promise.all([
+     api('/api/tasks/'+task.id+'/summary'),api('/api/tasks'),
+     task.execution_active?null:api('/api/projects')
+   ]);
+   if(context().task?.id!==task.id||revision!==selectionRevision||state.executionSelectionBusy||state.executionStarting)return;
+   if(workspace)state.projects=workspace.projects;
+   executionView().available=result.tasks.filter(t=>t.task_type==='Test');
+   executionView().task=summary;
+   syncExecutionControls();
+ }
  catch(error){if(executionDialog)executionDialog.el.querySelector('.execution-dialog-error').textContent=error.message;}
  finally{executionPolling=false;}
 },2000);
@@ -1275,16 +1451,13 @@ function canDeleteRepoSelection(rows=repoRows()){
  return Boolean(selected?.size)&&!selected.has('folder:'+root?.id)&&selectionMatchesList(state.repoSearch,rows,selected,repoKey);
 }
 function refreshRepoSelection(){
- const selected=state.repositorySelection??=new Set(),{case_ids,folder_ids}=repositorySelectionData();
+ const selected=state.repositorySelection??=new Set(),rows=repoRows();
+ const included=folderSelectionContents(selected,state.repositoryFolders,state.repository);
+ highlightTreeSelection(rows,repoKey,selected,included);
+ const {case_ids,folder_ids}=repositorySelectionData();
  updateSearchActions($('#repository-search'),selected);
- const rows=repoRows();
- for(const row of rows){
-  const active=selected.has(repoKey(row));
-  row.classList.toggle('repo-selected',active);
-  row.querySelector('.repository-folder-name')?.setAttribute('aria-pressed',String(active));
- }
  const root=state.repositoryFolders.find(f=>f.is_root)?.id;
- for(const [action,disabled] of Object.entries({'repo-folder':selected.size>1,'repo-import':selected.size>1,'repo-delete':!canDeleteRepoSelection(rows),'repo-replace':case_ids.length!==1||selected.size!==1,'repo-rename':folder_ids.length!==1||selected.size!==1||folder_ids.includes(root),'repo-sort':selected.size>1||case_ids.length>0})){
+ for(const [action,disabled] of Object.entries({'repo-folder':selected.size>1,'repo-import':selected.size>1,'repo-delete':!canDeleteRepoSelection(rows),'repo-replace':!state.repository.length||(selected.size>0&&!case_ids.length&&![...included].some(key=>key.startsWith('case:'))),'repo-rename':folder_ids.length!==1||selected.size!==1||folder_ids.includes(root),'repo-sort':selected.size>1||case_ids.length>0})){
   const control=document.querySelector(`[data-action="${action}"]`);if(control)control.disabled=disabled;
  }
  const pane=document.getElementById('repository-preview');
@@ -1647,7 +1820,9 @@ function historyDetails(entry,caseNames,historyDirectory,automaticOrder){
    const deletion=/^(Delete|Remove)\b/i.test(operation);
    const relocated=deletion&&a.folder!=null&&b.folder!=null&&a.folder!==b.folder;
    const imported=c.import_case;
-   const moving=!imported&&(c.move||/^(Move|Reorder)/i.test(operation)||movedPosition||relocated);
+   const versionChange=(entry.operation==='replace'&&a.version!==b.version)||
+     (entry.operation==='Update Test Case'&&Boolean(c.case_history)&&(a.version!==b.version||a.name!==b.name));
+   const moving=!imported&&!versionChange&&(c.move||/^(Move|Reorder)/i.test(operation)||movedPosition||relocated);
    const noun=kind==='Folder'?'folder':'Case';
    let action=operation;
    if(imported)action=imported.action==='overwrite'?'Overwrite Case':'Add Case';
@@ -1696,10 +1871,12 @@ function historyDetails(entry,caseNames,historyDirectory,automaticOrder){
 }
 function historyRows(entries,caseNames,historyDirectory,recovered){
  const groups=new Map();
- for(const entry of entries){
+ for(const [index,entry] of entries.entries()){
    const time=TaipeiTime.format(entry.time),operator=entry.operator||'—';
    for(const {action,html} of historyDetails(entry,caseNames,historyDirectory,recovered.get(entry))){
-     const key=JSON.stringify([time,entry.operator||null,action]);
+     // Keep separately recorded case revisions individually accessible even within the same second.
+     const perCase=entry.operation==='replace'||entry.operation==='Update Test Case';
+     const key=JSON.stringify([time,entry.operator||null,action,perCase?index:null]);
      if(!groups.has(key))groups.set(key,{time,operator,action,items:[]});
      groups.get(key).items.push(html);
    }
@@ -1776,6 +1953,100 @@ async function openCaseTimeline(identity,through){
    else body.textContent='No recorded history through this version.';
  }catch(error){body.textContent=error.message;}
 }
+function replacementPreviewItem(item,index){
+ const meta=item.metadata;
+ const target=state.repository.find(c=>c.id===item.repository_id);
+ const folder=target&&state.repositoryFolders.find(f=>f.id===target.folder_id);
+ const diffId='replacement-diff-'+index;
+ function version(label,value){
+   const display=value?TaipeiTime.format(value):'—';
+   return '<div><dt>'+label+'</dt><dd title="'+escape(value)+'">'+escape(display)+'</dd></div>';
+ }
+ const name=item.current_name;
+ return '<section class="replacement-item"><h3 data-no-translate>'+escape(item.filename)+'</h3>'+
+   (name?'<p>Repository Case · <strong data-no-translate>'+escape(name)+'</strong>'+
+     (folder?' <span class="help" data-no-translate>'+escape(folder.folder_path)+'</span>':'')+'</p>':'')+
+   (meta?.name&&meta.name!==name?'<p>Replacement Case · <strong data-no-translate>'+escape(meta.name)+'</strong></p>':'')+
+   (name||meta?'<dl class="replacement-versions">'+version('Current version',item.previous_modified_at)+
+     version('Base version',meta?.modify_from)+version('New version',meta?.modified_at)+'</dl>':'')+
+   (meta?.change_summary?.length?'<ul>'+meta.change_summary.map(text=>'<li>'+escape(text)+'</li>').join('')+'</ul>':'')+
+   (typeof item.diff==='string'?diffButton(diffId)+'<pre class="case-source-code" id="'+diffId+'" data-no-translate hidden>'+escape(item.diff||'No textual differences.')+'</pre>':'')+
+   (item.error?'<p class="plan-create-error">'+escape(item.error)+'</p>':'')+'</section>';
+}
+function openRepositoryReplacement(){
+ const selected=state.repositorySelection||new Set();
+ const included=folderSelectionContents(selected,state.repositoryFolders,state.repository);
+ const caseIds=[...new Set([...selected,...included].filter(key=>key.startsWith('case:')).map(key=>key.slice(5)))];
+ if(selected.size&&!caseIds.length)return;
+ const singleCase=selected.size===1&&selected.has('case:'+caseIds[0]);
+ const dialog=repoDialog('Replace Test Cases',
+   '<label class="field"><span>Python files</span><input type="file" accept=".py" multiple></label>'+
+   '<p data-match-scope></p><p role="status"></p><div data-candidate></div>',
+   button('Replace','repo-confirm','plan-edit','disabled')+button('Cancel','repo-close'));
+ const input=dialog.querySelector('input'),preview=dialog.querySelector('[data-candidate]');
+ const confirm=dialog.querySelector('[data-action=repo-confirm]'),cancel=dialog.querySelector('[data-action=repo-close]');
+ const error=dialog.querySelector('[role=alert]'),status=dialog.querySelector('[role=status]'),scope=dialog.querySelector('[data-match-scope]');
+ let revision=0,pending=false,payload=null;
+ function matchScope(fileCount){
+   if(singleCase&&fileCount<=1){
+     const target=state.repository.find(c=>c.id===caseIds[0]);
+     scope.textContent='Selected Case · '+target.name+'. Multiple files match by Case name across the Repository.';
+     return {case_ids:caseIds};
+   }
+   if(!singleCase&&selected.size){
+     scope.textContent='Match by Case name within the selection ('+caseIds.length+' Cases).';
+     return {case_ids:caseIds};
+   }
+   scope.textContent='Match by Case name across the Repository.';
+   return {};
+ }
+ matchScope(0);
+ preview.onclick=toggleDiff;
+ dialog.addEventListener('cancel',event=>{if(pending)event.preventDefault();});
+ async function loadPreview(){
+   if(pending)return;
+   const request=++revision,chosen=Array.from(input.files),scopeData=matchScope(chosen.length);
+   payload=null;confirm.disabled=true;confirm.textContent='Replace';
+   preview.replaceChildren();error.textContent='';status.textContent='';
+   if(!chosen.length)return;
+   status.textContent='Previewing files…';
+   try{
+     const files=await Promise.all(chosen.map(async file=>({filename:file.name,source:await file.text()})));
+     if(request!==revision||!dialog.open)return;
+     if(singleCase&&files.length===1)files[0].repository_id=caseIds[0];
+     const result=await api('/api/repository/replacements/preview','POST',{...scopeData,files});
+     if(request!==revision||!dialog.open)return;
+     preview.innerHTML=result.items.map(replacementPreviewItem).join('');
+     const count=files.length,issues=result.items.filter(item=>item.error).length;
+     if(!result.valid){
+       status.textContent=issues+' of '+count+' files need attention. Choose corrected files to continue.';
+       return;
+     }
+     payload={...scopeData,files:files.map((file,index)=>({...file,repository_id:result.items[index].repository_id,
+       previous_modified_at:result.items[index].previous_modified_at}))};
+     const label=count===1?'1 Case':count+' Cases';
+     status.textContent=label+' ready for replacement.';
+     confirm.textContent='Replace '+label;confirm.disabled=false;
+   }catch(e){
+     if(request===revision&&dialog.open){status.textContent='';error.textContent=e.message;}
+   }
+ }
+ input.onchange=loadPreview;
+ confirm.onclick=async()=>{
+   if(pending||!payload)return;
+   pending=true;input.disabled=confirm.disabled=cancel.disabled=true;error.textContent='';
+   try{
+     const result=await api('/api/repository/replacements/confirm','POST',payload);
+     dialog.close();toast(result.count===1?'1 Test Case replaced.':result.count+' Test Cases replaced.');
+   }catch(e){
+     pending=false;input.disabled=cancel.disabled=false;
+     await loadPreview();
+     if(dialog.open)error.textContent=e.message;
+     return;
+   }
+   try{await draw();}catch(e){toast(e.message,true);}
+ };
+}
 async function repositoryOperation(action){
  if(action==='repo-toggle-code'){
   state.repositoryCodeView=!state.repositoryCodeView;
@@ -1803,36 +2074,7 @@ async function repositoryOperation(action){
       state.repositorySelection.clear();state.repositoryDefinition=null;
     }});
  }
- if(action==='repo-replace'&&current){
-  const dialog=repoDialog('Replace Test Case',`<h3>Current Test Case</h3><p>${escape(current.name)} · ${escape(TaipeiTime.format(latestSourceDate(current)||current.modified_at))}</p><h3>Replacement Test Case</h3><label class="field"><span>Python file</span><input type="file" accept=".py"></label><div data-candidate></div>`,button('Replace','repo-confirm','plan-edit','disabled')+button('Cancel','repo-close'));
-  const input=dialog.querySelector('input'),preview=dialog.querySelector('[data-candidate]'),confirm=dialog.querySelector('[data-action=repo-confirm]');
-  const diffId='replacement-diff-'+current.id;
-  preview.onclick=toggleDiff;
-  const cancel=dialog.querySelector('[data-action=repo-close]'),error=dialog.querySelector('[role=alert]');
-  let source=null,request=0,pending=false;
-  dialog.addEventListener('cancel',event=>{if(pending)event.preventDefault();});
-  input.onchange=async()=>{if(pending)return;const n=++request;confirm.disabled=true;source=null;preview.textContent='';error.textContent='';
-   try{const file=input.files[0];if(!file)return;if(!file.name.toLowerCase().endsWith('.py'))throw Error('Choose a .py file.');
-    const text=await file.text(),{metadata,diff}=await api('/api/repository/testcases/'+encodeURIComponent(current.id)+'/replacement-preview','POST',{source:text});if(n!==request)return;
-    const baseVersion=metadata.modify_from?TaipeiTime.format(metadata.modify_from):'Unknown legacy base';
-    preview.innerHTML='<h4>'+escape(metadata.name)+'</h4><p>Base Version: '+escape(baseVersion)+'<br>New Version: '+escape(TaipeiTime.format(metadata.modified_at))+'</p><ul>'+metadata.change_summary.map(x=>'<li>'+escape(x)+'</li>').join('')+'</ul>'+diffButton(diffId)+'<pre id="'+escape(diffId)+'" class="case-source-code" data-no-translate hidden>'+escape(diff||'No textual differences.')+'</pre>';source=text;confirm.disabled=false;
-   }catch(e){if(n===request)preview.textContent=e.message;}
-  };
-  confirm.onclick=async()=>{
-   if(pending||source===null||confirm.disabled)return;
-   pending=true;input.disabled=true;confirm.disabled=true;cancel.disabled=true;error.textContent='';
-   try{
-    await api('/api/repository/testcases/'+current.id,'PUT',{source,previous_modified_at:current.modified_at});
-   }catch(e){
-    error.textContent=e.message;
-    pending=false;input.disabled=false;confirm.disabled=false;cancel.disabled=false;
-    confirm.focus();return;
-   }
-   dialog.close();
-   toast('Test Case replaced.');
-   try{await draw();}catch(e){toast(e.message,true);}
-  };
- }
+ if(action==='repo-replace')openRepositoryReplacement();
 }
 for(const type of ['click','keydown']){
  document.addEventListener(type,event=>{
@@ -2004,9 +2246,6 @@ async function executionPage(project){
    if(!plan)throw Error("This Task’s Project or Plan is unavailable. Refresh the workspace.");
    if(view.active!==selected)return '';
    view.task=task;
-   state.caseId=view.cases[selected];
-   if(!task.testcases.some(c=>c.id===state.caseId))state.caseId=task.testcases[0]?.id||null;
-   view.cases[selected]=state.caseId;
  }else view.task=null;
  view.available=available;
  const groups=new Map();
@@ -2018,7 +2257,7 @@ async function executionPage(project){
    const choices=items.map(t=>'<option data-no-translate value="'+escape(t.id)+'" '+(t.id===view.active?'selected':'')+'>'+escape(t.name)+'</option>').join('');
    return '<optgroup label="'+escape(items[0].project_name)+'">'+choices+'</optgroup>';
  }).join('');
- const picker='<div class="execution-task-header"><label>Task <select id="execution-task-select" '+(available.length?'':'disabled')+'>'+(options||'<option>No Test Tasks</option>')+'</select></label><span>Total Exe_Time <strong data-execution-total>'+formatExecutionTime(task?executionTotal(task):null)+'</strong></span></div>';
+ const picker='<div class="execution-task-header"><div class="plan-current"><span data-no-translate>EXECUTION</span><select aria-label="Task" id="execution-task-select" '+(available.length?'':'disabled')+'>'+(options||'<option>No Test Tasks</option>')+'</select></div>'+executionDurationHeader(task)+'</div>';
  return '<h1 class="sr-only">Execution</h1>'+picker+'<section id="execution-panel" aria-label="Execution" '+(task?'data-execution-task-id="'+escape(task.id)+'"':'')+'>'+(task?executionControlsContent(project,plan,task,true):empty('No Test Tasks','Create a Test Task to view its cases.'))+'</section>';
 }
 function executionElementMatches(element){
@@ -2141,7 +2380,13 @@ async function draw() {
   const importSourceTop=state.importBusy?workspace.querySelector('#import-source-list>.repository-scroll')?.scrollTop:0;
   const importTargetTop=workspace.querySelector('#plan-import-workspace-dialog #plan-case-list>.repository-scroll')?.scrollTop;
   const openingRow=state.importSource&&importTargetTop===undefined?firstVisiblePlanRowKey():null;
+  const oldPane=$('.execution-log-pane',workspace),oldPreview=executionLogPreview;
+  const logOutput=oldPane?.querySelector('[data-execution-log]');
+  const logTop=logOutput?.scrollTop,logLeft=logOutput?.scrollLeft;
+  const paneFocus=oldPane?.contains(document.activeElement)?document.activeElement:null;
   workspace.innerHTML=html;
+  const newPane=$('.execution-log-pane',workspace);
+  if(newPane&&oldPane&&oldPane.dataset.executionTaskId===newPane.dataset.executionTaskId)newPane.replaceWith(oldPane);
   if(previousTask){
     const list=workspace.querySelector('.execution-case-scroll');
     if(list?.closest('[data-execution-task-id]')?.dataset.executionTaskId===previousTask){
@@ -2149,6 +2394,8 @@ async function draw() {
       list.scrollLeft=listLeft;
     }
   }
+  syncExecutionPreview(context().task);
+  if(logOutput?.isConnected&&oldPreview===executionLogPreview){logOutput.scrollTop=logTop;logOutput.scrollLeft=logLeft;if(paneFocus?.isConnected)paneFocus.focus({preventScroll:true});}
   sizePlanColumns(); workspace.setAttribute('aria-busy','false'); drawTree();
   const importDialog=$('#plan-import-workspace-dialog');
   if(importDialog){
@@ -2218,25 +2465,117 @@ async function confirmDelete(title,message,itemName) {
 }
 function download(name, content, type='text/plain') { const url=URL.createObjectURL(new Blob([content],{type})); const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); }
 function currentSettings(form=$('#case-form'),metadata=state.definition.metadata) { return Object.fromEntries(Object.entries(metadata.parameters||{}).map(([key,spec])=>{const field=form.elements.namedItem('p:'+key);return [key,spec.type==='boolean'?field.checked:['integer','number'].includes(spec.type)?Number(field.value):field.value];})); }
+function planUpdatePreviewItem(item,index){
+ const version=(label,stamp)=>'<div><dt>'+label+'</dt><dd title="'+escape(stamp)+'">'+escape(TaipeiTime.format(stamp))+'</dd></div>';
+ const diffId='plan-update-diff-'+index;
+ return '<section class="replacement-item" data-version-preview-case="'+escape(item.id)+'"><h3 data-no-translate>'+escape(item.name)+'</h3>'+
+   (item.new_name!==item.name?'<p>New Plan name · <strong data-no-translate>'+escape(item.new_name)+'</strong></p>':'')+
+   '<dl class="replacement-versions">'+version('Plan version',item.plan_modified)+version('Repository version',item.repository_modified)+'</dl>'+
+   (item.change_summary?.length?'<ul>'+item.change_summary.map(note=>'<li>'+escape(note)+'</li>').join('')+'</ul>':'')+
+   (item.diff?diffButton(diffId)+'<pre class="case-source-code" id="'+diffId+'" data-no-translate hidden>'+escape(item.diff)+'</pre>':'<p>No source differences.</p>')+'</section>';
+}
+async function openPlanVersionCheck(plan){
+ const dialog=repoDialog('Check Version · '+plan.name,'<p role="status">Checking…</p><div data-candidate></div>',
+   '<button type="button" data-version-back hidden>Back</button><button type="button" data-version-preview disabled>Preview updates</button>'+
+   '<button type="button" class="plan-edit" data-version-confirm hidden>Update</button>'+button('Close','repo-close'));
+ const body=dialog.querySelector('[data-candidate]'),status=dialog.querySelector('[role=status]'),error=dialog.querySelector('[role=alert]');
+ const preview=dialog.querySelector('[data-version-preview]'),confirm=dialog.querySelector('[data-version-confirm]');
+ const back=dialog.querySelector('[data-version-back]'),close=dialog.querySelector('[data-action=repo-close]');
+ const url='/api/plans/'+encodeURIComponent(plan.id),selected=new Set();
+ let cases=[],updates=new Map(),review=null,busy=false,saving=false;
+ const current=()=>dialog.open&&context().plan?.id===plan.id;
+ const caseLabel=n=>n===1?'1 Case':n+' Cases';
+ function sync(){
+   const locked=Boolean(context().plan?.locked),all=body.querySelector('[data-version-select-all]');
+   if(all){
+     all.checked=updates.size>0&&selected.size===updates.size;
+     all.indeterminate=selected.size>0&&!all.checked;
+     all.disabled=busy||locked||!updates.size;
+   }
+   for(const check of body.querySelectorAll('[data-version-case]')){
+     check.checked=selected.has(check.dataset.versionCase);check.disabled=busy||locked;
+   }
+   preview.hidden=Boolean(review);preview.disabled=busy||locked||!selected.size;
+   confirm.hidden=back.hidden=!review;confirm.disabled=busy||locked||!review;back.disabled=busy;
+   close.disabled=saving;
+   status.textContent=saving?'Updating…':busy?'Checking versions…':locked?'This Plan is locked during execution.':
+     review?'Review updates for '+caseLabel(review.length)+'.':caseLabel(selected.size)+' selected';
+ }
+ function selectionTable(){
+   review=null;
+   const rows=cases.map(c=>{
+     const input=updates.has(c.id)?'<input type="checkbox" data-version-case="'+escape(c.id)+'" aria-label="Select '+escape(c.name)+'">':'';
+     const pending=c.status==='Repository update available'?(c.history_complete?' · '+c.pending_count+' pending':' · Earlier changes not fully recorded'):'';
+     return '<tr><td>'+input+'</td><td data-no-translate>'+escape(c.name)+'</td><td>'+escape(TaipeiTime.format(c.plan_modified))+'</td><td>'+escape(TaipeiTime.format(c.repository_modified))+'</td><td>'+escape(c.status+pending)+'</td></tr>';
+   });
+   body.innerHTML=rows.length?'<table class="plan-version-table"><thead><tr><th><label><input type="checkbox" data-version-select-all> Select all</label></th><th>Test Case</th><th>Plan modified</th><th>Repository modified</th><th>Status</th></tr></thead><tbody>'+rows.join('')+'</tbody></table>':'<p>This Plan has no Test Cases.</p>';
+   body.scrollTop=0;sync();
+ }
+ async function check(){
+   const rows=await api(url+'/case-versions');
+   if(!current())return;
+   cases=rows;
+   updates=new Map(rows.filter(c=>['Repository update available','Repository name update available'].includes(c.status)).map(c=>[c.id,c]));
+   for(const id of selected)if(!updates.has(id))selected.delete(id);
+   state.planVersionCheck={planId:plan.id,updates};
+   $('#plan-case-list').innerHTML=planCaseTable(context().plan);
+   syncCaseSelections();selectionTable();
+ }
+ body.onchange=event=>{
+   const check=event.target;
+   if(busy||review)return;
+   if(check.hasAttribute('data-version-select-all')){
+     selected.clear();if(check.checked)for(const id of updates.keys())selected.add(id);
+   }else if(check.hasAttribute('data-version-case')){
+     if(check.checked)selected.add(check.dataset.versionCase);else selected.delete(check.dataset.versionCase);
+   }
+   sync();
+ };
+ body.onclick=toggleDiff;
+ dialog.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+ back.onclick=()=>{error.textContent='';selectionTable();preview.focus();};
+ async function recover(problem){
+   if(!current())return;
+   review=null;
+   try{await check();error.textContent=problem.message;}
+   catch(e){selected.clear();cases=[];updates.clear();body.textContent='';error.textContent=e.message;}
+ }
+ function requestItem({id,repository_id,case_note,plan_modified,repository_modified}){
+   return {id,repository_id,case_note,plan_modified,repository_modified};
+ }
+ preview.onclick=async()=>{
+   if(busy||!selected.size)return;
+   const items=cases.filter(c=>selected.has(c.id)).map(requestItem);
+   busy=true;error.textContent='';sync();
+   try{
+     const result=await api(url+'/repository-updates/preview','POST',{items});
+     if(!current())return;
+     review=result.items;body.innerHTML=review.map(planUpdatePreviewItem).join('');body.scrollTop=0;
+     confirm.textContent='Update '+caseLabel(review.length);
+   }catch(e){await recover(e);}
+   finally{busy=false;sync();if(current()&&review)back.focus();}
+ };
+ confirm.onclick=async()=>{
+   if(busy||!review)return;
+   busy=saving=true;error.textContent='';sync();
+   const items=review.map(item=>({...requestItem(item),preview_token:item.preview_token}));
+   try{
+     await api(url+'/repository-updates/confirm','POST',{items,confirm:true});
+   }catch(e){saving=false;await recover(e);busy=false;sync();return;}
+   for(const item of items)updates.delete(item.id);
+   dialog.close();toast(caseLabel(items.length)+' updated.');
+   try{await refresh();}catch(e){toast(e.message,true);}
+ };
+ busy=true;sync();
+ try{await check();}catch(e){error.textContent=e.message;}
+ finally{busy=false;sync();}
+}
 async function doAction(action, element) {
   if(action==='view-standard-history')return openCaseTimeline(element.dataset.id,element.dataset.through);
   if(action.startsWith('repo-'))return repositoryOperation(action);
   const {project,plan,task}=taskFormContext();
   if(!executionElementMatches(element))return;
-  if(action==='execution-folder'){const collapsed=collapsedExecutionFolders(task),path=element.dataset.path;if(collapsed.has(path))collapsed.delete(path);else collapsed.add(path);syncExecutionControls();return;}
-  if(action==='plan-case-versions'){
-    const dialog=repoDialog('Check Version · '+plan.name,'<p role="status">Checking…</p>');
-    const body=dialog.querySelector('.repo-view-content');
-    try{
-      const cases=await api('/api/plans/'+encodeURIComponent(plan.id)+'/case-versions');
-      if(context().plan?.id!==plan.id)return;
-      state.planVersionCheck={planId:plan.id,updates:new Map(cases.filter(c=>['Repository update available','Repository name update available'].includes(c.status)).map(c=>[c.id,c]))};
-      $('#plan-case-list').innerHTML=planCaseTable(plan);
-      syncCaseSelections();
-      body.innerHTML=cases.length?`<table><thead><tr><th>Test Case</th><th>Plan modified</th><th>Repository modified</th><th>Status</th></tr></thead><tbody>${cases.map(c=>`<tr><td>${escape(c.name)}</td><td>${escape(TaipeiTime.format(c.plan_modified))}</td><td>${escape(TaipeiTime.format(c.repository_modified))}</td><td>${escape(c.status)}${c.status==='Repository update available'?(c.history_complete?' · '+c.pending_count+' pending':' · Earlier changes not fully recorded'):''}</td></tr>`).join('')}</tbody></table>`:'<p>This Plan has no Test Cases.</p>';
-    }catch(error){body.textContent='';dialog.querySelector('[role=alert]').textContent=error.message;}
-    return;
-  }
+  if(action==='plan-case-versions')return openPlanVersionCheck(plan);
   if(action==='update-plan-case'){
     const checked=state.planVersionCheck;
     const item=checked?.planId===plan.id&&checked.updates.get(element.dataset.id);
@@ -2364,7 +2703,7 @@ async function doAction(action, element) {
       if(current?.sku_id&&!skus.some(s=>s.id===current.sku_id))selector.add(new Option(current.sku_id,current.sku_id));
       if(current)selector.value=current.sku_id||'';
       selector.required=showSku&&(!current||Boolean(current.sku_id));
-      name.value=current?current.name:skus.length?'':options.name;name.disabled=!current&&Boolean(skus.length);
+      name.value=current?current.name:skus.length?'':normalizedPlanName(options.name);name.disabled=!current&&Boolean(skus.length);
       $('#plan-create-error').textContent='';$('#plan-create-dialog').showModal();
       (skus.length?selector:name).focus();
     }finally{element.disabled=false;}
@@ -2481,13 +2820,12 @@ async function doAction(action, element) {
   else if(action==='inspect-source'){const result=await api('/api/repository/inspect','POST',{source:$('#case-form').elements.source.value});const old=currentSettings();state.definition.metadata=result.metadata;const settings=Object.fromEntries(Object.entries(result.metadata.parameters||{}).map(([k,s])=>[k,k in old?old[k]:s.default]));$('#case-form .fields').innerHTML=parameterFields(result.metadata,settings);state.dirty=true;toast('Editable fields refreshed. Save to apply this adaptation.');}
   else if(action==='scope'){state.tab='scope';await draw();}
   else if(action==='scope-all'||action==='scope-none'){state.scope=new Set(action==='scope-all'?plan.testcases.filter(c=>c.script_kind==='single').map(c=>c.id):[]);state.dirty=true;await draw();}
-  else if(action==='run'||action==='execution-run-one'){await startExecutionCases(task,action==='execution-run-one'?[element.dataset.id]:executionCases(task).filter(c=>c.selected&&c.script_kind==='single').map(c=>c.id));}
-  else if(action==='execution-select-all'||action==='execution-select-none'){await saveExecutionSelection(task,executionCases(task).filter(c=>c.script_kind==='single').map(c=>[c.id,action==='execution-select-all']));}
+  else if(action==='run'){await startExecutionCases(task,executionTree(task,plan).root.eligible.filter(c=>c.selected).map(c=>c.id));}
+  else if(action==='execution-select-none'){await saveExecutionSelection(task,executionCases(task).filter(c=>c.script_kind==='single').map(c=>[c.id,false]));}
   else if(action==='execution-report-preview'){const tc=task?.testcases.find(c=>c.id===element.dataset.id);if(!tc)return;if(!closeExecutionDialog())return;await ReportPreview.open({taskId:task.id,caseId:tc.id,taskName:task.name,caseName:tc.tc_name,opener:element});}
   else if(action==='execution-connection'){await TaskInfoDrawer.open(task.id,'connection');}
-  else if(['execution-scope','execution-parameters','execution-annotation','execution-log'].includes(action)){await openExecutionDialog(action.slice(10),element.dataset.id,element);}
-  else if(action==='execution-response'){const running=task.testcases.find(c=>c.status==='Running');if(running)await openExecutionDialog('log',running.id,element);}
-  else if(action==='execution-stop-one'){if(!task.execution_active||!task.testcases.some(c=>c.id===element.dataset.id&&c.status==='Running'))return;const current=await api('/api/tasks/'+task.id+'/execution');await api('/api/tasks/'+task.id+'/testcases/'+encodeURIComponent(element.dataset.id)+'/execution/stop','POST',{execution_token:current.execution_token,session_id:current.session_id});toast('Stop requested for this case. The next selected case will run after cleanup.');}
+  else if(['execution-scope','execution-parameters','execution-annotation'].includes(action)){await openExecutionDialog(action.slice(10),element.dataset.id,element);}
+  else if(action==='execution-response'){if(state.prompt&&state.activeTask===task.id){syncExecutionPreview(task,streamActivity?.caseId);$('.execution-log-pane [name=value]')?.focus();}}
   else if(action==='resume'){const current=await api(`/api/tasks/${task.id}/execution`);runTask(task.id,current.testcase_ids,current.execution_token,current.session_id).catch(e=>toast(e.message,true));}
   else if(action==='stop'){const current=await api(`/api/tasks/${task.id}/execution`);await api(`/api/tasks/${task.id}/execution/stop`,'POST',{execution_token:current.execution_token});toast('Stop requested. Waiting for the running Test Case to finish.');}
   else if(action==='report'){element.disabled=true;try{const response=await fetch(`/api/tasks/${element.dataset.id}/report`);if(!response.ok){const err=await response.json();throw Error(err.error||'Report generation failed.');}const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`BMC_Test_Report_${element.dataset.id}.zip`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Task report generated.');}finally{element.disabled=false;}}
@@ -2575,10 +2913,11 @@ async function submit(form) {
    const targetProject=state.projects.find(p=>p.id===form.dataset.projectId);
    if(!targetProject)throw Error('Project not found.');
    if(form.elements.sku_id.required&&!form.elements.sku_id.value)throw Error('Choose a SKU.');
-   const name=values.name.trim();
+   const name=normalizedPlanName(values.name);
+   form.elements.name.value=name;
    if(!name){form.elements.name.focus();throw Error('Enter a name.');}
    if(name.length>100)throw Error('Plan name must be 100 characters or fewer.');
-   if(targetProject.plans.some(p=>p.id!==form.dataset.planId&&p.name===name)){form.elements.name.focus();throw Error('A Plan with this name already exists. Please change the Plan name.');}
+   if(targetProject.plans.some(p=>p.id!==form.dataset.planId&&normalizedPlanName(p.name)===name)){form.elements.name.focus();throw Error('A Plan with this name already exists. Please change the Plan name.');}
    state.creatingPlan=true;
    try{
      let selectedId=form.dataset.planId;
@@ -2636,7 +2975,11 @@ async function submit(form) {
  }else if(form.id==='annotation-form'){
    await api(`/api/tasks/${task.id}/testcases/${state.caseId}/status`,'PATCH',{status:values.status,reason:values.reason});await api('/api/task_tc/annotate','POST',{task_id:task.id,testcase_id:state.caseId,bug_id:values.bug_id});state.dirty=false;await refresh();toast('Manual result saved. Execution logs retained.');
  }else if(form.id==='input-form'){
-   await api('/api/input','POST',{session_id:form.dataset.session,value:values.value});state.prompt=null;$('#input-slot').replaceChildren();toast('Response submitted.');
+   const prompt=state.prompt;
+   if(!prompt||form.executionPrompt!==prompt||!executionElementMatches(form))return;
+   await api('/api/input','POST',{session_id:prompt.session,value:values.value});
+   if(state.prompt===prompt){state.prompt=null;form.remove();updateExecutionLog();}
+   toast('Response submitted.');
  }
 }
 function inputForm(session,text){return `<form id="input-form" class="input-request" data-session="${escape(session)}"><label for="run-input" class="parameter-label">${escape(text)}</label><div class="actions"><input id="run-input" name="value" autocomplete="off" required><button class="primary">Submit response</button></div><p class="help">Execution waits here until you respond or stop it.</p></form>`;}
@@ -2674,14 +3017,15 @@ function updateRunningLabel(){
 setInterval(updateRunningLabel,1000);
 function stream(session,taskId,caseId) {
  const activity = {taskId,session,caseId,at:context().task?.activity?.session_id===session ? context().task.activity.at_ms : Date.now()};
- streamActivity = activity; return new Promise((resolve,reject)=>{
+ streamActivity = activity;
+ if(context().task?.id===taskId)syncExecutionPreview(context().task);
+ return new Promise((resolve,reject)=>{
  const source=new EventSource(`/api/stream/${session}`);let finished=false;
- source.onmessage=event=>{const msg=JSON.parse(event.data);if(msg.type==='end'){finished=true;source.close();updateExecutionLog();resolve();return;}if(msg.type==='heartbeat')return;activity.at=msg.activity_at_ms || Date.now();if(msg.type==='input_resolved'){state.prompt=null;if(context().task?.id===taskId&&$('#input-slot'))$('#input-slot').replaceChildren();}
+ source.onmessage=event=>{const msg=JSON.parse(event.data);if(msg.type==='end'){finished=true;source.close();updateExecutionLog();resolve();return;}if(msg.type==='heartbeat')return;activity.at=msg.activity_at_ms || Date.now();if(msg.type==='input_resolved')state.prompt=null;
    if(msg.text||msg.error)state.log+=(msg.text||msg.error)+'\n';if(msg.type==='case_done')state.log+='Test Case: '+msg.result+'\n';
    if(msg.type==='input_required')state.prompt={session,text:msg.text};
    if(msg.type==='input_required'||msg.type==='input_resolved')updateExecutionLog();else scheduleExecutionLogUpdate();
-   if(msg.type==='input_required'&&context().task?.id===taskId&&!executionDialog&&!planCaseDialog){const running=context().task.testcases.find(c=>c.status==='Running');if(running)openExecutionDialog('log',running.id).catch(e=>toast(e.message,true));}
-   if(context().task?.id===taskId){const out=$('#log-output');if(out){out.textContent=TaipeiTime.logText(state.log);out.scrollTop=out.scrollHeight;}if(msg.type==='input_required'){state.prompt={session,text:msg.text};if($('#input-slot'))$('#input-slot').innerHTML=inputForm(session,msg.text);}}
+   if(msg.type==='input_required'&&context().task?.id===taskId&&!executionDialog&&!planCaseDialog)syncExecutionPreview(context().task,caseId);
  };
  source.onerror=()=>{if(finished)return; source.close();reject(Error('Live connection interrupted. Use Resume monitoring to reconnect to the active Task.'));};
  }); }
@@ -2690,7 +3034,7 @@ async function runTask(id,ids,token,session=null){
  try{
    if(session){state.log='';await stream(session,id,context().task?.testcases.find(c=>c.status==='Running')?.id);}
    for(const tcId of ids){const current=await api(`/api/tasks/${id}/execution`);if(!current.execution_active||current.stop_requested)break;if(current.completed_testcase_ids?.includes(tcId))continue;const summary=await api(`/api/tasks/${id}/summary`);const tc=summary.testcases.find(c=>c.id===tcId);if(!tc||tc.status==='Passed'||tc.status==='Failed'||tc.status==='C-PASS')continue;
-     const run=await api('/api/run','POST',{task_id:id,testcase_id:tcId,execution_token:token});state.log='';for(const view of Object.values(state.executionViews||{}))view.cases[id]=tcId;if(context().task?.id===id)state.caseId=tcId;await refresh();await stream(run.session_id,id,tcId);
+     const run=await api('/api/run','POST',{task_id:id,testcase_id:tcId,execution_token:token});streamActivity=null;state.log='';await refresh();await stream(run.session_id,id,tcId);
    }
    const current=await api(`/api/tasks/${id}/execution`);if(current.execution_active&&!current.session_id)await api(`/api/tasks/${id}/execution/finish`,'POST',{execution_token:token});
    toast('Task execution finished. Current results are available.');
@@ -2734,7 +3078,7 @@ document.addEventListener('input',event=>{
 });
 $('#plan-create-sku').addEventListener('change',event=>{
   const selector=event.target,name=$('#plan-create-name');
-  if(!selector.form.dataset.planId){name.disabled=!selector.value;name.value=selector.value?selector.selectedOptions[0].textContent:'';}
+  if(!selector.form.dataset.planId){name.disabled=!selector.value;name.value=selector.value?normalizedPlanName(selector.selectedOptions[0].textContent):'';}
   $('#plan-create-error').textContent='';state.dirty=true;
 });
 
@@ -2834,7 +3178,6 @@ document.addEventListener('change',event=>{const el=event.target;
  if(el.id==='execution-task-select'){
    const view=executionView();
    if(!discard()){el.value=view.active;return;}
-   if(view.task)view.cases[view.task.id]=state.caseId;
    view.active=el.value;view.task=null;state.caseId=null;state.dirty=false;
    saveExecutionView();
    $('#execution-panel').inert=true;
@@ -3079,7 +3422,12 @@ document.addEventListener('dragstart',event=>{
    const row=event.target.closest('[data-plan-case][draggable="true"]'),folder=event.target.closest('[data-plan-folder][draggable="true"]');
    if(!row&&!folder)return;if(!discard()){event.preventDefault();return;}state.dirty=false;
    const kind=row?'case':'folder',id=row?.dataset.planCase||folder.dataset.planFolder,selection=planSelectionData();
-   planDrag=(planSelection().has(kind+':'+id)&&(selection.case_ids.length+selection.folder_ids.length>1))?{kind:'batch',id,...selection,planId:context().plan.id}:{kind,id,planId:context().plan.id};
+   if((row||folder).getAttribute('aria-selected')==='true'){
+     if(planSelection().has('folder:')){event.preventDefault();return;}
+     if(selection.folder_ids.length===1&&!selection.case_ids.length)planDrag={kind:'folder',id:selection.folder_ids[0],planId:context().plan.id};
+     else if(!selection.folder_ids.length&&selection.case_ids.length===1)planDrag={kind:'case',id,planId:context().plan.id};
+     else planDrag={kind:'batch',id,...selection,planId:context().plan.id};
+   }else planDrag={kind,id,planId:context().plan.id};
   }
   event.dataTransfer.effectAllowed=planDrag.kind==='import'?'copy':'move';
   event.dataTransfer.setData('text/plain',JSON.stringify({kind:planDrag.kind,id:planDrag.id}));
@@ -3089,8 +3437,10 @@ document.addEventListener('dragstart',event=>{
   if(!row&&!folder)return;
   const kind=row?'case':'folder',id=row?.dataset.repositoryId||folder.dataset.folderNode;
   const selected=state.repositorySelection;
-  const dragSelection=selected?.has(kind+':'+id)&&(kind==='case'||selected.size>1);
-  repositoryDrag=(dragSelection||folder?.querySelector('.repository-batch-check')?.indeterminate)?{kind:'batch',...repositorySelectionData()}:{kind,id};
+  const selectedRow=(row||folder).getAttribute('aria-selected')==='true';
+  if(selectedRow&&selected.has('folder:'+state.repositoryFolders.find(f=>f.is_root)?.id)){event.preventDefault();return;}
+  repositoryDrag=selectedRow||folder?.querySelector('.repository-batch-check')?.indeterminate?{kind:'batch',...repositorySelectionData()}:{kind,id};
+  if(selectedRow&&repositoryDrag.folder_ids.length===1&&!repositoryDrag.case_ids.length)repositoryDrag={kind:'folder',id:repositoryDrag.folder_ids[0]};
   // Batch case order follows the displayed order, not checkbox click order.
   if(repositoryDrag.case_ids)repositoryDrag.case_ids=state.repository.filter(c=>repositoryDrag.case_ids.includes(c.id)).map(c=>c.id);
   event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',JSON.stringify(repositoryDrag));
@@ -3213,6 +3563,10 @@ $('#repository-file-picker').addEventListener('change',async event=>{
   finally{state.repositoryImporting=false;picker.value='';render();dialog.querySelector('[data-import-close]').disabled=false;}
 });
 $('#plan-create-dialog').addEventListener('cancel',event=>{if(state.creatingPlan)event.preventDefault();else state.dirty=false;});
+window.addEventListener('resize',()=>{
+ const dialog=$('#plan-import-workspace-dialog[open]');
+ if(dialog)sizeImportPlanTitle(dialog);
+});
 window.addEventListener('hashchange',()=>navigate().catch(e=>toast(e.message,true)));
 window.addEventListener('beforeunload',event=>{if(state.dirty||state.repositoryImporting){event.preventDefault();event.returnValue='';}});
 async function selectFloatingCase(row){
@@ -3253,10 +3607,6 @@ function schedulePlanListSize(){
 new MutationObserver(schedulePlanListSize).observe(document.getElementById('workspace'),{childList:true,subtree:true});
 new ResizeObserver(schedulePlanListSize).observe(document.getElementById('workspace'));
 window.addEventListener('resize',schedulePlanListSize);
-window.addEventListener('resize',()=>{
- const dialog=$('#plan-import-workspace-dialog[open]');
- if(dialog)sizeImportPlanTitle(dialog);
-});
 schedulePlanListSize();
 
 // Scroll events do not bubble. Capture them for nested panes and the viewport.

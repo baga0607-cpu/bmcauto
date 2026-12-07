@@ -50,7 +50,7 @@ def execute(config, emit, receive):
                                log=log, case_settings=settings)
                 emit({'type': 'case_start', 'case_name': name})
                 try:
-                    sc.execute_script(config['root'], config['module'], client, context, settings.get('preset'))
+                    sc.execute_script(config['root'], config['module'], client, context)
                     verdict = {'PASS':'PASS', 'BLOCK':'BLOCK', 'CP':'C-PASS', 'C-PASS':'C-PASS'}.get(context.get('_tc_status'), 'FAIL')
                     emit({'type': 'case_done', 'case_name': name, 'result': verdict})
                 except Exception as error:

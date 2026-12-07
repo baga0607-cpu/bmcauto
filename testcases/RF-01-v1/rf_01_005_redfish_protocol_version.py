@@ -1,5 +1,7 @@
 TEST_CASE = {
-    "modified_at": "2026-11-27T15:33:42.839835+08:00",
+    "modified_at": "2026-12-07T14:15:13.109785+08:00",
+    "modify_from": "2026-12-07T09:48:52.703875+08:00",
+    "change_summary": ["Remove the estimated test duration from case metadata."],
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.6 (RedfishVersion format)."
@@ -10,7 +12,7 @@ TEST_CASE = {
     "test_method": [
         {
             "step_number": 1,
-            "step": "Read the expected RedfishVersion from the preset, or ask the tester if it is blank.",
+            "step": "Read the expected RedfishVersion from the Plan parameter, or ask the tester if it is blank.",
             "checkpoints": {
                 "tester_supplied_expected_version": {
                     "expected": "Verify that a nonblank expected version string was supplied."
@@ -63,7 +65,7 @@ TEST_CASE = {
     ],
     "automation": "semi_automatic",
     "parameters": {
-        "preset": {
+        "expected_redfish_version": {
             "type": "string",
             "default": "",
             "label": "- Expected RedfishVersion\n- Find RedfishVersion from 1BMC release note; the keyword is 'Redfish Specification <version> alignment'"
@@ -177,12 +179,12 @@ def _evaluate(flow):
     settings = getattr(flow.ctx, 'parameters', {})
     if not isinstance(settings, dict):
         return flow.finish('Error', 'Plan case_settings must be a dictionary', observations)
-    expected = settings.get('preset', '')
-    source = 'preset'
+    expected = settings.get('expected_redfish_version', '')
+    source = 'Plan parameter'
     if expected is None or (isinstance(expected, str) and (not expected.strip())):
         source = 'interactive'
         try:
-            expected = input(TEST_CASE["parameters"]["preset"]["label"] + "\n")
+            expected = input(TEST_CASE["parameters"]["expected_redfish_version"]["label"] + "\n")
         except EOFError:
             expected = ''
     observations['expected_version_source'] = source
@@ -286,6 +288,6 @@ def run(ctx):
         return _evaluate(_Steps(ctx, stack))
 
 
-def execute(client, context=None, preset=None):
-    from case_v1_context import execute_case
-    return execute_case(TEST_CASE, run, context, preset, CaseFailure)
+def execute(client, context=None):
+    from case_v1_context import run_case
+    return run_case(TEST_CASE, run, context, CaseFailure)

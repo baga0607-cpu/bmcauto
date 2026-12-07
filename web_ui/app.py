@@ -335,18 +335,6 @@ def get_projects():
 # ============================================================================
 # V9 新增：create_plan API（前端 newPlan() 呼叫此端點取得 UUID plan_id）
 # ============================================================================
-def validate_plan_name(session, project_id, name, exclude_id=None):
-    name = (name or '').strip()
-    if not name:
-        raise ps.StateError('Enter a name.')
-    duplicate = session.query(ProjectPlan).filter(ProjectPlan.project_id == project_id, ProjectPlan.name == name)
-    if exclude_id:
-        duplicate = duplicate.filter(ProjectPlan.id != exclude_id)
-    if duplicate.first():
-        raise ps.StateError('A Plan with this name already exists.', 409)
-    return name
-
-
 @app.route("/api/create_plan", methods=["POST"])
 def create_plan():
     data = request.json
@@ -359,7 +347,7 @@ def create_plan():
         proj = session.query(Project).filter_by(name=project_name).first()
         if not proj:
             return jsonify({"error": f"Project '{project_name}' not found"}), 404
-        plan_name = validate_plan_name(session, proj.id, plan_name)
+        plan_name = ps.validate_plan_name(session, proj.id, plan_name)
         new_plan_id = str(uuid.uuid4())
         new_plan = ProjectPlan(
             id=new_plan_id,
@@ -468,9 +456,9 @@ def rename_plan():
             return jsonify({"error": f"Plan '{old_plan_name}' not found in project '{project_name}'"}), 404
             
         plan_history.watch(session, plan.id, 'Rename Plan')
-        plan.name = validate_plan_name(session, proj.id, new_plan_name, plan.id)
+        plan.name = ps.validate_plan_name(session, proj.id, new_plan_name, plan.id)
         session.commit()
-        return jsonify({"status": "ok", "plan_id": plan.id, "new_name": new_plan_name})
+        return jsonify({"status": "ok", "plan_id": plan.id, "new_name": plan.name})
     except Exception as e:
         session.rollback()
         return jsonify({"error": str(e)}), getattr(e, "code", 500)
@@ -701,7 +689,7 @@ def patch_plan(plan_id):
         if "sku_id" in data and data["sku_id"] != tm.plan_sku(session, plan):
             tm.bind_plan_sku(session, plan, data["sku_id"])
         if "name" in data:
-            plan.name = validate_plan_name(session, plan.project_id, data["name"], plan.id)
+            plan.name = ps.validate_plan_name(session, plan.project_id, data["name"], plan.id)
 
         if "category_order" in data:
             category_order = data["category_order"]
@@ -1203,6 +1191,10 @@ sc.register(app, globals())
 import project_information
 project_information.register(app, globals())
 tm.register(app, globals())
+with DbSession() as plan_name_session:
+    ps.begin_write(plan_name_session)
+    ps.migrate_plan_names(plan_name_session)
+    plan_name_session.commit()
 
 if __name__ == "__main__":
     print("=" * 60)

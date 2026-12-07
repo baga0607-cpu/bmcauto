@@ -8,7 +8,7 @@ Source: testcases/redfish/rf_01_013_local_schema_file_endpoint.py.
 
 Automatic, parameters={}, Task connection settings and fixed 15-second request timeout. GET only; no DUT changes or restoration is required.
 
-Read ServiceRoot and use its advertised JsonSchemas link. Read collection pages and member descriptors, then collect actual Location[].Uri values. Do not guess the collection URI, filenames or a /Schemas/ equivalent. No product-document URI list was supplied, so this implementation uses DUT declarations only; it does not introduce editable presets.
+Read ServiceRoot and use its advertised JsonSchemas link. Read collection pages and member descriptors, then collect actual Location[].Uri values. Do not guess the collection URI, filenames or a /Schemas/ equivalent. No product-document URI list was supplied, so this implementation uses DUT declarations only; it does not introduce editable parameters.
 
 The location model was checked against the fixed [JsonSchemaFile.v1_1_5 definition](https://redfish.dmtf.org/schemas/v1/JsonSchemaFile.v1_1_5.json). PublicationUri is recorded as excluded publication evidence. Archive-only declarations are explicitly unverified; archives are not extracted or used to invent individual endpoints. An external address in the local Uri field is reported as an unusable local declaration. Unsupported/ambiguous filename extensions prevent complete verification.
 

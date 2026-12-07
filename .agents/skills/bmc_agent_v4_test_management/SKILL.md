@@ -7,7 +7,7 @@ description: Use when modifying BMC Agent v4 Plan folders, TC import/export, Tas
 
 Last updated: 2026-10-07
 
-2026-10-07 amendment: read `docs/superpowers/specs/2026-10-07-single-file-case-design.md` and `docs/status/2026-10-07-workbench-ui.md`. The user's later decision completely retires step editing and execution, superseding earlier compatibility. Existing records and evidence remain readable. `web_ui/single_case.py` owns Repository and independent Plan copies. Plan-specific adaptations do not bump source generations. Only the Running TC's Python source/settings are locked; structural Plan changes retain the Plan lock. Tasks execute server-resolved Plan definitions and cannot override presets.
+2026-10-07 amendment: read `docs/superpowers/specs/2026-10-07-single-file-case-design.md` and `docs/status/2026-10-07-workbench-ui.md`. The user's later decision completely retires step editing and execution, superseding earlier compatibility. Existing records and evidence remain readable. `web_ui/single_case.py` owns Repository and independent Plan copies. Plan-specific adaptations do not bump source generations. Only the Running TC's Python source/settings are locked; structural Plan changes retain the Plan lock. Tasks execute server-resolved Plan definitions and cannot override Plan parameter values.
 
 ## Read first
 

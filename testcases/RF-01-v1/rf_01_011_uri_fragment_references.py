@@ -1,5 +1,7 @@
 TEST_CASE = {
-    "modified_at": "2026-11-27T15:33:42.839835+08:00",
+    "modified_at": "2026-12-07T14:15:13.219258+08:00",
+    "modify_from": "2026-12-07T09:48:52.724515+08:00",
+    "change_summary": ["Remove the estimated test duration from case metadata."],
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.1 (fragment references)",
@@ -630,6 +632,6 @@ def run(ctx):
         return _evaluate(_Steps(ctx, stack))
 
 
-def execute(client, context=None, preset=None):
-    from case_v1_context import execute_case
-    return execute_case(TEST_CASE, run, context, preset, CaseFailure)
+def execute(client, context=None):
+    from case_v1_context import run_case
+    return run_case(TEST_CASE, run, context, CaseFailure)

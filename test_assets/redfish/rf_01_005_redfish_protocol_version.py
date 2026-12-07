@@ -3,7 +3,9 @@ import re
 from urllib.parse import urljoin, urlsplit
 
 TEST_CASE = {
-    "modified_at": "2026-11-26T05:00:54.277898+00:00",
+    "modified_at": "2026-12-04T17:09:37.039131+08:00",
+    "modify_from": "2026-11-26T05:00:54.277898+00:00",
+    "change_summary": ["Read the expected Redfish version from its named Plan parameter; keep prompting when blank."],
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.6 (RedfishVersion format)."
@@ -15,7 +17,7 @@ TEST_CASE = {
         {
             "step_number": 1,
             "type": "Action",
-            "step": "Read the expected RedfishVersion from the preset, or ask the tester if it is blank.",
+            "step": "Read the expected RedfishVersion from the Plan parameter, or ask the tester if it is blank.",
             "checkpoints": {
                 "tester_supplied_expected_version": {
                     "expected": "Verify that a nonblank expected version string was supplied."
@@ -72,7 +74,7 @@ TEST_CASE = {
     ],
     "automation": "semi_automatic",
     "parameters": {
-        "preset": {
+        "expected_redfish_version": {
             "type": "string",
             "default": "",
             "label": "Expected RedfishVersion (blank: ask during execution)"
@@ -243,7 +245,7 @@ def _origin(url):
             value.port or (443 if value.scheme == "https" else 80))
 
 
-def execute(client, context=None, preset=None):
+def execute(client, context=None):
     """Use Task connection settings, not global YAML or client private APIs."""
     if not isinstance(context, dict):
         raise RuntimeError("BMCAgent did not supply a dictionary execution context")
@@ -256,8 +258,8 @@ def execute(client, context=None, preset=None):
     settings = context.get("case_settings", {})
     if not isinstance(settings, dict):
         return _finish(context, "Error", "Plan case_settings must be a dictionary", evidence, observations)
-    expected = preset if preset is not None else settings.get("preset", "")
-    source = "preset"
+    expected = settings.get("expected_redfish_version", "")
+    source = "Plan parameter"
     if expected is None or (isinstance(expected, str) and not expected.strip()):
         source = "interactive"
         # Keep platform interruption exceptions intact; the runner owns Stop handling.

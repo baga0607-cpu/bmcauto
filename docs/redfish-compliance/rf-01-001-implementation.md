@@ -12,7 +12,7 @@ Latest metadata decision: retain description and replace top-level test_method/c
 
 Task configuration impact verified from current local BMCAgent/web_ui/app.py and task_environment.py: execution reads task.environment_config, normalizes it and supplies redfish, console_server, dut_console and dut_os in context. Plan parameters remain in case_settings. The case reads no global YAML and uses Task redfish credentials, host and verify_ssl. Changing a Task environment marks prior results for retest.
 
-The case declares literal TEST_CASE and execute(client, context=None, preset=None). Fixed protocol expectations: GET /redfish, final HTTP 200, JSON object, string v1 exactly /redfish/v1/. Per user decision, parameters is empty and HTTP request timeout is fixed at 15 seconds, independent of case_settings. This is an HTTP timeout, not a tester-input timer. Fully automatic.
+The case declares literal TEST_CASE and execute(client, context=None). Fixed protocol expectations: GET /redfish, final HTTP 200, JSON object, string v1 exactly /redfish/v1/. Per user decision, parameters is empty and HTTP request timeout is fixed at 15 seconds, independent of case_settings. This is an HTTP timeout, not a tester-input timer. Fully automatic.
 
 The SDK get path automatically follows redirects. This case therefore uses requests with Task settings and logs raw response evidence to stdout/Task result log. It does not use private SDK interfaces. It does not populate the platform dedicated API log through WebLoggingRedfishClient; a future public raw-request/evidence API would unify logging. Runner pre-login remains a dependency: if that fails, the case cannot execute. No platform code changed.
 

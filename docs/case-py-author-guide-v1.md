@@ -4,7 +4,7 @@
 
 每個 Case 交付一份 Python 測試程式。除非另有指定，檔名使用「案例編號＋測試名稱」，以小寫英文字母、數字與底線組成，副檔名為 `.py`。例如，RF-01-001 的 Version Discovery Endpoint 使用 `rf_01_001_version_discovery_endpoint.py`。檔案開頭的 `TEST_CASE` 讓審閱者在執行前讀完整個測試流程；BMCAgent 從字典外的 `run(ctx)` 開始執行。整份 Python 使用英文，包括名稱、註解、docstring、測試字串、觀察、Note 與例外訊息。Case ID 由平台建立。
 
-**先選對執行環境。** 下文的範本是 v1 作者介面設計。正式版目前仍檢查 `execute(client, context=None, preset=None)`。本機 RF-01-002 prototype 已能執行 `run(ctx)`，但工具方法與設定鍵仍有差異，詳見文末對照。[正式匯入器](../web_ui/single_case.py)
+**先選對執行環境。** 下文的範本是 v1 作者介面設計。正式版目前仍檢查 `execute(client, context=None)`。本機 RF-01-002 prototype 已能執行 `run(ctx)`，但工具方法與設定鍵仍有差異，詳見文末對照。[正式匯入器](../web_ui/single_case.py)
 
 作者選擇測試路徑、執行步驟、設定判定條件並回報觀察。BMCAgent 管理連線、提供通訊事實，並把證據保存到對應的步驟或 Checkpoint。
 
@@ -63,6 +63,7 @@ def run(ctx):
 | 欄位 | 何時填寫 | 內容 |
 |---|---|---|
 | `name` | 必填 | 英文顯示名稱。 |
+| `parameters` | 有可調整參數時填寫 | 每個鍵描述用途（例如 `expected_redfish_version`），宣告 `type`、`default` 與顯示用的 `label`。Plan 保存各自的值，執行時由 `ctx.parameters` 讀取。 |
 | `automation` | 新建 Case 必填 | 依測試方法需要的人員參與程度，填 `automatic`、`semi_automatic` 或 `manual`。 |
 | `description` | 必填 | 英文測試目的。報告會印出這段內容。 |
 | `created_at`、`modified_at` | 兩者必填 | 作者填寫台北時間，以含 `+08:00` 的 ISO 8601 字串保存。新建來源檔時兩者相同。直接編輯來源檔時，保留 `created_at` 並更新 `modified_at`。從 Repository 複製到 Plan 或在 Plan 之間複製時沿用來源時間。 |
@@ -73,7 +74,9 @@ def run(ctx):
 
 ### Case History 與 Replace
 
-Import 建立新的 Repository ID，即使案例名稱相同也各自保存歷史。更新既有案例時，選取原案例並使用 Replace。作者在來源檔填寫以下欄位，平台會顯示唯讀摘要與差異供上傳者確認。
+Import 建立新的 Repository ID，即使案例名稱相同也各自保存歷史。更新既有案例時，使用 Repository 的 Replace，可一次選取多個 `.py`。批次比對採用各檔案的 `TEST_CASE.name`。若有同名案例，可先在 Repository 選取目標案例來縮小比對範圍。若此次修訂要更名，請單獨選取原案例及其新版檔案。
+
+送出前可逐檔核對目標、目前版本、來源基底、新版時間、修改摘要及差異。全部通過後按一次 Replace。任一檔案比對失敗或預覽後版本有變動時，整批取消寫入。成功後，每支案例都可在 Case History 與 Activity Log 查到此次更新。
 
 | 欄位 | 填寫方式 |
 |---|---|
@@ -108,7 +111,7 @@ BMCAgent 所有頁面、歷程與報告的時戳一律換算為台北時間（As
 | 值 | 填寫條件 | 例子 |
 |---|---|---|
 | `automatic` | 共用 Task Connection 就緒後，程式可自行取得資料、執行及判定。 | RF-01-002 依已宣告的條件驗證 Service Root。測試者事先填 BMC IP 與帳密不影響此分類。 |
-| `semi_automatic` | 程式執行部分或大部分測試，方法還需要人員提供 Case 專用參數或預期值，或在執行中操作、觀察、回答問題。 | RF-01-005 由測試者提供預期 RedfishVersion，即使預先填好 preset，仍為半自動。 |
+| `semi_automatic` | 程式執行部分或大部分測試，方法還需要人員提供 Case 專用參數或預期值，或在執行中操作、觀察、回答問題。 | RF-01-005 由測試者提供預期 RedfishVersion，即使預先填好預期版本，仍為半自動。 |
 | `manual` | 人員負責操作、觀察並判定。 | 人員操作實體面板、查看燈號並自行判定。現行平台接受此分類，專屬手動工作流程尚未定義。 |
 
 自 2026-11-24 起，v1 作者規則正式啟用：每份新版 `TEST_CASE` 都必須明列上表三值之一。省略欄位、填空值或填 `unclassified` 均不符合 v1。現行匯入器對省略欄位仍會回退為 Unclassified，這是平台驗證與 v1 規則的差異。[現行分類定義](status/2026-10-29-case-floating-tools.md)
@@ -253,13 +256,13 @@ Judgement: COMPLETED
 
 | 環境 | 作者目前可以依賴的行為 |
 |---|---|
-| 現行正式版 | 匯入器讀取字面值 `TEST_CASE` 並檢查 `execute(client, context=None, preset=None)`。RF-01-002 與 RF-01-012 均透過此入口使用 `ReportedCase` 與 `RedfishRoute`，現行寫法見下表。 |
+| 現行正式版 | 匯入器讀取字面值 `TEST_CASE` 並檢查 `execute(client, context=None)`。RF-01-002 與 RF-01-012 均透過此入口使用 `ReportedCase` 與 `RedfishRoute`，現行寫法見下表。 |
 | 本機 RF-01-002 prototype | 已用真實 Task Connection 驗證 `run(ctx)`、`ctx.step(n)`、`step.get(...)`、`step.check(key, passed, expected, actual)`、`step.record(value)`、JSONL、易讀 log 與三欄 HTML。該版路徑使用 `task.connection.host`，GET 工具內建 15 秒 timeout 與同來源重新導向處理。 |
 | v1 作者介面 | 本指南採用具名 LAN port、每次請求的認證／重新導向／timeout 選項，以及明確的 Checkpoint 判定。示例方法名稱供新版實作對齊。 |
 
 ### RF-01-002 現行寫法對照
 
-現行單檔 Case 從 `execute(client, context=None, preset=None)` 建立 `report = ReportedCase(context, TEST_CASE, CaseFailure)`。早期 prototype 從 `run(ctx)` 進入，使用 `ctx.step(n)`、`step.get(...)`、`step.check(key, passed, ...)` 與 `step.record(value)`。下表對照現行來源中的呼叫。[RF-01-002 現行可執行來源](../test_assets/redfish/rf_01_002_service_root_endpoint.py)
+現行單檔 Case 從 `execute(client, context=None)` 建立 `report = ReportedCase(context, TEST_CASE, CaseFailure)`。早期 prototype 從 `run(ctx)` 進入，使用 `ctx.step(n)`、`step.get(...)`、`step.check(key, passed, ...)` 與 `step.record(value)`。下表對照現行來源中的呼叫。[RF-01-002 現行可執行來源](../test_assets/redfish/rf_01_002_service_root_endpoint.py)
 
 | 操作 | 現行 RF-01-002 的寫法 |
 |---|---|

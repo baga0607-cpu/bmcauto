@@ -4,7 +4,9 @@ import re
 from urllib.parse import urljoin
 
 TEST_CASE = {
-    "modified_at": "2026-11-26T05:00:54.277898+00:00",
+    "modified_at": "2026-12-04T17:09:37.029148+08:00",
+    "modify_from": "2026-11-26T05:00:54.277898+00:00",
+    "change_summary": ["Use the named Plan parameter interface. Test steps and verdicts are unchanged."],
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.6",
@@ -109,7 +111,7 @@ def _safe(value):
     return value
 
 
-def execute(client, context=None, preset=None):
+def execute(client, context=None):
     """Use Task connection settings and keep typed method evidence in the Log."""
     if not isinstance(context, dict):
         raise RuntimeError("BMCAgent did not supply a dictionary execution context")

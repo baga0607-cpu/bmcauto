@@ -19,7 +19,7 @@ await page.route('http://controls.test/**',async route=>{
  else if(pathname.endsWith('/logs'))data={log_text:task.testcases.find(c=>c.id===pathname.split('/')[5]).log_text};
  else if(pathname.endsWith('/settings'))data={host:'https://fixture.invalid',username:'fixture'};
  else if(pathname.endsWith('/definition')){if(method==='PUT'&&conflict){await route.fulfill({status:409,json:{error:'Parameters changed in another window.'}});return;}data={source:'TEST_CASE = {}',metadata:{parameters:{timeout:{type:'integer',default:5},enabled:{type:'boolean',default:false}}},settings:{timeout:5,enabled:false},settings_revision:12};}
- else if(pathname.startsWith('/api/task_testcases/')){task.testcases.find(c=>c.id===pathname.split('/').at(-1)).selected=body.selected;}
+ else if(pathname.endsWith('/selection')){for(const [id,selected] of Object.entries(body.changes))task.testcases.find(c=>c.id===id).selected=selected;}
  else if(pathname.endsWith('/execution/start')){selection=body.testcase_ids;task.execution_active=true;stopped=false;completed=[];for(const c of task.testcases)if(selection.includes(c.id))c.status='TBD';data={execution_token:'token'};}
  else if(pathname==='/api/run'){a.testcases.find(c=>c.id===body.testcase_id).status='Running';session='session';data={session_id:session};}
  else if(pathname.includes('/testcases/')&&pathname.endsWith('/execution/stop')){const row=a.testcases.find(c=>c.id===pathname.split('/')[5]);assert.equal(body.session_id,session);assert.equal(row.status,'Running');row.status='TBD';completed.push(row.id);session=null;}
@@ -32,9 +32,12 @@ await page.route('http://controls.test/**',async route=>{
 });
 await page.goto('http://controls.test/#/execution');await page.locator('.execution-case-row').first().waitFor();
 
-await page.locator('[data-execution-case=c0] [data-action=execution-run-one]').click();
+await Promise.all([page.waitForResponse(r=>r.url().endsWith('/selection')),page.locator('[data-execution-case=c0]').click()]);
+await page.locator('.execution-toolbar [data-action=run]').click();
 await page.waitForFunction(()=>window.streams.length===1);
-await page.locator('[data-execution-case=c0] [data-action=execution-log]').click();
+await page.locator('.execution-log-pane').waitFor();
+await page.locator('[data-execution-case=c1]').focus();
+assert.equal(await page.locator('[data-execution-log-case]').textContent(),cases[0].tc_name);
 // Match the incident's 75,483 lines / ~4.6 MB without retaining DUT evidence.
 const log=Array.from({length:75483},(_,i)=>'Record '+i+' '+'.'.repeat(48)).join('\n');
 const result=await Promise.race([page.evaluate(async log=>{
@@ -55,12 +58,25 @@ const [download]=await Promise.all([page.waitForEvent('download'),page.locator('
 assert.equal(fs.readFileSync(await download.path(),'utf8'),log+'\n');
 cases[0].log_text=log+'\n';cases[0].status='Passed';session=null;
 await page.evaluate(()=>window.streams[0].onmessage({data:JSON.stringify({type:'end'})}));
-await page.waitForFunction(()=>!document.querySelector('[data-run]').disabled);
-await page.keyboard.press('Escape');await page.locator('[data-execution-case=c0] [data-action=execution-log]').click();
+await page.waitForFunction(()=>document.querySelector('.execution-toolbar [data-action=run]') && !document.querySelector('.execution-toolbar [data-action=run]').disabled);
+assert.equal(await page.locator('[data-execution-log-case]').textContent(),cases[0].tc_name);
+await page.locator('[data-execution-case=c1]').focus();
+await page.waitForFunction(()=>document.querySelector('[data-execution-log]')?.textContent==='Evidence 1');
+await page.locator('[data-execution-case=c0]').focus();
 await page.waitForFunction(()=>document.querySelector('[data-execution-log]')?.textContent.length===65536);
-await page.keyboard.press('Escape');await page.locator('[data-execution-case=c1] [data-action=execution-log]').click();
+const savedTail=await page.locator('[data-execution-log]').innerText();
+await page.locator('[data-execution-log-previous]').click();
+const earlier=await page.locator('[data-execution-log]').innerText();
+assert.ok(earlier.length>0 && earlier.length<=65536);
+assert.notEqual(earlier,savedTail);
+assert.ok(log.includes(earlier));
+await page.locator('[data-execution-log-next]').click();
+assert.equal(await page.locator('[data-execution-log]').innerText(),savedTail);
+const [savedDownload]=await Promise.all([page.waitForEvent('download'),page.locator('[data-execution-export]').click()]);
+assert.equal(fs.readFileSync(await savedDownload.path(),'utf8'),log+'\n');
+await page.locator('[data-execution-case=c1]').focus();
 await page.waitForFunction(()=>document.querySelector('[data-execution-log]')?.textContent==='Evidence 1');
 assert.equal(await page.locator('[data-execution-log-notice]').isVisible(),false);
-assert.deepEqual(errors,[]);console.log('PASS: large live/saved logs, responsive heartbeat, full export, completion, dialog switching',result);
+assert.deepEqual(errors,[]);console.log('PASS: large live/saved logs, responsive heartbeat, full export, completion, preview switching',result);
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

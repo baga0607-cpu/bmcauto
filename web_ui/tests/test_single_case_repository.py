@@ -57,6 +57,20 @@ class SingleCaseRepositoryTest(unittest.TestCase):
     def definition(self, tc, plan='a'):
         return self.client.get(f'/api/plans/{plan}/testcases/{tc["id"]}/definition').get_json()
 
+    def test_summary_ignores_retired_estimate_in_existing_cases(self):
+        legacy = self.add_case()
+        self.repository = self.client.post('/api/repository/testcases', json={'source': SOURCE.replace(
+            "'name': 'Service entry'", "'name': 'Timed case', 'Estimate_Duration': 1.922")}).get_json()
+        timed = self.add_case()
+        with self.Session() as session:
+            ps.replace_scope(session, 'task1', [legacy['id'], timed['id']])
+            session.commit()
+        result = self.client.get('/api/tasks/task1/summary').get_json()
+        self.assertEqual({c['id'] for c in result['testcases']}, {legacy['id'], timed['id']})
+        for case in result['testcases']:
+            self.assertIn('duration_ms', case)
+            self.assertNotIn('estimate_duration_seconds', case)
+
     def update(self, tc, data, plan='a'):
         return self.client.put(f'/api/plans/{plan}/testcases/{tc["id"]}/definition', json=data)
 
@@ -344,12 +358,13 @@ class SingleCaseRepositoryTest(unittest.TestCase):
     def test_execute_reads_plan_file_each_time(self):
         tc=self.add_case(); paths=[]
         client=SimpleNamespace(get=lambda path: paths.append(path))
-        context={'case_settings':{'expected':200}}
+        context={'case_settings':{'expected':200, 'preset':'first'}}
         with self.Session() as s:
             case=s.get(TestCase,tc['id']); module=case.script_path+'.case'
-        sc.execute_script(str(self.root),module,client,context,'first')
+        sc.execute_script(str(self.root),module,client,context)
         self.update(tc,dict(source=SOURCE.replace('client.get(preset)',"client.get('adapted')"),settings={'preset':'new','expected':200},settings_revision=0))
-        sc.execute_script(str(self.root),module,client,context,'second')
+        context['case_settings']['preset'] = 'second'
+        sc.execute_script(str(self.root),module,client,context)
         self.assertEqual(paths,['first','adapted'])
 
     def test_rerun_clears_retest_only_when_completed(self):

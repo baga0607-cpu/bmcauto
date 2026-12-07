@@ -38,13 +38,13 @@ ROOT_URI = "/redfish/v1/"
 
 
 class AuthorCaseTest(unittest.TestCase):
-    def run_case(self, number, routes, expected):
+    def run_case(self, number, routes, expected, version="1.20.0"):
         path = ROOT / CASE_FILENAMES[number]
         definition = metadata(path.read_text(encoding="utf-8"))
         case = runpy.run_path(str(path))
         self.assertTrue(callable(case["run"]))
         logger = CaseLog(io.StringIO(), lambda e: None)
-        context = {"log": logger, "redfish": {"host": "https://bmc.invalid"}}
+        context = {"case_settings": {"expected_redfish_version": version} if number == 5 else {}, "log": logger, "redfish": {"host": "https://bmc.invalid"}}
 
         def get(session, url, **options):
             self.assertEqual(urlsplit(url).netloc, "bmc.invalid")
@@ -54,7 +54,7 @@ class AuthorCaseTest(unittest.TestCase):
         with patch.object(socket.socket, "connect", side_effect=AssertionError("Network disabled")), \
              patch.object(requests.Session, "get", get):
             try:
-                case["execute"](None, context, preset="1.20.0")
+                case["execute"](None, context)
             except case["CaseFailure"]:
                 self.assertEqual(expected, "Fail")
         result = context["case_result"]
@@ -85,6 +85,11 @@ class AuthorCaseTest(unittest.TestCase):
         for number, routes in inputs.items():
             with self.subTest(case=number):
                 self.run_case(number, routes, "Pass")
+
+    def test_blank_version_prompts_the_tester(self):
+        with patch("builtins.input", return_value="1.16.0") as prompt:
+            self.run_case(5, {ROOT_URI: reply({"RedfishVersion": "1.16.0"})}, "Pass", version="")
+        prompt.assert_called_once()
 
     def test_conditional_acceptance(self):
         path = ROOT_URI + "openapi.yaml"

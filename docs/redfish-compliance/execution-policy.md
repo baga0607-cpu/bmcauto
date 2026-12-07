@@ -8,14 +8,11 @@
 
 ## 自動化分類
 
-2026-10-15 補充定義：只要 .py 提供可在 Test Plan 改動的 Parameters／Preset，即為半自動，即使執行時不需詢問或使用預設值亦同。既有「有互動分支即為半自動」規則繼續適用。全自動必須同時沒有 Plan 可編輯參數且所有分支全程自動。Task 連線環境設定不屬於此處測項宣告的 Parameters／Preset。
+作者依測試方法需要的人員參與程度設定 `automation`。[Case 作者指南](../case-py-author-guide-v1.md)
 
-RF-01-001 最初可編輯 request_timeout 時屬半自動；目前 parameters={}、逾時固定15秒且無互動分支，屬全自動。這是分類政策，不代表 BMCAgent UI 已實作自動識別。
-
-- 全自動：齒輪標記；沒有 Test Plan 可編輯 Parameters／Preset，且所有執行分支均全程自動，才能分類為全自動，可由使用者安排先執行。
-- 半自動：板手標記；有 Test Plan 可編輯 Parameters／Preset，或有需要測試者互動的能力或分支，任一成立即為半自動。分類依測項能力固定，不隨當次 preset 是否填寫而改變。
-- 互動詢問未回答則持續等待，不設 timer／timeout。RF-01-005 預期版本 preset 未填時詢問；空白提交代表仍未提供版本，Fail 理由為「Tester未提供版本號碼」。尚在等待不視為已完成或自動判 Fail。
-- RF-01-005 固定為半自動；preset 已填雖可免除當次互動，仍顯示板手。其餘獨立測項以全自動為設計目標，實作若加入任何互動分支，必須標為半自動。
+- 全自動 `automatic` 使用齒輪圖示。Task Connection 就緒後，程式能自行執行並判定。若內建路徑已適用，提供可選的 Plan 路徑覆寫仍可歸類為全自動。RF-01-001 使用固定 15 秒的請求逾時，所有步驟均由程式完成。
+- 半自動 `semi_automatic` 使用扳手圖示。測試方法需要測試者提供專案專用條件、觀察或操作。RF-01-005 需要測試者依 release note 指定預期版本，因此預先填妥 `expected_redfish_version` 後仍屬半自動。
+- RF-01-005 讀取 Plan 的預期版本。值留白時才在執行中詢問，等待期間不設逾時。測試者提交空白時回報 Fail，原因為 `Tester did not provide a version number`。
 
 ## 狀態
 

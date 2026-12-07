@@ -67,7 +67,7 @@ class TaskEnvironmentTest(unittest.TestCase):
                 self.client.post('/api/tasks/'+tid+'/testcases/import',json={'testcases':[tc['id']]})
                 token=self.client.post('/api/tasks/'+tid+'/execution/start',json={'testcase_ids':[tc['id']]}).get_json()['execution_token']
                 with patch('case_client.ConsoleClient') as console:
-                    def execute(root,module,client,context,preset):
+                    def execute(root,module,client,context):
                         self.assertEqual(context['redfish']['host'],host)
                         self.assertEqual(context['console_server']['host'],'console-'+tid)
                         client._get_console_client()

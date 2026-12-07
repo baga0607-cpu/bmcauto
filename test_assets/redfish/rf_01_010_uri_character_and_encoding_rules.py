@@ -5,7 +5,9 @@ from collections import deque
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 TEST_CASE = {
-    "modified_at": "2026-11-26T05:00:54.277898+00:00",
+    "modified_at": "2026-12-04T17:09:37.040150+08:00",
+    "modify_from": "2026-11-26T05:00:54.277898+00:00",
+    "change_summary": ["Use the named Plan parameter interface. Test steps and verdicts are unchanged."],
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.1 (URI characters and percent encoding).",
@@ -403,7 +405,7 @@ def _has_page_cycle(edges):
 
 
 
-def execute(client, context=None, preset=None):
+def execute(client, context=None):
     """Inspect service-provided URI strings without synthesizing invalid requests."""
     if not isinstance(context, dict):
         raise RuntimeError("BMCAgent did not supply a dictionary execution context")

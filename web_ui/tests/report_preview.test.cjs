@@ -36,25 +36,32 @@ const {chromium}=require(process.env.BMC_PLAYWRIGHT_MODULE||'playwright');
   await page.goto('http://preview.test/#/execution');
   await page.locator('[data-action=execution-report-preview], [data-action=select-result]').first().waitFor();
   const local=await page.locator('.execution-case-row').count()>0;
-  if(!local)await page.locator('[data-action=select-result][data-id=c0]').click();
+  if(local)await page.locator('[data-execution-case=c0]').focus();
+  else await page.locator('[data-action=select-result][data-id=c0]').click();
   const opener=page.locator('[data-action=execution-report-preview][data-id=c0]');
   await opener.waitFor();
   if(local){
-   const actions=await page.locator('[data-execution-case=c0] [data-action]').evaluateAll(bs=>bs.map(b=>b.dataset.action));
-   assert.equal(actions[actions.indexOf('execution-log')+1],'execution-report-preview');
+   assert.equal(await page.locator('.execution-toolbar [data-action=execution-report-preview]').count(),1);
+   assert.equal(await page.locator('.execution-case-row [data-action=execution-report-preview],[data-action=execution-log]').count(),0);
   }
   await opener.click();
   const dialog=page.locator('.report-preview-dialog'),frame=page.frameLocator('.report-preview-frame');
   await frame.locator('.method-table').waitFor();
   assert.equal(previews.at(-1),'/api/tasks/a/testcases/c0/report-preview');
-  assert.deepEqual(await frame.locator('th').allTextContents(),['Step','Type','Description','Result','Judgement']);
+  const legacyResults=template.includes('<thead>');
+  if(legacyResults)assert.deepEqual(await frame.locator('th').allTextContents(),['Step','Type','Description','Result','Judgement']);
+  else {
+   assert.equal(await frame.locator('.method-table caption').innerText(),'Test Steps & Results');
+   assert.equal(await frame.locator('.method-table tbody tr').first().locator('td').count(),3);
+  }
   assert.equal(await frame.locator('details[open]').count(),1);
   assert.equal(await page.locator('.report-preview-frame').getAttribute('sandbox'),'allow-same-origin');
-  assert.ok((await frame.locator('body').innerText()).includes(conditional?'Note: DUT returned HTTP 404':'Actual: 1.20.0'));
+  assert.match(await frame.locator('body').innerText(),conditional?/DUT returned HTTP 404/:/Actual: "?1\.20\.0/);
   assert.ok(!(await frame.locator('body').innerText()).includes('Test B'));
   if(conditional){
    assert.equal(await frame.locator('.status.c-pass').innerText(),'C-PASS');
-   assert.deepEqual(await frame.locator('.method-table tbody tr td:last-child').allTextContents(),['COMPLETED','C-PASS',...Array(7).fill('Skip')]);
+   if(legacyResults)assert.deepEqual(await frame.locator('.method-table tbody tr td:last-child').allTextContents(),['COMPLETED','C-PASS',...Array(7).fill('Skip')]);
+   else assert.ok((await frame.locator('.judgement-text').allTextContents()).includes('C-PASS'));
    assert.equal(await frame.locator('dt').filter({hasText:/^Note$/}).count(),0);
    assert.ok((await page.locator('#app').innerText().catch(()=>page.locator('body').innerText())).includes('C-PASS'));
   }
@@ -74,8 +81,13 @@ const {chromium}=require(process.env.BMC_PLAYWRIGHT_MODULE||'playwright');
   // Closing a pending request must never reopen or replace a later Case preview.
   hold=true;await opener.click();await page.getByRole('status').filter({hasText:'Loading report preview'}).waitFor();
   await page.locator('[data-preview-close]').click();
-  await page.locator('#execution-tab-b').click();
-  if(!local)await page.locator('[data-action=select-result][data-id=c0]').click();
+  if(local){
+   await page.locator('#execution-task-select').selectOption('b');
+   await page.locator('[data-execution-task-id=b] [data-execution-case=c0]').focus();
+  }else{
+   await page.locator('#execution-tab-b').click();
+   await page.locator('[data-action=select-result][data-id=c0]').click();
+  }
   await page.locator('[data-action=execution-report-preview][data-id=c0]').click();
   await page.frameLocator('.report-preview-frame').getByText('Test B',{exact:true}).waitFor();
   if(release)release();
@@ -83,6 +95,6 @@ const {chromium}=require(process.env.BMC_PLAYWRIGHT_MODULE||'playwright');
   assert.ok((await page.locator('[data-preview-identity]').textContent()).startsWith('Test B'));
   await page.evaluate(()=>location.hash='#/repository');await page.locator('.report-preview-dialog').waitFor({state:'detached'});
   assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
-  console.log('PASS: preview entry, five report columns, sandbox, refresh/retry, Escape/focus, pending close, Task ownership, route cleanup, light/dark, read-only.');
+  console.log('PASS: toolbar preview entry, report contents, sandbox, refresh/retry, Escape/focus, pending close, Task ownership, route cleanup, light/dark, read-only.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

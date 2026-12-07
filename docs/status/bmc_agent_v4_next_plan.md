@@ -1,3 +1,13 @@
+2026-12-07 Execution 的列表、工具列報告入口與右側 Log 預覽見[操作與驗證紀錄](2026-12-07-execution-log-pane.md)。
+
+2026-12-07 Execution 按鈕與判定配色見[Execution 操作與 Judgement](2026-12-07-execution-judgement.md)。
+
+2026-12-07 Plan 的 Check Version 批次 Update 操作與驗證見[Plan 批次 Update 交接](2026-12-07-plan-batch-update.md)。
+
+2026-12-07 Repository 批次 Replace 已載入正式服務。RF-01 的 13 支 Case 待手動驗證，見[批次 Replace 交接](2026-12-07-repository-batch-replace.md)。
+
+2026-12-07 Execution 耗時顯示與 RF-01 手動更新流程見[本次交接](2026-12-04-named-case-parameters.md#2026-12-07-更新)。
+
 2026-11-16 最新：已正式導入核准的 Nessus 風格報告並重啟服務，驗證與備份見 [部署紀錄](2026-11-16-nessus-report.md)。RF-01-011 已由使用者手動同步；Note 修正已生效。Checkpoint 摘要仍待確認。以下較早的待部署描述已被本次紀錄取代。
 
 2026-11-13 新對話入口：[完整交接文件](2026-11-13-next-chat-handoff.md)。包含已推送內容、部署/同步待辦與尚待確認的 Checkpoint 摘要方案。

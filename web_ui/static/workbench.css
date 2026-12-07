@@ -11,7 +11,7 @@
 
 body.repository-page .app-shell{grid-template-columns:minmax(0,1fr)}body.repository-page #navigator,body.repository-page #nav-toggle{display:none}#repository-preview:focus{outline:none}
 
-.automation-tag{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;width:22px;height:22px;margin-right:7px;color:var(--accent);flex-shrink:0}.automation-tag svg{width:19px;height:19px}.repository-layout.has-preview{display:grid;grid-template-columns:minmax(420px,1.2fr) minmax(340px,1fr);gap:24px;align-items:start}.repository-list{min-width:0}#repository-preview{min-width:0;padding:22px;border:1px solid var(--line);border-radius:var(--radius);position:sticky;top:86px;max-height:calc(100vh - 110px);overflow:auto}#repository-preview .toolbar{align-items:flex-start}#repository-preview h2{overflow-wrap:anywhere}#repository-preview .log{max-height:none}
+.automation-tag{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;width:20px;height:20px;color:var(--accent);flex:0 0 20px}.automation-tag svg{width:20px;height:20px;fill:currentColor}.repository-layout.has-preview{display:grid;grid-template-columns:minmax(420px,1.2fr) minmax(340px,1fr);gap:24px;align-items:start}.repository-list{min-width:0}#repository-preview{min-width:0;padding:22px;border:1px solid var(--line);border-radius:var(--radius);position:sticky;top:86px;max-height:calc(100vh - 110px);overflow:auto}#repository-preview .toolbar{align-items:flex-start}#repository-preview h2{overflow-wrap:anywhere}#repository-preview .log{max-height:none}
 
 /* Compact desktop Repository workspace. */
 body.repository-page #workspace{padding:18px 24px 32px}
@@ -26,8 +26,6 @@ body.repository-page #repository-table td{padding:9px 12px;vertical-align:middle
 body.repository-page #repository-table td .help{margin:3px 0 0;font-size:.8rem;line-height:1.35}
 body.repository-page #repository-table .actions{gap:6px;flex-wrap:nowrap}
 body.repository-page .small-button{min-height:28px;padding:3px 8px}
-body.repository-page .automation-tag{width:20px;height:20px;margin-right:6px}
-body.repository-page .automation-tag svg{width:18px;height:18px}
 body.repository-page #repository-preview{padding:16px;top:78px;max-height:calc(100vh - 96px)}
 body.repository-page #repository-preview p.help{margin:8px 0;font-size:.8rem}
 body.repository-page #repository-preview th,body.repository-page #repository-preview td{padding:8px 10px}
@@ -311,8 +309,6 @@ body:is(.repository-page,.plan-workspace) .repository-hierarchy .repository-fold
 body:is(.repository-page,.plan-workspace) .repository-hierarchy .repository-folder-name{font-size:1.075rem;font-weight:600;line-height:20px;min-height:20px;padding:0 3px;gap:5px}
 body:is(.repository-page,.plan-workspace) .repository-hierarchy .repository-folder-name strong{font-weight:900}
 body:is(.repository-page,.plan-workspace) .repository-hierarchy .repository-folder-name svg{width:17.5px;height:17.5px}
-body:is(.repository-page,.plan-workspace) .repository-hierarchy .automation-tag{width:20px;height:20px;margin-right:6px}
-body:is(.repository-page,.plan-workspace) .repository-hierarchy .automation-tag svg{width:18px;height:18px}
 body:is(.repository-page,.plan-workspace) .repository-hierarchy .folder-collapse{min-height:18px;min-width:16px;padding:0;line-height:18px}
 .folder-collapse-spacer{width:16px;min-width:16px;flex:none}
 
@@ -611,7 +607,6 @@ body #workspace:has(.managed-tasks-wrap){padding-bottom:24px}
 .task-info-workspace [hidden]{display:none!important}.task-info-tabs{margin-bottom:20px}.task-info-tabs button{white-space:nowrap}.task-info-workspace .page-heading{margin-bottom:14px}.task-info-workspace #task-manager-form{margin-top:0}.task-info-workspace .task-history{margin-top:24px}.task-info-workspace .settings-form>.connection-fields{min-width:0;border:0;padding:0}.task-info-workspace .planning-task-info{margin-top:0}
 
 /* Existing Test Tasks opened in the Execution workspace. */
-#execution-panel{padding-top:16px}
 #execution-panel .toolbar h2{margin:0}
 
 #execution-picker-dialog{width:min(900px,85vw);max-height:80vh;overflow:auto}
@@ -715,8 +710,6 @@ body:is(.repository-page,.plan-workspace) .repository-hierarchy :is(.folder-coll
 body:is(.repository-page,.plan-workspace) .repository-hierarchy :is(.case-selection-label,.import-case-choice)::before{content:"";grid-column:2;grid-row:1;width:16px}
 body:is(.repository-page,.plan-workspace) .repository-hierarchy :is(.repository-folder-name,.case-selection-label>strong,.import-case-choice>strong){grid-column:3;grid-row:1;display:flex;align-items:center;gap:6px;min-width:0;padding:0}
 body:is(.repository-page,.plan-workspace) .repository-hierarchy .repository-folder-name svg{width:20px;height:20px;flex:0 0 20px}
-body:is(.repository-page,.plan-workspace) .repository-hierarchy .automation-tag{width:20px;height:20px;flex:0 0 20px;margin:0}
-body:is(.repository-page,.plan-workspace) .repository-hierarchy .automation-tag svg{width:20px;height:20px}
 body:is(.repository-page,.plan-workspace) .repository-hierarchy .repository-folder-line>.repository-rename{grid-column:3;grid-row:2}
 
 /* Creation time starts under the name after the shared checkbox/disclosure/icon slots. */
@@ -780,15 +773,29 @@ body.execution-workspace #execution-panel{display:flex;flex-direction:column;fle
 .execution-toolbar{display:flex;flex:none;align-items:center;gap:16px;padding:4px 0 12px;background:var(--surface);flex-wrap:wrap}
 .execution-toolbar .actions{gap:6px}
 .execution-toolbar button:not(.execution-icon-button),.execution-toolbar select{min-height:34px;padding:6px 10px;font-size:.9rem}
-.execution-task-header{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:4px 0 10px;margin-bottom:6px;border-bottom:1px solid var(--line)}
-.execution-task-header label{display:flex;align-items:center;gap:8px;min-width:0}
-.execution-task-header select{max-width:min(55vw,32rem);min-height:34px;padding:6px 10px}
+.execution-task-header{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:4px 0;border-bottom:1px solid var(--line)}
+.execution-task-header .plan-current select{max-width:min(55vw,32rem)}
 .execution-task-header strong{margin-left:6px;font-variant-numeric:tabular-nums}
-.execution-case-scroll{flex:1;min-height:0;overflow:auto;border:1px solid var(--line);overscroll-behavior:contain}
-.execution-case-table{table-layout:fixed;width:100%;max-width:900px;min-width:640px}
-.execution-case-table th:nth-child(2){width:100px}
-.execution-case-table th:nth-child(3){width:108px}
-.execution-case-table th:nth-child(4){width:185px}
+.execution-evidence-layout{display:grid;grid-template-columns:clamp(380px,calc(64% - 88px),579px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:12px;flex:1;min-width:0;min-height:0}
+body:not(.execution-workspace) .execution-evidence-layout{height:min(70dvh,720px)}
+.execution-case-scroll{min-width:0;min-height:0;overflow:auto;border:1px solid var(--line);overscroll-behavior:contain}
+.execution-case-table{table-layout:fixed;width:100%;min-width:380px}
+.execution-time-column{width:76px}
+.execution-case-table [data-execution-time]{font-variant-numeric:tabular-nums}
+.execution-result-column{width:92px}
+.execution-log-pane{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:var(--surface);border:1px solid var(--line)}
+.execution-log-pane header{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid var(--line)}
+.execution-log-pane header h2{margin:0;font-size:1rem}
+.execution-log-pane [data-execution-log-case]{margin:2px 0 0;color:var(--muted);overflow-wrap:anywhere}
+.execution-log-pane [data-execution-export]{flex:none}
+.execution-log-pane [data-execution-log-notice],.execution-log-pane [data-execution-log-error]:not(:empty){margin:8px 12px}
+.execution-log-pane [data-execution-log-error]:empty{display:none}
+.execution-log-navigation:not([hidden]){display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 12px;border-bottom:1px solid var(--line)}
+.execution-log-navigation button{min-height:28px;padding:2px 8px}
+.execution-log-navigation [data-execution-log-range]{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.9rem}
+.execution-log-pane pre[data-execution-log]{flex:1;min-width:0;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain;margin:0;padding:10px 12px;border-radius:0}
+.execution-log-pane .input-request{max-height:40vh;overflow:auto;margin:0;padding:12px;border-radius:0}
+.execution-log-pane .input-request .actions input{min-width:0}
 .execution-scope-tree td{padding:3px 10px 3px calc(10px + var(--depth)*18px);vertical-align:middle}
 .execution-scope-tree tr{user-select:none}
 .execution-scope-tree tr[aria-selected=true]>td{background:var(--selected)}
@@ -797,16 +804,20 @@ body.execution-workspace #execution-panel{display:flex;flex-direction:column;fle
 .execution-scope-tree [data-expand]{padding:0;min-height:24px;border:0;background:transparent}
 .execution-scope-tree tr[aria-disabled=true]{color:var(--muted)}
 .execution-case-table th{position:sticky;top:0;z-index:1;background:var(--ground);height:36px}
-.execution-case-table th,.execution-case-table td{padding:7px 12px;vertical-align:middle}
+.execution-case-table th,.execution-case-table td{padding:7px 6px;vertical-align:middle}
 .execution-case-table tbody td{padding-top:3.5px;padding-bottom:3.5px;border-bottom:0}
-.execution-case-table td:first-child{padding-left:calc(12px + var(--depth,0)*18px)}
+.execution-case-table td:first-child{padding-left:calc(6px + var(--depth,0)*var(--case-tree-indent,9px))}
+.execution-case-table [data-execution-folder]{cursor:pointer;user-select:none}
+.execution-disclosure{display:inline-grid;place-items:center;vertical-align:middle;width:16px;height:22px;min-height:0;border:0;padding:0;background:transparent;color:var(--muted)}
+.execution-folder-name{display:inline-flex;align-items:center;vertical-align:middle;gap:6px;margin-inline-start:6px;font-size:14px;font-weight:700;line-height:20px}
+.execution-folder-name svg{width:20px;flex:0 0 20px}
 .execution-case-table td:not(:first-child){white-space:nowrap}
-.execution-case-table .actions{flex-wrap:nowrap}
 .execution-case-table .execution-case-row{cursor:pointer;user-select:none}
 .execution-case-table tr[aria-selected=true]>td{background:var(--selected)}
+.execution-case-row[data-execution-previewed] td:first-child{box-shadow:inset 3px 0 var(--accent)}
 .execution-case-table tfoot{border-top:1px solid var(--line)}
 .execution-case-table tfoot th{position:static}
-.execution-case-table .execution-case-name{display:flex;align-items:center;min-width:0;overflow-wrap:anywhere}
+.execution-case-table .execution-case-name{display:flex;align-items:center;gap:6px;padding-inline-start:22px;min-width:0;overflow-wrap:anywhere}
 .execution-case-table .status{min-height:30px;justify-content:center}
 .execution-case-table .stale{margin-left:8px;min-height:0;white-space:nowrap}
 .execution-dialog{width:min(960px,calc(100vw - 64px));max-width:960px;max-height:calc(100dvh - 64px);padding:24px;overflow:auto}
@@ -828,10 +839,15 @@ body.execution-workspace #execution-panel{display:flex;flex-direction:column;fle
 [data-execution-run-control]{display:inline-flex}
 
 /* Reserve one status width for the longest label, Running. */
-.execution-case-table button.status{width:80px;min-width:80px;height:34px;display:inline-flex;align-items:center;justify-content:center;text-align:center;font-weight:700;line-height:1;padding:3px 7px}
+.execution-case-table button.status{width:80px;min-width:80px;height:34px;display:inline-flex;align-items:center;justify-content:center;text-align:center;border-radius:999px;font-weight:700;line-height:1;padding:3px 7px}
+.execution-case-table .status.passed{background:#eaf5ed;color:#176341}
+.execution-case-table .status.failed{background:#fceef0;color:#a32632}
+.execution-case-table .status.c-pass{background:#fff4d9;color:#77520a}
+.execution-case-table :is(.status.tbd,.status.block){background:#e5e5e5;color:#000}
+.execution-case-table button.status:hover{box-shadow:inset 0 0 0 1px currentColor}
 
 /* Solid execution controls retain their current state color. */
-.execution-icon-button[data-action=run] svg,.execution-icon-button[data-action=stop] svg,.execution-icon-button[data-action=execution-run-one] svg,.execution-icon-button[data-action=execution-stop-one] svg{fill:currentColor;stroke:none}
+.execution-icon-button[data-action=run] svg,.execution-icon-button[data-action=stop] svg{fill:currentColor;stroke:none}
 
 #repository-import-results{width:min(900px,calc(100vw - 48px));max-width:900px;max-height:85vh;overflow:auto}
 #repository-import-results .table-wrap{max-height:55vh;overflow:auto}
@@ -914,9 +930,9 @@ body.plan-workspace #plan-case-list #repository-table{width:100%;max-width:none}
 body.plan-workspace #plan-case-list .repository-folder-line :is(.folder-collapse,.folder-collapse-spacer){grid-column:1}
 
 .plan-header-actions{--plan-button-height:28px;display:flex;align-items:center;gap:6px}
-:is(.plan-workspace,body.repository-page .repository-hierarchy) .automation-tag svg{fill:currentColor}
-:is(.plan-workspace,body.repository-page .repository-hierarchy) .automation-hub{fill:var(--surface);stroke:none}
-:is(.plan-workspace,body.repository-page .repository-hierarchy) .automation-question{fill:none;stroke:var(--surface);stroke-width:2}
+
+.automation-hub{fill:var(--surface);stroke:none}
+.automation-question{fill:none;stroke:var(--surface);stroke-width:2}
 .plan-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:7px 0}
 .plan-current{display:flex;align-items:center;gap:10px;min-width:0;max-width:100%;font-size:23px;font-weight:650}
 .plan-current>span{flex:none;padding:2px 14px;color:var(--accent)}
@@ -938,7 +954,8 @@ body.plan-workspace #repository-table.case-list-columns th:last-child{width:14%}
 
 body.plan-list-workspace .plan-inline-editor:has(.plan-step-layout){display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
 body.plan-workspace #workspace .repository-layout.plan-step-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-rows:auto minmax(0,1fr);column-gap:12px;overflow:hidden}
-.plan-step-layout>.repository-list{grid-column:1;grid-row:2;--case-tree-indent:9px}
+.plan-step-layout>.repository-list{grid-column:1;grid-row:2}
+.plan-step-layout>.repository-list,.execution-case-table{--case-tree-indent:9px}
 .plan-step-layout #plan-case-list #repository-table tr[data-plan-case]>td{padding-block:.5px}
 body.plan-workspace .plan-step-layout #plan-case-list #repository-table tbody tr>td:first-child{padding-left:calc(6px + var(--depth,0)*var(--case-tree-indent))}
 body.plan-workspace .plan-step-layout>.plan-tools{grid-area:1/1;margin:0;min-width:0}
@@ -973,7 +990,7 @@ body:is(.plan-workspace,.plan-list-workspace) :is(button,.plan-manage>summary),b
 .plan-manage :is(summary,button):focus-visible,.plan-version-update:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 body:is(.plan-workspace,.plan-list-workspace,.repository-page) .plan-header-actions>button{flex:none;white-space:nowrap;padding-inline:10px;font-size:13px;border-radius:999px}
 body:is(.plan-workspace,.plan-list-workspace) :is(.plan-manage>summary,.plan-case-info>button){border-radius:999px}
-body:is(.plan-workspace,.repository-page) .repository-hierarchy .repository-folder-name svg{height:14px;transform:scale(1.3)}
+body:is(.plan-workspace,.repository-page) .repository-hierarchy .repository-folder-name svg,.execution-folder-name svg{height:14px;transform:scale(1.3)}
 body.plan-workspace .folder-collapse svg{max-height:100%}
 :is(.plan-header-actions button,.plan-tools>button,.plan-step-heading button,.plan-version-update),
 .plan-inline-editor .empty button[data-action="new-plan"]{
@@ -1044,10 +1061,13 @@ body.plan-workspace #plan-case-list #repository-table .case-selection-label:has(
   body:is(.plan-workspace,.plan-list-workspace) button[data-action="new-plan"]:enabled:hover{
     --plan-button-fill:#3978a4;--plan-button-ink:#fff;box-shadow:0 2px 6px rgb(0 0 0 / 28%)
   }
-  .plan-step-layout #plan-case-list #repository-table tr:is([data-plan-case],[data-plan-folder]:not([data-drop])):not(.repo-selected):hover>td{background-color:color-mix(in srgb,var(--surface) 90%,var(--accent))}
-  #plan-case-list tr[data-plan-folder]:hover :is(.folder-collapse,.repository-folder-name){background-color:transparent}
+  .plan-step-layout #plan-case-list #repository-table tr:is([data-plan-case],[data-plan-folder]:not([data-drop])):not(.repo-selected):hover>td,
+  .execution-case-table tr[aria-selected=false]:hover>td{background-color:color-mix(in srgb,var(--surface) 90%,var(--accent))}
+  #plan-case-list tr[data-plan-folder]:hover :is(.folder-collapse,.repository-folder-name),
+  .execution-case-table tr[data-execution-folder]:hover .execution-disclosure{background-color:transparent}
 }
-.plan-step-layout #plan-case-list #repository-table tr[data-plan-case].repo-selected>td{background-color:color-mix(in srgb,var(--selected) 84%,var(--accent))}
+.plan-step-layout #plan-case-list #repository-table tr[data-plan-case].repo-selected>td,
+.execution-case-table tr[data-execution-case][aria-selected=true]>td{background-color:color-mix(in srgb,var(--selected) 84%,var(--accent))}
 body.plan-workspace .plan-step-layout #repository-table.case-list-columns th:only-child{width:100%}
 
 /* Light theme: blue-gray navigation and headers frame white data surfaces. */
@@ -1111,7 +1131,25 @@ button[aria-expanded=true] .plan-folder-toggle-icon{transform:rotate(90deg)}
 .case-history-identity strong{margin-inline-end:.75rem}
 .case-history-table{width:100%;table-layout:fixed}
 .case-history-table th:first-child{width:12rem}
-.case-history-table th:last-child{width:6.5rem}
+.case-history-table th:last-child{width:8rem}
+.case-history-table button[data-toggle-diff]{width:max-content;white-space:nowrap}
+dialog.repo-footer-dialog[open]:has(>[data-candidate]){
+  display:flex;flex-direction:column;inline-size:min(820px,90vw);max-inline-size:90vw;max-block-size:82dvh
+}
+.repo-footer-dialog:has(>[data-candidate])>:not([data-candidate]){flex:none}
+.repo-footer-dialog>[data-candidate]{overflow:auto;overscroll-behavior:contain;min-block-size:0}
+.replacement-item{display:grid;gap:6px;padding:12px 4px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.replacement-item :is(h3,p,ul,dl,dd){margin:0}
+.replacement-versions{display:flex;flex-wrap:wrap;gap:6px 20px;font-variant-numeric:tabular-nums}
+.replacement-versions dt{font-weight:600}
+.replacement-item button[data-toggle-diff]{justify-self:start;width:max-content;white-space:nowrap}
+.replacement-item .case-source-code{max-block-size:35vh;min-inline-size:0}
+.plan-version-table{width:100%}
+.plan-version-table :is(th,td){vertical-align:middle}
+.plan-version-table :is(th,td):first-child{width:6rem;text-align:center}
+.plan-version-table label{display:inline-flex;align-items:center;gap:.3rem;white-space:nowrap}
+.plan-version-table input[type=checkbox]{width:1rem;height:1rem;margin:0}
+.repo-footer-dialog button:is([data-version-preview],[data-version-confirm],[data-version-back])[hidden]{display:none}
 .case-history-table td{vertical-align:top;overflow-wrap:anywhere}
 .case-history-table ul{margin:0;padding-inline-start:1.25rem}
 .case-history-table tr[hidden]{display:none}

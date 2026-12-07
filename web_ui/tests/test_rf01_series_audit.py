@@ -37,7 +37,7 @@ class SeriesAudit(unittest.TestCase):
         module = MODULES[number]
         output = io.StringIO()
         log = CaseLog(output, lambda e:None)
-        ctx = {'log':log,'redfish':{'host':'https://bmc.invalid','username':'synthetic','password':'test','verify_ssl':True},'case_settings':{'preset':'1.20.0'}}
+        ctx = {'log':log,'redfish':{'host':'https://bmc.invalid','username':'synthetic','password':'test','verify_ssl':True},'case_settings':{'expected_redfish_version':'1.20.0'}}
         if settings is not None: ctx['redfish'] = settings
         calls=[]
         class Session:

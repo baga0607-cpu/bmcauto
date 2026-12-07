@@ -14,7 +14,7 @@
 | RF-01-002 | Service Root Endpoint | 獨立 .py |
 | RF-01-003 | OData Service Document Endpoint | 獨立 .py |
 | RF-01-004 | Metadata Document Endpoint | 獨立 .py |
-| RF-01-005 | Redfish Protocol Version | 獨立 .py；preset 優先，未填執行中詢問，仍未提供 Fail：Tester未提供版本號碼 |
+| RF-01-005 | Redfish Protocol Version | 從 Plan 讀取 `expected_redfish_version`。留白時詢問，仍未提供則判 Fail。 |
 | RF-01-006 | Service Root URI Alias | 獨立 .py |
 | RF-01-007 | Version Discovery URI Alias | 獨立 .py |
 | RF-01-008 | OpenAPI Document Endpoint | 獨立 .py；建議入口 |
@@ -31,7 +31,7 @@
 
 ## 實作前待定介面
 
-- 預期版本 preset 欄位名稱、測試者互動詢問 API 與等待結束方式；不能自行假設逾時時間。
+- RF-01-005 的輸入介面已定案。測試者可在 Plan 填寫 `expected_redfish_version`，或於執行中回答提示。等待不設逾時。
 - Pass／Fail／N/A／未驗證／待確認／執行不完整／未符合建議的結果表示與 suite 彙整。缺測試者版本按特別規則 Fail，不等同 DUT 違規。
 - RF-02 redirect 共用細節，以及平台取得原始 status／headers 的方式。
 - 遍歷與衝突判準已確認於 execution-policy.md：本服務標準／OEM、分頁、外部服務排除、不呼叫 Actions、每資源探索一次；不同實例須排除 alias／redirect 與動態值差異後有明確證據。
@@ -43,7 +43,7 @@
 
 RF-01-001～003已建立並整合統一Log；RF-01-004已建立獨立.py，7組離線測試通過，沿用統一Log，尚未匯入正式Repository／Plan或測試實體BMC。005～013仍為規劃；014引用RF-14證據。004詳見[實作紀錄](rf-01-004-implementation.md)。
 
-2026-10-19後續：RF-01-005已建立，固定半自動、preset／無逾時互動及精確版本比對，8組離線測試通過；尚未正式匯入或真機測試。006～013仍規劃，014引用RF-14證據。見[005實作紀錄](rf-01-005-implementation.md)。
+2026-10-19後續：RF-01-005已建立，固定半自動、expected_redfish_version／無逾時互動及精確版本比對，8組離線測試通過；尚未正式匯入或真機測試。006～013仍規劃，014引用RF-14證據。見[005實作紀錄](rf-01-005-implementation.md)。
 
 2026-10-19: RF-01-006 implemented; six offline test groups passed. Not imported into formal Repository/Plan or run on physical BMC. RF-01-007–013 remain planned;014 uses RF-14 evidence. See [006 implementation](rf-01-006-implementation.md).
 

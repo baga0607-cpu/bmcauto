@@ -24,6 +24,32 @@ class StateError(ValueError):
     def __init__(self, message, code=400):
         super().__init__(message); self.code = code
 
+def normalized_plan_name(value):
+    return '_'.join(value.split())
+
+
+def validate_plan_name(session, project_id, name, exclude_id=None):
+    if not isinstance(name, str) or not (name := normalized_plan_name(name)):
+        raise StateError('Enter a name.')
+    plans = session.query(ProjectPlan.id, ProjectPlan.name).filter_by(project_id=project_id)
+    if any(pid != exclude_id and normalized_plan_name(existing) == name for pid, existing in plans):
+        raise StateError('A Plan with this name already exists.', 409)
+    return name
+
+
+def migrate_plan_names(session):
+    """Change only unambiguous names; keep IDs and historical records intact."""
+    grouped = defaultdict(list)
+    for plan in session.query(ProjectPlan):
+        grouped[plan.project_id, normalized_plan_name(plan.name)].append(plan)
+    for (_, name), plans in grouped.items():
+        if len(plans) == 1 and name and plans[0].name != name:
+            plans[0].name = name
+        elif any(plan.name != name for plan in plans):
+            import logging
+            logging.warning('Plan names require manual resolution for IDs %s', [p.id for p in plans])
+
+
 def begin_write(session):
     if not session.in_transaction():
         session.execute(text('BEGIN IMMEDIATE'))
@@ -203,8 +229,9 @@ def summary(session,task_id,root=None,include_evidence=True):
     for row,tc in query:
         case=task_case_dict(row,tc,include_evidence=include_evidence)
         import single_case
-        case['automation']=single_case.automation_for_case(root,tc)
-        case.update(single_case.source_dates_for_case(root,tc))
+        meta=single_case.plan_case_metadata(root,tc)
+        case['automation']=meta.get('automation','unclassified')
+        case.update(single_case.source_dates(meta))
         cases.append(case); counts[canonical_status(row.status) if row.status in ('Passed','Failed','Block','CP','C-PASS') else 'TBD']+=1
     return dict(id=task.id,task_id=task.id,name=task.name,plan_id=task.plan_id,execution_active=bool(task.execution_active),setup=display_setup(task.task_metadata),connection_configured=bool(te.normalize(task.environment_config)["host"]),testcases=co.arrange(session,'plan:'+task.plan_id,cases),counts=counts)
 
@@ -947,7 +974,7 @@ def install_routes(app, runtime):
                 if plan is None:
                     from models import Project
                     owner=require(s,Project,project.get('id'))
-                    plan=ProjectPlan(id=plan_data.get('id') or str(uuid.uuid4()),project_id=owner.id,name=plan_data.get('name','Plan'))
+                    plan=ProjectPlan(id=plan_data.get('id') or str(uuid.uuid4()),project_id=owner.id,name=validate_plan_name(s,owner.id,plan_data.get('name','Plan')))
                     plan_history.watch(s,plan.id,'Create Plan')
                     s.add(plan); s.flush()
                 else:

@@ -13,6 +13,39 @@ class CaseHistoryTest(unittest.TestCase):
         fields = dict(modify_from=base, modified_at=stamp, change_summary=summary)
         return fixtures.SOURCE.replace("'name':", repr(fields)[1:-1] + ", 'name':")
 
+    def test_rf005_adoption_preserves_each_plans_expected_version(self):
+        base = "2026-11-24T12:00:00+08:00"
+        latest = "2026-12-04T12:00:00+08:00"
+        legacy = (
+            "TEST_CASE = {'name': 'RF-01-005 Redfish Protocol Version', "
+            f"'modified_at': '{base}', "
+            "'parameters': {'preset': {'type': 'string', 'default': ''}}}\n"
+            "def execute(client, context=None, preset=None): pass\n"
+        )
+        collection = "/api/repository/testcases"
+        self.repository = self.client.post(collection, json={"source": legacy}).json
+        url = collection + "/" + self.repository["id"]
+        cases = {}
+        for plan, expected in [("a", "1.16.0"), ("b", "")]:
+            case = self.add_case(plan)
+            case_url = f"/api/plans/{plan}/testcases/{case['id']}"
+            cases[plan] = (case_url, expected)
+            response = self.client.put(case_url + "/definition", json={
+                "settings_revision": 0, "settings": {"preset": expected}})
+            self.assertEqual(response.status_code, 200, response.json)
+        updated = legacy.replace("'preset'", "'expected_redfish_version'").replace(", preset=None", "")
+        updated = updated.replace("'modified_at':", f"'modified_at': '{latest}', "
+                                  "'change_summary': ['Rename the version parameter'], 'modify_from':")
+        replaced = self.client.put(url, json={"source": updated, "previous_modified_at": self.repository["modified_at"]})
+        self.assertEqual(replaced.status_code, 200, replaced.json)
+        for plan, (case_url, expected) in cases.items():
+            self.assertEqual(self.client.get(case_url + "/definition").json["settings"], {"preset": expected})
+            check = self.client.get(f"/api/plans/{plan}/case-versions").json[0]
+            adopted = self.client.post(case_url + "/repository-update", json=dict(check, confirm=True))
+            self.assertEqual(adopted.status_code, 200, adopted.json)
+            self.assertEqual(self.client.get(case_url + "/definition").json["settings"],
+                             {"expected_redfish_version": expected})
+
     def test_plan_log_links_keep_the_revision_used_by_each_operation(self):
         first = '2026-11-24T12:00:00+08:00'
         self.repository = self.client.post('/api/repository/testcases', json={

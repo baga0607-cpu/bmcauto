@@ -6,7 +6,7 @@
 
 Project 擁有多本 Test Plan（例如不同 SKU）。Repository 保存標準 Python 原始碼；每次匯入由平台產生 UTC 微秒時戳，作為來源版本與測試手法世代。載入 Plan 時複製程式並獨立保存參數，不共用可變程式，也不自動追蹤 Repository 更新。從其他 Plan 複製及 JSON 匯出／匯入保留來源版本。
 
-Task 參照其 Plan 的現存測項，只選 scope 和執行，不修改測項設定。執行 API 依 Task / TC ID 從 Plan 解析最新程式及參數，忽略瀏覽器提交的替代程式或 preset。Task 的標題、韌體資訊與既有人工結果功能維持目前行為。
+Task 參照其 Plan 的現存測項，只選 scope 和執行，不修改測項設定。執行 API 依 Task / TC ID 從 Plan 解析最新程式及參數，忽略瀏覽器提交的替代程式或參數值。Task 的標題、韌體資訊與既有人工結果功能維持目前行為。
 
 Plan 的程式適配及参数修改不改來源版本。內部 settings_revision 僅防止覆寫別人的修改及記錄結果條件，並非公開的測試手法版本。修改後所有 Task 下次執行使用新條件；有結果／人工結果的 membership 標記 needs_retest，保留原狀態、結果與 Log。尚未執行的 membership 不產生虛構結果。Task 顯示重測提示；實際完成重跑後移除標記，中止則保留標記。
 
@@ -20,19 +20,19 @@ Plan 的程式適配及参数修改不改來源版本。內部 settings_revision
 TEST_CASE = {
     'name': 'Example service entry',
     'parameters': {
-        'preset': {'type': 'string', 'label': 'Resource path', 'default': '/redfish/v1/'},
+        'resource_path': {'type': 'string', 'label': 'Resource path', 'default': '/redfish/v1/'},
         'expected_status': {'type': 'integer', 'label': 'Expected HTTP status', 'default': 200},
     },
 }
 
-def execute(client, context=None, preset=None):
+def execute(client, context=None):
     settings = context['case_settings']
-    response = client.get(preset)
+    response = client.get(settings['resource_path'])
     if response.status != settings['expected_status']:
         raise AssertionError('Unexpected HTTP status')
 ```
 
-這是可編輯欄位與單檔載入的初始契約；各測項可調整參數仍依後續 case-by-case 討論。preset 若有宣告則額外傳入 execute；所有參數均由 context['case_settings'] 取得。程式每次執行重新讀取，不沿用 import 快取。
+這是可編輯欄位與單檔載入的初始契約；各測項可調整參數仍依後續 case-by-case 討論。所有參數均由 context['case_settings'] 取得。程式每次執行重新讀取，不沿用 import 快取。
 
 Repository 原始碼保存於 repository_cases 表；Plan 原始碼保存於 main_program/testcase_database/scripts/<TC-ID>/case.py。資料庫新增 source_version、repository_id、settings_json、settings_revision 等欄位。來源版本不會隨 Plan 設定變更更新。
 

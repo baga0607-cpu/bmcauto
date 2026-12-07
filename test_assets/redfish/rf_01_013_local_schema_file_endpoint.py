@@ -9,7 +9,9 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
 
 TEST_CASE = {
-    "modified_at": "2026-11-26T05:00:54.277898+00:00",
+    "modify_from": '2026-11-26T05:00:54.277898+00:00',
+    "change_summary": ["Update the execution entry point. Test steps and verdicts are unchanged."],
+    "modified_at": "2026-12-04T17:09:37.040150+08:00",
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.7 Table 4 (/redfish/v1/Schemas/<SchemaFile>, Required=No)",
@@ -456,7 +458,7 @@ def _recommended(uri):
     return bool(name) and "/" not in name and "%" not in name and name not in (".","..")
 
 
-def execute(client,context=None,preset=None):
+def execute(client,context=None):
     if not isinstance(context,dict):
         raise RuntimeError("BMCAgent did not supply a dictionary execution context")
     logger = context.get("log")
