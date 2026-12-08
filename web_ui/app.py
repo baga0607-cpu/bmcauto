@@ -26,7 +26,7 @@ import plan_state as ps
 import plan_history
 import case_history as ch
 import single_case as sc
-from taipei_time import TAIPEI
+from taipei_time import TAIPEI, format_timestamp
 from case_log import CaseLog, PrintLogWriter, open_log_files
 
 
@@ -946,6 +946,7 @@ def run_testcase():
                       + "=" * 40 + "\n\n")
         result_file.write(log_header)
         result_file.close()
+        msg_queue.put({'type': 'log', 'text': log_header[:-1]})
         run = run_sessions[session_id]
         config = dict(environment=environment, settings=case_settings, module=case_module,
                       session_id=session_id, name=tc_name, root=MAIN_PROGRAM_DIR,
@@ -981,7 +982,10 @@ def run_testcase():
                     reason = 'Execution stopped by operator' if stopped else next((e for e in reversed(errors) if e), 'Execution finished')
                     case_log.recover_open_step(reason, stopped=stopped)
                     case_log.finish(status, reason)
-                output.write('\n' + '=' * 40 + '\n=== End of Log ===\n')
+                end_time = format_timestamp(datetime.datetime.now(TAIPEI))
+                footer = '\n' + '=' * 40 + f'\n=== End of Log ===\nTime: {end_time}\n'
+                output.write(footer)
+                msg_queue.put({'type': 'log', 'text': footer[:-1]})
             if task_id:
                 result_session = DbSession()
                 try:
@@ -1000,12 +1004,15 @@ def run_testcase():
                               (event.get("type") == "case_done" and event.get("result") == "FAIL")]
                     errors = [error for error in errors if error]
                     if case_details or errors:
-                        evidence = ["", "=== Current execution details ==="]
+                        details_time = format_timestamp(datetime.datetime.now(TAIPEI))
+                        evidence = ["", "=== Current execution details ===", f"Time: {details_time}"]
                         for event in case_details:
                             if event.get("type") == "case_done":
                                 evidence.append(f"Test Case: {event.get('result')} {event.get('case_name', '')} {event.get('error', '')}".rstrip())
                         evidence.extend(f"[ERROR] {error}" for error in errors)
-                        latest_log += "\n".join(evidence) + "\n"
+                        details_text = "\n".join(evidence)
+                        latest_log += details_text + "\n"
+                        msg_queue.put({'type': 'log', 'text': details_text})
                     ps.save_result(result_session, task_id, {"id": testcase_id, "execution_token": execution_token, "status": outcome, "duration_ms": duration_ms, "executed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "result": {"status": outcome, "events": case_details, "errors": errors, "log_records": case_log.records}, "log_text": latest_log, "api_log_text": ""})
                     if single_execution:
                         saved = result_session.query(TaskTestCase).filter_by(task_id=task_id, testcase_id=testcase_id).one()

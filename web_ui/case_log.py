@@ -254,7 +254,7 @@ class CaseLog:
         if kind == 'section':
             text = '\n' + '=' * 72 + f'\n{heading}\nTime: {stamp}\n'
         elif kind == 'step' and heading.endswith(' | Outcome'):
-            text = '\n' + '=' * 72 + f'\n{heading}\n' + '\n'.join(lines) + '\n'
+            text = '\n' + '=' * 72 + f'\n{heading}\nTime: {stamp}\n' + '\n'.join(lines) + '\n'
         elif kind == 'check':
             text = '\n'.join('  ' + line for line in lines) + '\n'
         elif kind == 'http' and self.section_number:

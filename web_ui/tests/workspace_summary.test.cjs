@@ -1,4 +1,5 @@
 const fs=require('fs'),path=require('path'),assert=require('assert/strict');
+const {exportedLogRaw}=require('./execution_log_download.cjs');
 const {chromium}=require('C:/Users/david.huang/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 (async()=>{
 const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
@@ -41,13 +42,16 @@ await page.clock.runFor(10000);
 assert.equal(reads.filter(p=>p.endsWith('/summary')).length,idleCount);
 await Promise.all([page.waitForResponse(r=>r.url().endsWith('/summary')),page.clock.runFor(6100)]);
 assert.ok(reads.filter(p=>p.endsWith('/summary')).length>idleCount);
-const full='完整證據\n'.repeat(100000)+'END';cases[0].log_text=full;
+const full='完整證據\n'.repeat(100000)+'2026-12-07T01:30:12Z - INFO - END';cases[0].log_text=full;
 await page.locator('[data-execution-case=c0]').focus();
-await page.waitForFunction(()=>document.querySelector('[data-execution-log]')?.textContent.endsWith('END'));
+await page.waitForFunction(()=>document.querySelector('[data-execution-events] tr:last-child td:last-child')?.textContent==='END');
 assert.equal(reads.filter(p=>p.endsWith('/logs')).length,1);
-assert.equal(await page.locator('[data-execution-log]').textContent(),full.slice(-65536));
+assert.deepEqual(await page.locator('[data-execution-events] td:last-child').allTextContents(),[
+ ...Array(99).fill('完整證據'),'END'
+]);
+    assert.deepEqual(await page.locator('[data-execution-events] tr:last-child td').allTextContents(),['09:30:12','END']);
 const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-execution-export]').click()]);
-assert.equal(fs.readFileSync(await download.path(),'utf8'),full);
+assert.equal(await exportedLogRaw(download),full);
 await page.clock.runFor(16000);
 assert.equal(reads.filter(p=>p.endsWith('/logs')).length,1);
 await page.keyboard.press('Escape');

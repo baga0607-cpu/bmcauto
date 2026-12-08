@@ -7,7 +7,7 @@ const icons = {replace:'M3 8h16l-4-4m6 12H5l4 4',history:'M3 11a9 9 0 1 1 2 7M3 
 const sharedIcons = new Set(["checkAll","clearSelection","confirm","chevron","close","planFolder"]);
 icons.activityList='M8 6h13 M8 12h13 M8 18h13 M3 6h1 M3 12h1 M3 18h1';
 const icon = name => sharedIcons.has(name) ? `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#${name}"/></svg>` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name] || icons.plan}"/></svg>`;
-const state = {projects:[], repository:[], route:[], tab:'cases', panel:null, caseId:null, definition:null, dirty:false, scope:new Set(), log:'', activeTask:null, generation:0};
+const state = {projects:[], repository:[], route:[], tab:'cases', panel:null, caseId:null, definition:null, dirty:false, scope:new Set(), activeTask:null, generation:0};
 TaskInfoDrawer.configure({api, projects:()=>state.projects, toast, updated:async()=>{
   const scrolls = ['#workspace','.managed-tasks-wrap','.gantt-scroll'].map(selector => {
     const node = document.querySelector(selector);
@@ -933,7 +933,10 @@ function executionCases(task){const filter=executionView().filters?.[task.id]||'
 function executionIconButton(label,action,name,kind='',extra=''){
  return button(icon(name),action,'execution-icon-button '+kind,'title="'+escape(label)+'" aria-label="'+escape(label)+'" '+extra);
 }
-function executionRunButton(task){return task.execution_active?executionIconButton('Stop Execution','stop','stop','danger'):executionIconButton('Run Selected Cases','run','play','primary',executionBusy()||state.executionSelectionBusy?'disabled':'');}
+function executionRunButton(task){
+ if(task.execution_active)return button('Stop','stop','danger');
+ return button('Run','run','primary',executionBusy()||state.executionSelectionBusy?'disabled':'');
+}
 Object.assign(icons,{reportPreview:'M4 3h11l4 4v6 M14 3v5h5 M8 11h5 M8 15h3 M4 3v18h7 M21 21l-3-3 M19 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0',log:'M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h7',play:'M7 4l14 8-14 8z',stop:'M5 5h14v14H5z',parameters:'M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6',scope:'M8 4h12v17H4V4h4 M8 2h8v4H8z M8 11l2 2 5-5 M8 17h8',connection:'M8 3v5 M16 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4'});
 const executionAnchors=new Map();
 function collapsedExecutionFolders(task){
@@ -1060,10 +1063,20 @@ document.addEventListener('focusin',event=>{
 function executionControlsContent(project,plan,task,totalInHeader=false){
  const busy=executionBusy(),filter=executionView().filters?.[task.id]||'all';
  const pane='<aside class="execution-log-pane" data-execution-task-id="'+escape(task.id)+'" aria-label="Test log">'+
-   '<header><div><h2>Test log</h2><p data-execution-log-case data-no-translate></p></div><button type="button" data-execution-export disabled>Export</button></header>'+
-   '<p class="help" data-execution-log-notice hidden></p><nav class="execution-log-navigation" aria-label="Saved log sections" hidden><button type="button" data-execution-log-previous>Previous</button><span data-execution-log-range></span><button type="button" data-execution-log-next>Next</button></nav>'+
-   '<pre class="log code" data-execution-log data-no-translate tabindex="0"></pre><div data-execution-input></div><p class="execution-dialog-error" data-execution-log-error role="alert" hidden></p><button type="button" data-execution-log-retry hidden>Retry</button></aside>';
- return '<div class="execution-toolbar" role="toolbar" aria-label="Task controls"><label class="execution-filter"><span class="sr-only">Automation filter</span><select id="execution-filter" aria-label="Automation filter">'+[['all','All cases'],['automatic','Fully automatic'],['operator','Semi-automatic + Manual']].map(([v,l])=>'<option value="'+v+'" '+(filter===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><div class="actions">'+executionIconButton('Clear Selection','execution-select-none','clearSelection','',busy?'disabled':'')+'</div><div class="actions">'+'<span data-execution-run-control>'+executionRunButton(task)+'</span>'+(task.execution_active&&!state.activeTask?button('Resume monitoring','resume'):'')+'</div><div class="actions execution-configuration">'+executionIconButton('Parameters','execution-parameters','parameters','','disabled aria-haspopup="dialog"')+executionIconButton('Report preview','execution-report-preview','reportPreview','','disabled aria-haspopup="dialog"')+executionIconButton('Scope','execution-scope','scope','',plan.locked?'disabled':'')+executionIconButton('Connection','execution-connection','connection')+'</div></div><div class="execution-evidence-layout"><div class="execution-case-scroll" tabindex="0" aria-label="Test Cases"><table class="execution-case-table" aria-label="Test Cases"><colgroup><col><col class="execution-time-column"><col class="execution-result-column"></colgroup><tbody>'+executionRows(task)+'</tbody>'+(totalInHeader?'':'<tfoot><tr><th>Total Duration</th><td data-execution-total>'+formatExecutionTime(executionTotal(task))+'</td><td></td></tr></tfoot>')+'</table></div>'+pane+'</div>';
+   '<header><div><h2 data-execution-log-case data-no-translate></h2><p class="execution-log-caption"><strong>Test Log</strong> <span data-execution-log-notice>Showing the latest '+previewEventLimit+' events. Export saves the complete test log.</span></p></div><button type="button" data-execution-export disabled>Export</button></header>'+
+   '<div class="execution-log-body"><div class="execution-live-log" data-execution-live tabindex="0" aria-label="Test log events"><table aria-label="Time and event summary"><colgroup><col class="live-time"><col></colgroup><thead class="sr-only"><tr><th scope="col">Time</th><th scope="col">Event summary</th></tr></thead><tbody data-execution-events data-no-translate></tbody></table><p class="help" data-execution-live-empty></p></div>'+
+   '<div data-execution-input></div><p class="execution-dialog-error" data-execution-log-error role="alert" hidden></p><button type="button" data-execution-log-retry hidden>Retry</button></div></aside>';
+ return '<div class="execution-evidence-layout"><div class="execution-toolbar" role="toolbar" aria-label="Task controls"><label class="execution-filter"><span class="sr-only">Automation filter</span><select id="execution-filter" aria-label="Automation filter">'+[['all','All cases'],['automatic','Fully automatic'],['operator','Semi-automatic + Manual']].map(([v,l])=>'<option value="'+v+'" '+(filter===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
+   button('Clear','execution-select-none','',busy?'disabled':'')+
+   '<span data-execution-run-control>'+executionRunButton(task)+'</span>'+
+   (task.execution_active&&!state.activeTask?button('Resume monitoring','resume'):'')+
+   '<button type="button" popovertarget="execution-settings-menu">Settings</button>'+
+   '<div id="execution-settings-menu" popover="auto" role="group" aria-label="Settings">'+
+   button('Parameters','execution-parameters','','disabled aria-haspopup="dialog"')+
+   button('Scope','execution-scope','',plan.locked?'disabled':'')+
+   button('Connection','execution-connection')+
+   button('Report','execution-report-preview','','disabled aria-haspopup="dialog"')+'</div>'+
+   '</div><div class="execution-case-scroll" tabindex="0" aria-label="Test Cases"><table class="execution-case-table" aria-label="Test Cases"><colgroup><col><col class="execution-time-column"><col class="execution-result-column"></colgroup><tbody>'+executionRows(task)+'</tbody>'+(totalInHeader?'':'<tfoot><tr><th>Total Duration</th><td data-execution-total>'+formatExecutionTime(executionTotal(task))+'</td><td></td></tr></tfoot>')+'</table></div>'+pane+'</div>';
 }
 function syncExecutionControls(){
  const task=context().task,body=$('.execution-case-table tbody');if(!task||!body)return;
@@ -1241,16 +1254,12 @@ async function openExecutionDialog(kind,caseId,opener){
 }
 window.addEventListener('beforeunload',event=>{if(executionDialog?.dirty||executionDialog?.saving){event.preventDefault();event.returnValue='';}});
 // Bound DOM work independently of the complete evidence retained for Export.
-const executionLogPreviewLimit=65536;
+const previewEventLimit=100;
 let executionLogUpdateTimer=null,executionLogPreview=null;
-function logSectionStart(text,end){
- const start=Math.max(0,end-executionLogPreviewLimit),code=text.charCodeAt(start);
- return start>0&&code>=0xDC00&&code<=0xDFFF?start+1:start;
-}
 function syncExecutionPreview(task,requested){
  const pane=$('.execution-log-pane');
  if(!pane||!task||pane.dataset.executionTaskId!==task.id){
-   executionLogPreview?.request?.abort();executionLogPreview=null;return;
+   executionLogPreview?.request?.abort();executionLogPreview?.observer?.source.close();executionLogPreview=null;return;
  }
  const view=executionView(),rows=$$('[data-execution-case]',$('.execution-case-table'));
  const cases=new Map(task.testcases.map(c=>[c.id,c]));
@@ -1267,12 +1276,10 @@ function syncExecutionPreview(task,requested){
  }
  const caseId=tc?.id;
  const reveal=following&&caseId&&executionLogPreview?.runningId!==caseId;
- for(const row of rows)row.toggleAttribute('data-execution-previewed',row.dataset.executionCase===caseId);
  if(reveal)rows.find(row=>row.dataset.executionCase===caseId)?.scrollIntoView({block:'nearest',inline:'nearest'});
  const report=$('.execution-toolbar [data-action=execution-report-preview]');
  report.disabled=!tc;report.dataset.id=caseId||'';
  report.title=tc?'Report preview: '+tc.tc_name:'Select a Test Case to preview its report';
- report.setAttribute('aria-label',report.title);
  const parameters=$('.execution-toolbar [data-action=execution-parameters]');
  parameters.dataset.id=caseId||'';
  parameters.disabled=!tc||tc.automation==='automatic'||tc.script_kind!=='single'||executionBusy()||Boolean(state.executionSelectionBusy);
@@ -1280,16 +1287,15 @@ function syncExecutionPreview(task,requested){
  parameters.setAttribute('aria-label',parameters.title);
  if(executionLogPreview?.el!==pane||executionLogPreview.caseId!==caseId){
    executionLogPreview?.request?.abort();
-   executionLogPreview={el:pane,taskId:task.id,caseId,pageFromEnd:0};
+   executionLogPreview?.observer?.source.close();
+   executionLogPreview={el:pane,taskId:task.id,caseId};
    const d=executionLogPreview;
-   pane.querySelector('[data-execution-log-previous]').onclick=()=>{d.pageFromEnd++;updateExecutionLog();};
-   pane.querySelector('[data-execution-log-next]').onclick=()=>{d.pageFromEnd--;updateExecutionLog();};
    pane.querySelector('[data-execution-log-retry]').onclick=()=>{if(d===executionLogPreview&&d.key&&!d.request){void loadExecutionLog(d,d.key);updateExecutionLog();}};
    pane.querySelector('[data-execution-log-error]').hidden=true;
    pane.querySelector('[data-execution-log-retry]').hidden=true;
    pane.querySelector('[data-execution-input]').replaceChildren();
-   const out=pane.querySelector('[data-execution-log]');
-   out.textContent='';out.scrollTop=0;out.scrollLeft=0;
+   const out=pane.querySelector('[data-execution-live]');
+   out.scrollTop=0;out.scrollLeft=0;
  }
  const name=pane.querySelector('[data-execution-log-case]');
  executionLogPreview.runningId=following?caseId:null;
@@ -1305,21 +1311,86 @@ async function loadExecutionLog(d,key){
  try{
    const data=await api('/api/tasks/'+encodeURIComponent(d.taskId)+'/testcases/'+encodeURIComponent(d.caseId)+'/logs?text_only=1','GET',undefined,request.signal);
    if(executionLogPreview!==d||d.request!==request)return;
-   d.logText=data.log_text||'';
-   d.boundaries=[d.logText.length];
-   for(let end=d.logText.length;end>0;){end=logSectionStart(d.logText,end);d.boundaries.push(end);}
+   d.savedLog=newExecutionLog(data.log_text||'');
  }catch(e){
    if(request.signal.aborted||executionLogPreview!==d)return;
    error.textContent=e.message;error.hidden=false;retry.hidden=false;
  }finally{
    if(executionLogPreview===d&&d.request===request){
-     d.request=null;d.loadedAt=Date.now();updateExecutionLog();
+     d.request=null;updateExecutionLog();
    }
  }
 }
 function scheduleExecutionLogUpdate(){
  if(executionLogUpdateTimer!==null)return;
  executionLogUpdateTimer=setTimeout(()=>{executionLogUpdateTimer=null;updateExecutionLog();},100);
+}
+function newExecutionLog(raw=''){
+ const events=ExecutionLogEvents.createStream();
+ if(raw)events.append(raw);
+ return {raw,events,revision:0};
+}
+function appendLiveLog(log,msg){
+ let chunk=msg.text||msg.error?(msg.text||msg.error)+'\n':'';
+ if(msg.type==='case_done')chunk+='Test Case: '+msg.result+'\n';
+ if(!chunk)return;
+ log.raw+=chunk;
+ log.events.append(chunk);
+ log.revision++;
+}
+function observeExecutionLog(d,session){
+ if(d.observer&&d.observer.session===session)return d.observer.log;
+ d.observer?.source.close();
+ d.observer=null;
+ if(!session)return null;
+ const source=new EventSource('/api/stream/'+encodeURIComponent(session));
+ const observer={session,source,log:newExecutionLog()};
+ d.observer=observer;
+ source.onmessage=event=>{
+   if(d!==executionLogPreview||d.observer!==observer)return;
+   const msg=JSON.parse(event.data);
+   if(msg.type==='end'){source.close();executionPolledAt=0;return;}
+   if(msg.type==='heartbeat')return;
+   appendLiveLog(observer.log,msg);
+   scheduleExecutionLogUpdate();
+ };
+ // The server replays this session from the beginning on each connection.
+ source.onopen=()=>{observer.log=newExecutionLog();scheduleExecutionLogUpdate();};
+ return observer.log;
+}
+async function loadPreviewOrigin(pane,taskId){
+ // A missing connection still allows all HTTP events to be displayed with full URLs.
+ pane.previewOriginRequested=true;
+ let origin;
+ try{
+   const config=await api('/api/tasks/'+encodeURIComponent(taskId)+'/settings');
+   origin=new URL(config.host).origin;
+ }catch{return;}
+ if(pane.isConnected&&pane.dataset.executionTaskId===taskId){
+   pane.previewOrigin=origin;updateExecutionLog();
+ }
+}
+function renderExecutionEvents(d,log,placeholder,origin){
+ const panel=d.el.querySelector('[data-execution-live]');
+ if(d.renderedLog===log&&d.renderedRevision===log?.revision&&d.placeholder===placeholder&&d.renderedOrigin===origin)return;
+ const atEnd=panel.scrollTop+panel.clientHeight>=panel.scrollHeight-30;
+ const events=log?.events.recent(previewEventLimit,origin)||[];
+ if(!d.el.previewOriginRequested&&events.some(event=>event.kind==='HTTP'))void loadPreviewOrigin(d.el,d.taskId);
+ d.renderedOrigin=origin;
+ d.renderedLog=log;d.renderedRevision=log?.revision;d.placeholder=placeholder;
+ const rows=events.map(event=>{
+   const time=String(event.time||''),stamp=time?TaipeiTime.format(time.replace(',', '.')):'—';
+   const clock=stamp==='—'?(time.match(/^\d{2}:\d{2}:\d{2}/)?.[0]||'—'):stamp.slice(-8);
+   const message=String(event.message||'');
+   const summary=message.length>512?message.slice(0,511)+'…':message;
+   const result=event.status?'<strong class="live-result">'+escape(event.status)+'</strong> ':'';
+   return '<tr data-result="'+escape(event.status)+'"><td title="'+escape(time)+'">'+clock+'</td><td>'+result+escape(summary)+'</td></tr>';
+ });
+ panel.querySelector('tbody').innerHTML=rows.join('');
+ const empty=panel.querySelector('[data-execution-live-empty]');
+ empty.hidden=rows.length>0;
+ if(!rows.length)empty.textContent=placeholder;
+ if(atEnd)panel.scrollTop=panel.scrollHeight;
 }
 function updateExecutionLog(){
  if(executionLogUpdateTimer!==null){clearTimeout(executionLogUpdateTimer);executionLogUpdateTimer=null;}
@@ -1333,58 +1404,37 @@ function updateExecutionLog(){
  const d=executionLogPreview;
  if(!d?.el.isConnected||!task||d.taskId!==task.id)return;
  const tc=task.testcases.find(c=>c.id===d.caseId);
- const live=tc?.status==='Running'&&streamActivity?.taskId===task.id&&streamActivity.caseId===d.caseId;
+ const live=tc?.status==='Running';
+ const owner=live&&streamActivity?.taskId===task.id&&streamActivity.caseId===d.caseId;
+ const observedSession=live&&state.activeTask!==task.id&&task.activity?.case_id===d.caseId?task.activity.session_id:null;
+ const observed=observeExecutionLog(d,observedSession);
+ const liveLog=owner?streamActivity.log:observed;
  if(live){
-   d.request?.abort();d.request=null;d.key=null;d.pageFromEnd=0;d.logText=state.log;
+   d.request?.abort();d.request=null;d.key=null;d.savedLog=null;
    d.el.querySelector('[data-execution-log-error]').hidden=true;
    d.el.querySelector('[data-execution-log-retry]').hidden=true;
  }else if(tc){
    const key=JSON.stringify([tc.status,tc.executed_at,tc.duration_ms,tc.result_updated_at]);
-   if(d.key!==key){d.logText='';d.boundaries=[];d.pageFromEnd=0;void loadExecutionLog(d,key);}
-   else if(!d.request&&tc.status==='Running'&&Date.now()-d.loadedAt>=2000)void loadExecutionLog(d,key);
+   if(d.key!==key){d.savedLog=null;void loadExecutionLog(d,key);}
  }
- const full=d.logText||'',out=d.el.querySelector('[data-execution-log]');
- const pageCount=live?Math.max(1,Math.ceil(full.length/executionLogPreviewLimit)):Math.max(1,(d.boundaries?.length||0)-1);
- d.pageFromEnd=Math.max(0,Math.min(d.pageFromEnd,pageCount-1));
- const start=live?logSectionStart(full,full.length):d.boundaries?.[d.pageFromEnd+1]||0;
- const end=live?full.length:d.boundaries?.[d.pageFromEnd]||0;
- const raw=full.slice(start,end);
- let placeholder='';
- if(!raw){
-   if(!tc)placeholder=task.execution_active||state.activeTask===task.id?'Waiting for a running Test Case…':'Select a Test Case to view its log.';
-   else if(live)placeholder='Waiting for test output…';
-   else placeholder=d.request?'Loading test log…':'No test log available.';
- }
- const notice=d.el.querySelector('[data-execution-log-notice]');
- notice.hidden=pageCount===1;
- const message=live?'Showing the latest 65,536 characters. Export saves the complete test log.':'Use Previous and Next to read the saved log. Export saves the complete test log.';
- if(!notice.hidden&&notice.textContent!==message)notice.textContent=message;
- const nav=d.el.querySelector('.execution-log-navigation');
- nav.hidden=live||pageCount===1;
- if(!nav.hidden){
-   const range=nav.querySelector('[data-execution-log-range]'),position=(pageCount-d.pageFromEnd)+' / '+pageCount;
-   if(range.textContent!==position)range.textContent=position;
-   nav.querySelector('[data-execution-log-previous]').disabled=d.pageFromEnd===pageCount-1;
-   nav.querySelector('[data-execution-log-next]').disabled=d.pageFromEnd===0;
- }
+ const log=live?liveLog:d.savedLog;
+ let placeholder='No test log available.';
+ if(!tc)placeholder=task.execution_active||state.activeTask===task.id?'Waiting for a running Test Case…':'Select a Test Case to view its log.';
+ else if(live)placeholder='Waiting for test output…';
+ else if(d.request)placeholder='Loading test log…';
+ const origin=tc?.retest_reasons?.includes('Connection Modified')&&!live?null:d.el.previewOrigin||null;
+ renderExecutionEvents(d,log,placeholder,origin);
  const exportButton=d.el.querySelector('[data-execution-export]');
- exportButton.disabled=!full||Boolean(d.request);
+ exportButton.disabled=!log?.raw||Boolean(d.request);
  exportButton.onclick=()=>{
    if(executionLogPreview!==d||!tc||!executionElementMatches(d.el))return;
    const safe=value=>String(value).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/g,'').slice(0,80);
-   const current=live&&streamActivity?.taskId===task.id&&streamActivity.caseId===tc.id;
-   download(safe(task.name)+'__'+safe(tc.tc_name)+'__test.log',current?state.log:full,'text/plain;charset=utf-8');
+   const evidence=log?.raw;
+   if(!evidence)return;
+   const name=safe(task.name)+'__'+safe(tc.tc_name)+'__test.html';
+   download(name,ExecutionLogHtml.build({taskName:task.name,caseName:tc.tc_name,raw:evidence}),'text/html;charset=utf-8');
  };
- const pageChanged=d.renderedPage!==undefined&&d.renderedPage!==d.pageFromEnd;
- if(d.renderedRaw!==raw||d.placeholder!==placeholder){
-   const atEnd=out.scrollTop+out.clientHeight>=out.scrollHeight-30;
-   out.textContent=placeholder||TaipeiTime.logText(raw);
-   if(atEnd&&!pageChanged)out.scrollTop=out.scrollHeight;
-   d.renderedRaw=raw;d.placeholder=placeholder;
- }
- if(pageChanged)out.scrollTop=0;
- d.renderedPage=d.pageFromEnd;
- const slot=d.el.querySelector('[data-execution-input]'),prompt=live?state.prompt:null;
+ const slot=d.el.querySelector('[data-execution-input]'),prompt=owner?state.prompt:null;
  if(prompt&&slot.firstElementChild?.executionPrompt!==prompt){slot.innerHTML=inputForm(prompt.session,prompt.text);slot.firstElementChild.executionPrompt=prompt;}
  if(!prompt&&slot.firstChild)slot.replaceChildren();
 }
@@ -1412,10 +1462,6 @@ setInterval(async()=>{
 },2000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)executionPolledAt=0;});
 
-function evidence(task) {
-  const tc=task.testcases.find(c=>c.id===state.caseId); if(!tc)return '';
-  return `<h2>${automation(tc.automation)}${escape(tc.tc_name)}</h2><div class="metadata"><span>Latest result ${status(tc.status)}</span><span>Executed <strong>${escape(TaipeiTime.format(tc.executed_at))}</strong></span></div>${tc.needs_retest?'<div class="notice">'+escape(tc.retest_message || 'Rerun needed')+'</div>':''}${tc.manual_override?`<p class="help">Manual result: ${escape(tc.manual_override.status==='CP'?'C-PASS':tc.manual_override.status)} · ${escape(tc.manual_override.reason||'No reason recorded')}</p>`:''}<div class="actions"><strong>Test log</strong></div><pre class="log code" id="log-output">${escape(TaipeiTime.logText(state.activeTask===task.id && tc.status==='Running'?state.log:tc.log_text||'No test log. Run this Test Case to collect evidence.'))}</pre><div id="input-slot">${state.activeTask===task.id&&state.prompt?inputForm(state.prompt.session,state.prompt.text):''}</div><details><summary>Result annotation</summary><form id="annotation-form"><div class="fields"><label class="field"><span>Manual status</span><select name="status" ${task.execution_active?'disabled':''}><option value="TBD">Not run / pending</option><option value="Passed">Passed</option><option value="C-PASS">C-PASS</option><option value="Failed">Failed</option><option value="Block">Block</option></select></label><label class="field"><span>Reason / Note for C-PASS</span><input name="reason" ${task.execution_active?'disabled':''}></label><label class="field"><span>Bug ID</span><input name="bug_id" value="${escape(tc.bug_id)}" ${task.execution_active?'disabled':''}></label></div><div class="form-actions"><button ${task.execution_active?'disabled':''}>Save annotation</button></div></form></details>`;
-}
 function repositoryCheck(kind,id){return `<input type="checkbox" class="repository-batch-check" data-kind="${kind}" data-id="${escape(id)}" aria-label="Select ${kind}" ${state.repositorySelection?.has(kind+':'+id)?'checked':''}>`;}
 function repositorySelectionData(){const folders=[],cases=[];for(const value of state.repositorySelection||[]){const [kind,id]=value.split(':');(kind==='folder'?folders:cases).push(id);}return {folder_ids:folders,case_ids:cases};}
 function folderAction(label,action,id,kind=''){return button(icon(action==='new-repository-case'?'plus':action==='new-repository-folder'?'folderPlus':action==='resort-repository-folder'?'sort':'trash'),action,'small-button icon-button '+kind,`data-id="${escape(id)}" aria-label="${label}" title="${label}"`);}
@@ -2381,7 +2427,7 @@ async function draw() {
   const importTargetTop=workspace.querySelector('#plan-import-workspace-dialog #plan-case-list>.repository-scroll')?.scrollTop;
   const openingRow=state.importSource&&importTargetTop===undefined?firstVisiblePlanRowKey():null;
   const oldPane=$('.execution-log-pane',workspace),oldPreview=executionLogPreview;
-  const logOutput=oldPane?.querySelector('[data-execution-log]');
+  const logOutput=oldPane?.querySelector('[data-execution-live]');
   const logTop=logOutput?.scrollTop,logLeft=logOutput?.scrollLeft;
   const paneFocus=oldPane?.contains(document.activeElement)?document.activeElement:null;
   workspace.innerHTML=html;
@@ -2575,6 +2621,9 @@ async function doAction(action, element) {
   if(action.startsWith('repo-'))return repositoryOperation(action);
   const {project,plan,task}=taskFormContext();
   if(!executionElementMatches(element))return;
+  const settingsMenu=element.closest('#execution-settings-menu');
+  const opener=settingsMenu ? settingsMenu.previousElementSibling : element;
+  if(settingsMenu){settingsMenu.hidePopover();opener.focus({preventScroll:true});}
   if(action==='plan-case-versions')return openPlanVersionCheck(plan);
   if(action==='update-plan-case'){
     const checked=state.planVersionCheck;
@@ -2822,9 +2871,9 @@ async function doAction(action, element) {
   else if(action==='scope-all'||action==='scope-none'){state.scope=new Set(action==='scope-all'?plan.testcases.filter(c=>c.script_kind==='single').map(c=>c.id):[]);state.dirty=true;await draw();}
   else if(action==='run'){await startExecutionCases(task,executionTree(task,plan).root.eligible.filter(c=>c.selected).map(c=>c.id));}
   else if(action==='execution-select-none'){await saveExecutionSelection(task,executionCases(task).filter(c=>c.script_kind==='single').map(c=>[c.id,false]));}
-  else if(action==='execution-report-preview'){const tc=task?.testcases.find(c=>c.id===element.dataset.id);if(!tc)return;if(!closeExecutionDialog())return;await ReportPreview.open({taskId:task.id,caseId:tc.id,taskName:task.name,caseName:tc.tc_name,opener:element});}
+  else if(action==='execution-report-preview'){const tc=task?.testcases.find(c=>c.id===element.dataset.id);if(!tc)return;if(!closeExecutionDialog())return;await ReportPreview.open({taskId:task.id,caseId:tc.id,taskName:task.name,caseName:tc.tc_name,opener});}
   else if(action==='execution-connection'){await TaskInfoDrawer.open(task.id,'connection');}
-  else if(['execution-scope','execution-parameters','execution-annotation'].includes(action)){await openExecutionDialog(action.slice(10),element.dataset.id,element);}
+  else if(['execution-scope','execution-parameters','execution-annotation'].includes(action)){await openExecutionDialog(action.slice(10),element.dataset.id,opener);}
   else if(action==='execution-response'){if(state.prompt&&state.activeTask===task.id){syncExecutionPreview(task,streamActivity?.caseId);$('.execution-log-pane [name=value]')?.focus();}}
   else if(action==='resume'){const current=await api(`/api/tasks/${task.id}/execution`);runTask(task.id,current.testcase_ids,current.execution_token,current.session_id).catch(e=>toast(e.message,true));}
   else if(action==='stop'){const current=await api(`/api/tasks/${task.id}/execution`);await api(`/api/tasks/${task.id}/execution/stop`,'POST',{execution_token:current.execution_token});toast('Stop requested. Waiting for the running Test Case to finish.');}
@@ -3016,13 +3065,13 @@ function updateRunningLabel(){
 }
 setInterval(updateRunningLabel,1000);
 function stream(session,taskId,caseId) {
- const activity = {taskId,session,caseId,at:context().task?.activity?.session_id===session ? context().task.activity.at_ms : Date.now()};
+ const activity = {taskId,session,caseId,log:newExecutionLog(),at:context().task?.activity?.session_id===session ? context().task.activity.at_ms : Date.now()};
  streamActivity = activity;
  if(context().task?.id===taskId)syncExecutionPreview(context().task);
  return new Promise((resolve,reject)=>{
  const source=new EventSource(`/api/stream/${session}`);let finished=false;
  source.onmessage=event=>{const msg=JSON.parse(event.data);if(msg.type==='end'){finished=true;source.close();updateExecutionLog();resolve();return;}if(msg.type==='heartbeat')return;activity.at=msg.activity_at_ms || Date.now();if(msg.type==='input_resolved')state.prompt=null;
-   if(msg.text||msg.error)state.log+=(msg.text||msg.error)+'\n';if(msg.type==='case_done')state.log+='Test Case: '+msg.result+'\n';
+   appendLiveLog(activity.log,msg);
    if(msg.type==='input_required')state.prompt={session,text:msg.text};
    if(msg.type==='input_required'||msg.type==='input_resolved')updateExecutionLog();else scheduleExecutionLogUpdate();
    if(msg.type==='input_required'&&context().task?.id===taskId&&!executionDialog&&!planCaseDialog)syncExecutionPreview(context().task,caseId);
@@ -3032,9 +3081,9 @@ function stream(session,taskId,caseId) {
 async function runTask(id,ids,token,session=null){
  if(state.activeTask)throw Error('This window is already monitoring an execution.');state.activeTask=id;
  try{
-   if(session){state.log='';await stream(session,id,context().task?.testcases.find(c=>c.status==='Running')?.id);}
+   if(session)await stream(session,id,context().task?.testcases.find(c=>c.status==='Running')?.id);
    for(const tcId of ids){const current=await api(`/api/tasks/${id}/execution`);if(!current.execution_active||current.stop_requested)break;if(current.completed_testcase_ids?.includes(tcId))continue;const summary=await api(`/api/tasks/${id}/summary`);const tc=summary.testcases.find(c=>c.id===tcId);if(!tc||tc.status==='Passed'||tc.status==='Failed'||tc.status==='C-PASS')continue;
-     const run=await api('/api/run','POST',{task_id:id,testcase_id:tcId,execution_token:token});streamActivity=null;state.log='';await refresh();await stream(run.session_id,id,tcId);
+     const run=await api('/api/run','POST',{task_id:id,testcase_id:tcId,execution_token:token});streamActivity=null;await refresh();await stream(run.session_id,id,tcId);
    }
    const current=await api(`/api/tasks/${id}/execution`);if(current.execution_active&&!current.session_id)await api(`/api/tasks/${id}/execution/finish`,'POST',{execution_token:token});
    toast('Task execution finished. Current results are available.');

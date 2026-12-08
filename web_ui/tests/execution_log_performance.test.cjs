@@ -1,4 +1,5 @@
 const fs=require('fs'),path=require('path'),assert=require('assert/strict');
+const {exportedLogRaw}=require('./execution_log_download.cjs');
 const {chromium}=require('C:/Users/david.huang/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 (async()=>{
 const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
@@ -40,11 +41,31 @@ await page.locator('[data-execution-case=c1]').focus();
 assert.equal(await page.locator('[data-execution-log-case]').textContent(),cases[0].tc_name);
 // Match the incident's 75,483 lines / ~4.6 MB without retaining DUT evidence.
 const log=Array.from({length:75483},(_,i)=>'Record '+i+' '+'.'.repeat(48)).join('\n');
+const firstLine=log.slice(0,log.indexOf('\n'));
+await page.evaluate(text=>window.streams[0].onmessage({data:JSON.stringify({type:'log',text})}),firstLine);
+await page.waitForFunction(()=>document.querySelector('[data-execution-events] tr')!==null);
+const liveNotice=page.locator('[data-execution-log-notice]');
+const noticeText=await liveNotice.innerText();
+assert.match(noticeText,/latest 100 events.*complete test log/i);
+assert.equal(await liveNotice.isVisible(),true);
+assert.equal(await page.locator('[data-execution-live-qualifier]').count(),0);
+const liveHeader=page.locator('[data-execution-live] thead');
+if(await liveHeader.count()){
+ const box=await liveHeader.boundingBox();
+ assert.ok(!box||box.height<=1,'Live events have no visible column heading row');
+}
+async function assertLogFont(node){
+ const [size,height,family]=await node.evaluate(el=>{
+  const css=getComputedStyle(el);return [css.fontSize,css.lineHeight,css.fontFamily];
+ });
+ assert.equal(size,'12px');assert.equal(height,'19px');assert.match(family,/monospace/i);
+}
+await assertLogFont(page.locator('[data-execution-events] td').first());
 const result=await Promise.race([page.evaluate(async log=>{
  let beats=0,last=performance.now(),maxGap=0;
  const timer=setInterval(()=>{const now=performance.now();maxGap=Math.max(maxGap,now-last);last=now;beats++;},50),start=performance.now();
  const lines=log.split('\n');
- for(let i=0;i<lines.length;i++){
+ for(let i=1;i<lines.length;i++){
   window.streams[0].onmessage({data:JSON.stringify({type:'log',text:lines[i]})});
   if(i%100===0)await new Promise(r=>setTimeout(r,0));
  }
@@ -52,31 +73,35 @@ const result=await Promise.race([page.evaluate(async log=>{
  clearInterval(timer);return {ms:performance.now()-start,beats,maxGap};
 },log),new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('Renderer unresponsive: log replay exceeded 15 seconds')),15000);timer.unref();})]);
 assert.ok(result.ms<10000,JSON.stringify(result));assert.ok(result.maxGap<1000,JSON.stringify(result));
-assert.equal(await page.locator('[data-execution-log]').textContent(),(log+'\n').slice(-65536));
-assert.equal(await page.locator('[data-execution-log-notice]').isVisible(),true);
+const rows=page.locator('[data-execution-events] tr');
+assert.equal(await rows.count(),100);
+assert.equal(await rows.last().locator('td').last().innerText(),log.split('\n').at(-1));
+const cellText=()=>rows.evaluateAll(items=>items.map(row=>[...row.cells].map(td=>td.textContent)));
+const liveTail=await cellText();
+assert.ok(liveTail.every(row=>row.length===2));
+assert.deepEqual(liveTail.map(row=>row[1]),log.split('\n').slice(-100));
+assert.equal(await page.locator('[data-execution-live-empty]').isVisible(),false);
+assert.equal(await liveNotice.innerText(),noticeText);
 const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-execution-export]').click()]);
-assert.equal(fs.readFileSync(await download.path(),'utf8'),log+'\n');
+assert.equal(await exportedLogRaw(download),log+'\n');
 cases[0].log_text=log+'\n';cases[0].status='Passed';session=null;
 await page.evaluate(()=>window.streams[0].onmessage({data:JSON.stringify({type:'end'})}));
 await page.waitForFunction(()=>document.querySelector('.execution-toolbar [data-action=run]') && !document.querySelector('.execution-toolbar [data-action=run]').disabled);
 assert.equal(await page.locator('[data-execution-log-case]').textContent(),cases[0].tc_name);
 await page.locator('[data-execution-case=c1]').focus();
-await page.waitForFunction(()=>document.querySelector('[data-execution-log]')?.textContent==='Evidence 1');
+await page.waitForFunction(()=>document.querySelector('[data-execution-events] td:last-child')?.textContent==='Evidence 1');
 await page.locator('[data-execution-case=c0]').focus();
-await page.waitForFunction(()=>document.querySelector('[data-execution-log]')?.textContent.length===65536);
-const savedTail=await page.locator('[data-execution-log]').innerText();
-await page.locator('[data-execution-log-previous]').click();
-const earlier=await page.locator('[data-execution-log]').innerText();
-assert.ok(earlier.length>0 && earlier.length<=65536);
-assert.notEqual(earlier,savedTail);
-assert.ok(log.includes(earlier));
-await page.locator('[data-execution-log-next]').click();
-assert.equal(await page.locator('[data-execution-log]').innerText(),savedTail);
+await page.waitForFunction(()=>document.querySelectorAll('[data-execution-events] tr').length===100);
+assert.deepEqual(await cellText(),liveTail);
+assert.equal(await page.locator('[data-execution-log],[data-execution-log-previous],[data-execution-log-next]').count(),0);
 const [savedDownload]=await Promise.all([page.waitForEvent('download'),page.locator('[data-execution-export]').click()]);
-assert.equal(fs.readFileSync(await savedDownload.path(),'utf8'),log+'\n');
+assert.equal(await exportedLogRaw(savedDownload),log+'\n');
 await page.locator('[data-execution-case=c1]').focus();
-await page.waitForFunction(()=>document.querySelector('[data-execution-log]')?.textContent==='Evidence 1');
-assert.equal(await page.locator('[data-execution-log-notice]').isVisible(),false);
+await page.waitForFunction(()=>document.querySelector('[data-execution-events] td:last-child')?.textContent==='Evidence 1');
+assert.deepEqual(await cellText(),[['—','Evidence 1']]);
+assert.equal(await liveNotice.isVisible(),true);
+assert.equal(await liveNotice.innerText(),noticeText);
+await assertLogFont(rows.first().locator('td').first());
 assert.deepEqual(errors,[]);console.log('PASS: large live/saved logs, responsive heartbeat, full export, completion, preview switching',result);
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

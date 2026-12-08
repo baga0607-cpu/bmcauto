@@ -1,3 +1,7 @@
+最新接手入口為 [2026-12-08 Execution 交接](2026-12-08-execution-next-chat.md)，包含工具列、列表、預覽、匯出與測試入口。
+
+2026-12-08 Execution 的兩欄事件預覽、Outcome／Header／Section 的時間、HTML 匯出工具列與異常定位見[Execution 即時事件與 Test log 匯出](2026-12-08-execution-log-export.md)。
+
 2026-12-07 Execution 的列表、工具列報告入口與右側 Log 預覽見[操作與驗證紀錄](2026-12-07-execution-log-pane.md)。
 
 2026-12-07 Execution 按鈕與判定配色見[Execution 操作與 Judgement](2026-12-07-execution-judgement.md)。

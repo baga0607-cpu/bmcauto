@@ -60,9 +60,11 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     secondTask.testcases=[cases[0]];
     await page.locator('#execution-task-select').selectOption('second');
     await page.locator('[data-execution-task-id=second] [data-execution-case=root]').focus();
-    const log=page.locator('.execution-log-pane [data-execution-log]');
-    await page.waitForFunction(()=>document.querySelector('[data-execution-log]')?.textContent==='Evidence /api/tasks/second/testcases/root/logs');
+    const log=page.locator('.execution-log-pane [data-execution-events] tr td:last-child');
+    await page.waitForFunction(()=>document.querySelector('[data-execution-events] td:last-child')?.textContent==='Evidence /api/tasks/second/testcases/root/logs');
     releaseOldLog();
+    const settings=page.locator('.execution-toolbar').getByRole('button',{name:'Settings'});
+    await settings.click();
     await reportButton.click();
     const frame=page.frameLocator('.report-preview-frame');
     await frame.getByText('Report /api/tasks/second/testcases/root/report-preview',{exact:true}).waitFor();
@@ -86,7 +88,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     for(const theme of ['dark','light']){
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
       assert.deepEqual(await nr.evaluate(b=>[getComputedStyle(b).backgroundColor,getComputedStyle(b).color]),
-        ['rgb(229, 229, 229)','rgb(0, 0, 0)']);
+        ['rgb(229, 229, 229)','rgb(23, 23, 23)']);
     }
     assert.equal(await actual.innerText(),'00:01:30');
     assert.equal(await header.getByText(/estimate/i).count(),0);
@@ -95,6 +97,28 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     const headerBox=await header.boundingBox();
     const toolbarBox=await page.locator('.execution-toolbar').boundingBox();
     assert.ok(Math.abs(toolbarBox.y-headerBox.y-headerBox.height)<1,'Toolbar directly follows the header');
+    const originalViewport=page.viewportSize();
+    for(const width of [1024,1440,1920]){
+      await page.setViewportSize({...originalViewport,width});
+      const [controls,logHeader,cases,logBody]=await Promise.all(
+        ['.execution-toolbar','.execution-log-pane header','.execution-case-scroll','.execution-log-body'].map(selector=>page.locator(selector).boundingBox()));
+      assert.ok(Math.abs(controls.y-logHeader.y)<=1,'Test log header aligns with the toolbar');
+      assert.ok(Math.abs(controls.height-logHeader.height)<=1,'Both panel headers have the same height');
+      assert.ok(Math.abs(cases.y-logBody.y)<=1,'Case list and log body start on the same line');
+      assert.ok(controls.x+controls.width<=logHeader.x && controls.y+controls.height<=cases.y+1);
+      for(const b of await page.locator('.execution-toolbar').getByRole('button').all()){
+        const box=await b.boundingBox();
+        assert.ok(box && box.x>=controls.x-1 && box.x+box.width<=controls.x+controls.width+1,
+          'Toolbar button fits the case list at '+width+'px');
+      }
+      await settings.click();
+      const popup=await page.locator('#execution-settings-menu').boundingBox();
+      const trigger=await settings.boundingBox();
+      assert.ok(popup && Math.abs(popup.x-trigger.x)<2 && Math.abs(popup.y-trigger.y-trigger.height)<6,
+        JSON.stringify({width,trigger,popup}));
+      await page.keyboard.press('Escape');
+    }
+    await page.setViewportSize(originalViewport);
     const selected = async (action) => {
       await Promise.all([page.waitForResponse(r=>r.url().endsWith('/selection')),action()]);
     };
@@ -119,6 +143,18 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     const rootCase=table.locator('[data-execution-case=root]');
     await selected(()=>rootCase.click({modifiers:['Control']}));
     assert.deepEqual(changes.at(-1),{root:true});
+    assert.equal(await rootCase.getAttribute('aria-selected'),'true');
+    for(const theme of ['dark','light']){
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      const cells=await rootCase.locator('td').evaluateAll(nodes=>nodes.map(node=>{
+        const style=getComputedStyle(node);
+        return {background:style.backgroundColor,shadow:style.boxShadow,leftBorder:style.borderLeftWidth};
+      }));
+      assert.notEqual(cells[0].background,'rgba(0, 0, 0, 0)');
+      assert.ok(cells.every(c=>c.background===cells[0].background));
+      assert.equal(cells[0].shadow,'none');
+      assert.equal(cells[0].leftBorder,'0px');
+    }
     await selected(()=>rootCase.press('Enter'));
     await selected(()=>table.locator('[data-execution-case=first]').click({modifiers:['Shift']}));
     assert.deepEqual(changes.at(-1),{first:true,leaf:true});
@@ -136,7 +172,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
       ['Passed','PASS','rgb(234, 245, 237)','rgb(23, 99, 65)'],
       ['Failed','FAIL','rgb(252, 238, 240)','rgb(163, 38, 50)'],
       ['C-PASS','C-PASS','rgb(255, 244, 217)','rgb(119, 82, 10)'],
-      ['Block','Block','rgb(229, 229, 229)','rgb(0, 0, 0)']
+      ['Block','Block','rgb(229, 229, 229)','rgb(23, 23, 23)']
     ];
     cases.forEach((c,i)=>{c.status=judgements[i][0];});
     task.testcases=cases.slice();

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Execution prototype · BMC Agent</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#162537;font:14px "Segoe UI",Arial,sans-serif}header{background:#182a40;color:white;padding:16px 5%;display:flex;gap:28px;align-items:center}header small{color:#c3cedc}main{max-width:1240px;margin:32px auto 96px;padding:0 4%}small,.muted{color:#526477}h1{font-size:29px;margin:8px 0}h2{font-size:17px}section,aside,dialog{background:white;border:1px solid #d7dfe8;border-radius:9px}section{overflow:auto}.toolbar,footer{padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:14px}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:left;padding:10px;border-top:1px solid #d7dfe8}th,.group{background:#f5f7fa}th{font-weight:500;color:#526477}.number{text-align:right;font-variant-numeric:tabular-nums}.picked{background:#e8effc}.tag{display:inline-block;padding:2px 7px;border-radius:4px;font-size:12px;font-weight:600}.Failed{background:#fceef0;color:#a32632}.Passed{background:#eaf5ed;color:#176341}.warn{background:#fff4d9;color:#77520a}button,select{font:inherit;color:inherit;cursor:pointer;border:1px solid #cad3df;border-radius:5px;background:white;padding:5px 9px}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #2358b8}.folder{border:0;background:none;font-weight:600}.action{font-size:12px}.selected{background:#2358b8;color:white}nav{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#fff;padding:6px;border:1px solid #cbd4df;border-radius:9px;display:flex;gap:5px;box-shadow:0 4px 20px #172e461c;white-space:nowrap}aside{padding:16px;margin-top:12px}dialog{width:min(550px,94vw);color:inherit;padding:22px}dialog::backdrop{background:#182a4066}pre{white-space:pre-wrap;line-height:1.7;background:#f5f7fa;padding:14px}#layout.split{display:grid;grid-template-columns:minmax(0,3fr) minmax(210px,1fr);gap:12px}.split aside{margin:0}@media(max-width:850px){#layout.split{display:block}.split aside{margin-top:12px}}
+</style>
+<header><strong>BMC Agent</strong><span>Execution</span><small>Interactive prototype · Sample data</small></header>
+<main><small>Projects &nbsp;/&nbsp; Atlas &nbsp;/&nbsp; BMC validation</small><h1>Execution</h1><p>Task &nbsp;<b>Firmware regression</b></p><div id="layout"><section><div class="toolbar"><b id="heading"></b><select aria-label="Filter results" id="filter"><option>All results</option><option>Failed</option><option>Passed</option><option>Not run</option></select></div><table><thead><tr><th>Test Case</th><th class="number">Duration</th><th>Result</th><th>Evidence</th></tr></thead><tbody id="rows"></tbody></table><footer><span id="count"></span><b>Task total &nbsp; 01:24</b></footer></section><aside id="inspector" hidden></aside></div></main>
+<nav aria-label="Prototype layout"><button data-v="tree">Plan tree</button><button data-v="result">By result</button><button data-v="split">Evidence panel</button></nav>
+<dialog id="detail"><h2 id="title"></h2><div id="content"></div><form method="dialog"><button>Close</button></form></dialog>
+<script>
+const cases=[
+ ['Power control','Power cycle recovery','Failed','00:42','Power state did not return to On.'],
+ ['Power control','Read chassis power state','Passed','00:05','Observed power state matched expected state.'],
+ ['Power control','Graceful shutdown','Not run','—','No recorded result.'],
+ ['Sensors','Read temperature sensors','Passed','00:25','All temperature readings were within range.'],
+ ['Sensors','Verify fan readings','Passed','00:12','All expected fan readings were present.']
+];
+const selected=new Set([0]),collapsed=new Set();
+let variant=new URLSearchParams(location.search).get('variant')||'tree',active=0,mode='Report';
+if(!['tree','result','split'].includes(variant))variant='tree';
+function evidence(index,type){
+ const [,name,result,duration,message]=cases[index];
+ return type==='Log'?'<pre>'+ (result==='Not run'?message:'00:00  Start '+name+'\n'+duration+'  '+message+'\n'+duration+'  '+result)+'</pre>':'<p><b>Judgement</b> &nbsp;'+result+'</p><p>'+message+'</p><small>Duration &nbsp;'+duration+'</small>';
+}
+function render(){
+ heading.textContent=variant==='result'?'Cases by result':'Test Cases';
+ layout.className=variant==='split'?'split':'';
+ inspector.hidden=variant!=='split';
+ inspector.innerHTML='<small>'+mode+' preview</small><h2>'+cases[active][1]+'</h2>'+evidence(active,mode);
+ document.querySelectorAll('[data-v]').forEach(b=>{b.className=b.dataset.v===variant?'selected':'';b.setAttribute('aria-pressed',String(b.dataset.v===variant))});
+ const groups=new Map();
+ cases.forEach((c,i)=>{if(filter.value!=='All results'&&filter.value!==c[2])return;const group=variant==='result'?c[2]:c[0];if(!groups.has(group))groups.set(group,[]);groups.get(group).push(i)});
+ rows.innerHTML='';
+ for(const [group,ids] of groups){
+  rows.insertAdjacentHTML('beforeend','<tr class="group"><td colspan="4"><button class="folder" aria-expanded="'+!collapsed.has(group)+'" data-group="'+group+'">'+(collapsed.has(group)?'▸':'▾')+' &nbsp;'+group+' <small>('+ids.length+')</small></button></td></tr>');
+  if(collapsed.has(group))continue;
+  for(const i of ids){const [,name,result,time]=cases[i];rows.insertAdjacentHTML('beforeend','<tr class="'+(selected.has(i)?'picked':'')+'"><td><label><input type="checkbox" data-id="'+i+'" '+(selected.has(i)?'checked':'')+'> '+name+'</label> '+(i===0?'<span class="tag warn">Rerun needed</span>':'')+'</td><td class="number">'+time+'</td><td><span class="tag '+result+'">'+result+'</span></td><td><button class="action" data-case="'+i+'" title="View log">Log</button> <button class="action" data-case="'+i+'" title="Preview case report">Report</button></td></tr>')}
+ }
+ count.textContent=selected.size+' selected · '+cases.length+' cases';
+}
+filter.onchange=render;
+rows.onchange=e=>{const i=Number(e.target.dataset.id);if(e.target.checked)selected.add(i);else selected.delete(i);render();rows.querySelector('[data-id="'+i+'"]').focus()};
+document.onclick=e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.v){variant=b.dataset.v;history.replaceState(null,'','?variant='+variant);render()}
+ if(b.dataset.group){const g=b.dataset.group;if(collapsed.has(g))collapsed.delete(g);else collapsed.add(g);render();rows.querySelector('[data-group="'+g+'"]').focus()}
+ if(b.dataset.case!==undefined){active=Number(b.dataset.case);mode=b.textContent;if(variant==='split'){render();rows.querySelectorAll('[data-case="'+active+'"]')[mode==='Log'?0:1].focus()}else{document.getElementById('title').textContent=cases[active][1]+' · '+mode;content.innerHTML=evidence(active,mode);detail.showModal()}}
+};
+render();
+</script></html>

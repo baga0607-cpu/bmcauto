@@ -8,9 +8,22 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from case_log import CaseLog, PrintLogWriter, log_filenames, open_log_files, test_log_text
+from taipei_time import format_timestamp
 
 
 class CaseLogTest(unittest.TestCase):
+    def test_outcome_time_in_saved_and_live_text_matches_its_own_record(self):
+        output, events = io.StringIO(), []
+        log = CaseLog(output, events.append)
+        log.declare_methods([{'type': 'Action', 'step_number': 1, 'step': 'Read value'}])
+        log.begin_step(1)
+        log.end_step(failure='Unavailable')
+        outcome = next(e['log_record'] for e in events if e['type'] == 'operation_result')
+        stamp = format_timestamp(outcome['timestamp'])
+        block = f'Step 1 | Outcome\nTime: {stamp}\nReason: Unavailable\nJudgement: FAILED'
+        self.assertIn(block, output.getvalue())
+        self.assertTrue(any(block in e['text'] for e in events if e['type'] == 'log'))
+
     def test_failure_summary_follows_declaration_order_and_counts_distinct_checks(self):
         from case_log import ReportedCase
         context = {'log': CaseLog(io.StringIO(), lambda event: None)}

@@ -770,30 +770,41 @@ body.plan-list-workspace .plan-inline-editor>.repository-page-controls{display:f
 /* Execution: tabs and controls stay above the independently scrolling case list. */
 body.execution-workspace #workspace{display:flex;flex-direction:column;height:100dvh;min-height:0;padding:12px 24px 24px;overflow:hidden}
 body.execution-workspace #execution-panel{display:flex;flex-direction:column;flex:1;min-height:0}
-.execution-toolbar{display:flex;flex:none;align-items:center;gap:16px;padding:4px 0 12px;background:var(--surface);flex-wrap:wrap}
-.execution-toolbar .actions{gap:6px}
-.execution-toolbar button:not(.execution-icon-button),.execution-toolbar select{min-height:34px;padding:6px 10px;font-size:.9rem}
+.execution-toolbar{grid-area:controls;display:flex;align-items:center;align-content:center;gap:4px 6px;padding:3px 8px;background:var(--surface);border:1px solid var(--line);border-bottom:0;flex-wrap:wrap}
+.execution-toolbar button,.execution-toolbar select{min-height:30px;padding:4px 10px;font-size:.9rem;white-space:nowrap}
+.execution-toolbar [popovertarget="execution-settings-menu"]{anchor-name:--execution-settings}
+.execution-toolbar [popovertarget]::after{content:"";display:inline-block;margin-left:7px;vertical-align:middle;border:4px solid transparent;border-top-color:currentColor;border-bottom:0}
+#execution-settings-menu{position:fixed;position-anchor:--execution-settings;inset:auto;top:anchor(bottom);left:anchor(left);margin:4px 0 0;min-width:130px;padding:4px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+#execution-settings-menu button{display:block;width:100%;border:0;text-align:left}
 .execution-task-header{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:4px 0;border-bottom:1px solid var(--line)}
 .execution-task-header .plan-current select{max-width:min(55vw,32rem)}
 .execution-task-header strong{margin-left:6px;font-variant-numeric:tabular-nums}
-.execution-evidence-layout{display:grid;grid-template-columns:clamp(380px,calc(64% - 88px),579px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:12px;flex:1;min-width:0;min-height:0}
+.execution-evidence-layout{display:grid;grid-template-areas:"controls log" "cases log";grid-template-columns:clamp(380px,calc(64% - 88px),579px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);column-gap:12px;flex:1;min-width:0;min-height:0}
 body:not(.execution-workspace) .execution-evidence-layout{height:min(70dvh,720px)}
-.execution-case-scroll{min-width:0;min-height:0;overflow:auto;border:1px solid var(--line);overscroll-behavior:contain}
+.execution-case-scroll{grid-area:cases;min-width:0;min-height:0;overflow:auto;border:1px solid var(--line);overscroll-behavior:contain}
 .execution-case-table{table-layout:fixed;width:100%;min-width:380px}
 .execution-time-column{width:76px}
 .execution-case-table [data-execution-time]{font-variant-numeric:tabular-nums}
 .execution-result-column{width:92px}
-.execution-log-pane{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:var(--surface);border:1px solid var(--line)}
-.execution-log-pane header{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid var(--line)}
-.execution-log-pane header h2{margin:0;font-size:1rem}
-.execution-log-pane [data-execution-log-case]{margin:2px 0 0;color:var(--muted);overflow-wrap:anywhere}
-.execution-log-pane [data-execution-export]{flex:none}
-.execution-log-pane [data-execution-log-notice],.execution-log-pane [data-execution-log-error]:not(:empty){margin:8px 12px}
+.execution-log-pane{grid-area:log;display:grid;grid-template-rows:subgrid;min-width:0;min-height:0;background:var(--surface)}
+.execution-log-pane header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border:1px solid var(--line);border-bottom:0}
+.execution-log-pane header h2{margin:0;font-size:15px;line-height:21px;font-weight:650;overflow-wrap:anywhere}
+.execution-log-caption{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 8px;margin:2px 0 0;font-size:12px;line-height:1.4;color:var(--muted)}
+.execution-log-caption strong{white-space:nowrap}
+.execution-log-body{display:flex;flex-direction:column;min-height:0;overflow:hidden;border:1px solid var(--line)}
+.execution-log-pane .execution-live-log{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:3px 10px}
+.execution-live-log table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0}
+.execution-live-log td{font:12px/19px ui-monospace,Consolas,"Liberation Mono",monospace}
+.execution-live-log .live-time{width:76px}
+.execution-live-log td{padding:1px 6px;text-align:left;vertical-align:top;border-bottom:0;overflow-wrap:anywhere}
+.execution-live-log td:first-child{color:var(--muted);font-variant-numeric:tabular-nums}
+.execution-live-log td:last-child{white-space:pre-wrap}
+.execution-live-log tr:is([data-result="FAIL"],[data-result="ERROR"]) .live-result{color:var(--bad)}
+.execution-live-log tr[data-result="PASS"] .live-result{color:var(--good)}
+.execution-live-log tr:is([data-result="C-PASS"],[data-result="BLOCK"]) .live-result{color:var(--warn)}
+.execution-live-log .help{margin:12px}
+.execution-log-pane [data-execution-log-error]:not(:empty){margin:8px 12px}
 .execution-log-pane [data-execution-log-error]:empty{display:none}
-.execution-log-navigation:not([hidden]){display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 12px;border-bottom:1px solid var(--line)}
-.execution-log-navigation button{min-height:28px;padding:2px 8px}
-.execution-log-navigation [data-execution-log-range]{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.9rem}
-.execution-log-pane pre[data-execution-log]{flex:1;min-width:0;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain;margin:0;padding:10px 12px;border-radius:0}
 .execution-log-pane .input-request{max-height:40vh;overflow:auto;margin:0;padding:12px;border-radius:0}
 .execution-log-pane .input-request .actions input{min-width:0}
 .execution-scope-tree td{padding:3px 10px 3px calc(10px + var(--depth)*18px);vertical-align:middle}
@@ -814,11 +825,9 @@ body:not(.execution-workspace) .execution-evidence-layout{height:min(70dvh,720px
 .execution-case-table td:not(:first-child){white-space:nowrap}
 .execution-case-table .execution-case-row{cursor:pointer;user-select:none}
 .execution-case-table tr[aria-selected=true]>td{background:var(--selected)}
-.execution-case-row[data-execution-previewed] td:first-child{box-shadow:inset 3px 0 var(--accent)}
 .execution-case-table tfoot{border-top:1px solid var(--line)}
 .execution-case-table tfoot th{position:static}
 .execution-case-table .execution-case-name{display:flex;align-items:center;gap:6px;padding-inline-start:22px;min-width:0;overflow-wrap:anywhere}
-.execution-case-table .status{min-height:30px;justify-content:center}
 .execution-case-table .stale{margin-left:8px;min-height:0;white-space:nowrap}
 .execution-dialog{width:min(960px,calc(100vw - 64px));max-width:960px;max-height:calc(100dvh - 64px);padding:24px;overflow:auto}
 .execution-dialog-header{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:20px;position:sticky;top:-24px;background:var(--surface);padding:12px 0;z-index:2}
@@ -838,16 +847,16 @@ body:not(.execution-workspace) .execution-evidence-layout{height:min(70dvh,720px
 .execution-icon-button svg{width:18px;height:18px;pointer-events:none}
 [data-execution-run-control]{display:inline-flex}
 
-/* Reserve one status width for the longest label, Running. */
-.execution-case-table button.status{width:80px;min-width:80px;height:34px;display:inline-flex;align-items:center;justify-content:center;text-align:center;border-radius:999px;font-weight:700;line-height:1;padding:3px 7px}
+.execution-case-table button.status{width:68px;min-width:68px;height:20px;min-height:20px;display:inline-flex;align-items:center;justify-content:center;text-align:center;border:0;border-radius:20px;font:600 11px/16px "Segoe UI",sans-serif;padding:2px 5px}
 .execution-case-table .status.passed{background:#eaf5ed;color:#176341}
 .execution-case-table .status.failed{background:#fceef0;color:#a32632}
 .execution-case-table .status.c-pass{background:#fff4d9;color:#77520a}
-.execution-case-table :is(.status.tbd,.status.block){background:#e5e5e5;color:#000}
+.execution-case-table :is(.status.tbd,.status.block){background:#e5e5e5;color:#171717}
+.execution-case-table .status.running{background:#efefff;color:#535bb5}
+:root[data-theme=dark] .execution-case-table .status.running{background:#343449;color:#b2b5ff}
 .execution-case-table button.status:hover{box-shadow:inset 0 0 0 1px currentColor}
 
 /* Solid execution controls retain their current state color. */
-.execution-icon-button[data-action=run] svg,.execution-icon-button[data-action=stop] svg{fill:currentColor;stroke:none}
 
 #repository-import-results{width:min(900px,calc(100vw - 48px));max-width:900px;max-height:85vh;overflow:auto}
 #repository-import-results .table-wrap{max-height:55vh;overflow:auto}
@@ -1161,7 +1170,7 @@ body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-t
 body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table).repository-hierarchy tbody tr>td,
 .execution-case-table tbody td,.test-case-scope-list tbody td,.plan-matrix tbody :is(td,th){padding-block:0;vertical-align:middle}
 body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table) tbody :is(.execution-icon-button,.plan-version-update,[data-action="add-case"]),
-.execution-case-table tbody :is(.execution-icon-button,button.status,.repository-folder-name){height:26px;min-height:0;padding-block:0}
+.execution-case-table tbody :is(.execution-icon-button,.repository-folder-name){height:26px;min-height:0;padding-block:0}
 body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table).repository-hierarchy td:has(>.case-selection-label+p.help){display:flex;align-items:center;gap:8px;min-height:27px}
 body:is(.repository-page,.plan-workspace) :is(#repository-table,.import-source-table).repository-hierarchy td>.case-selection-label+p.help{margin:0;white-space:nowrap}
 .task-case .case-row{flex-direction:row;align-items:center;justify-content:space-between;gap:6px}

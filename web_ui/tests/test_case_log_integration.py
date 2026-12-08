@@ -93,6 +93,11 @@ def execute(client, context=None, preset=None):
         self.assertEqual(records[-1]['kind'], 'finish')
         live = [e['text'] for e in api.run_sessions[sid]['log_history'] if e['type'] == 'log' and 'text' in e]
         for block in live: self.assertIn(block, row['log_text'])
+        live_text = '\n'.join(live)
+        self.assertRegex(live_text, r'=== Web UI Run Log ===\n[\s\S]*?\nTimestamp: \d{8}_\d{6}\n')
+        self.assertRegex(live_text, r'=== End of Log ===\nTime: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d')
+        if '=== Current execution details ===' in row['log_text']:
+            self.assertRegex(live_text, r'=== Current execution details ===\nTime: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d')
         self.assertNotIn('secret-cookie', row['log_text'])
         self.assertNotIn('secret-cookie', row['api_log_text'])
         self.assertNotIn('secret-cookie', json.dumps(records))
@@ -109,7 +114,8 @@ def execute(client, context=None, preset=None):
         for number, body in enumerate(bodies, 1):
             with self.subTest(case=number):
                 source = next(root.glob(f'rf_01_00{number}_*.py')).read_text(encoding='utf-8')
-                row = self.run_source(source, body,case_settings={'preset':'1.23.0'} if number==5 else None)
+                settings = {'expected_redfish_version': '1.23.0'} if number == 5 else None
+                row = self.run_source(source, body, case_settings=settings)
                 records = row['result']['log_records']
                 self.assertTrue({'section', 'http', 'step', 'finish'} <= {r['kind'] for r in records})
                 from single_case import metadata
@@ -201,11 +207,17 @@ def execute(client, context=None, preset=None):
         source = next((Path(__file__).resolve().parents[2] / 'test_assets/redfish').glob('rf_01_001_*.py')).read_text(encoding='utf-8')
         row = self.run_source(source, 'not JSON', expected='Failed')
         records = row['result']['log_records']
-        items = {r['method_index']: r['result'] for r in records if r['kind'] == 'step'}
-        self.assertEqual(items[2]['status'], 'FAILED')
-        self.assertEqual(items[3]['status'], 'FAIL')
-        self.assertEqual(items[4]['status'], 'Skip')
-        self.assertEqual(items[6]['status'], 'Skip')
+        actions = {r['step_number']: r['result']['status'] for r in records if r.get('method_type') == 'Action'}
+        self.assertEqual(actions, {2: 'FAILED', 3: 'Skip'})
+        checks = {r['checkpoint_id']: r['result']['status'] for r in records if r.get('method_type') == 'Checkpoint'}
+        self.assertEqual(checks, {
+            'http_status': 'PASS',
+            'json_parseable': 'FAIL',
+            'top_level_object': 'Skip',
+            'v1_present': 'Skip',
+            'v1_string': 'Skip',
+            'v1_uri': 'Skip',
+        })
         self.assertEqual(next(r for r in records if r['kind'] == 'http')['step_number'], 1)
 
     def test_same_task_case_rerun_keeps_previous_disk_evidence(self):
