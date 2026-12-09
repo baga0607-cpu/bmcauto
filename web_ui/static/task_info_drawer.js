@@ -11,14 +11,18 @@ window.TaskInfoDrawer = (() => {
   let collapsedFolders = new Set();
 
   function scopeTree(plan, included) {
-    const folders = plan.folders || [];
-    const cases = (parent, ancestors) => plan.testcases.filter(c => (c.folder_id || null) === parent).map(c =>
-      `<tr data-scope-ancestors="${escape(JSON.stringify(ancestors))}"><td><label class="scope-tree-line" style="--depth:${ancestors.length + 1}"><span class="scope-tree-spacer"></span><input type="checkbox" name="case" value="${escape(c.id)}" aria-label="Include ${escape(c.tc_name)}" ${included.has(c.id) ? 'checked' : ''} ${c.script_kind !== 'single' ? 'data-retired disabled' : ''}><span>${escape(c.tc_name)}</span></label></td></tr>`).join('');
-    const children = (parent, ancestors) => folders.filter(f => (f.parent_id || null) === parent).sort((a,b) => a.position - b.position).map(f => {
-      const path = [...ancestors, f.id];
-      return `<tr data-scope-ancestors="${escape(JSON.stringify(ancestors))}"><td><div class="scope-tree-line" style="--depth:${ancestors.length + 1}"><button type="button" data-scope-toggle="${escape(f.id)}" aria-label="Toggle ${escape(f.name)}" aria-expanded="true"><svg class="disclosure-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#chevron"/></svg></button><input type="checkbox" data-scope-folder="${escape(f.id)}" aria-label="Include folder ${escape(f.name)}"><strong>${escape(f.name)}</strong></div></td></tr>` + children(f.id, path) + cases(f.id, path);
-    }).join('');
-    return '<table class="scope-tree"><thead><tr><th>Directory / Test Case</th></tr></thead><tbody><tr><td><strong>BMC</strong></td></tr>' + children(null, []) + cases(null, []) + (!plan.testcases.length && !folders.length ? '<tr><td>No Test Cases</td></tr>' : '') + '</tbody></table>';
+    const rowAttrs = ancestors => `data-scope-ancestors="${escape(JSON.stringify(ancestors))}" style="--depth:${ancestors.length}"`;
+    const folderRow = (id, name, ancestors, children, count) => {
+      const toggle = children
+        ? `<button type="button" class="folder-collapse" data-scope-toggle="${escape(id)}" aria-label="Toggle ${escape(name)}" aria-expanded="true">${services.folderTriangle()}</button>`
+        : '<span class="folder-collapse-spacer"></span>';
+      return `<tr class="repository-folder-row" ${rowAttrs(ancestors)}><td><div class="repository-folder-line">${toggle}<label class="repository-folder-name"><input class="sr-only" type="checkbox" data-scope-folder="${escape(id)}" aria-label="Include folder ${escape(name)}">${services.planFolderLabel(name,count)}</label></div></td></tr>${children}`;
+    };
+    const children = (parent, ancestors) => services.planTreeChildren(plan,parent,
+      f => folderRow(f.id,f.name,ancestors,children(f.id,[...ancestors,f.id])),
+      c => `<tr ${rowAttrs(ancestors)}><td><label class="case-selection-label"><input class="sr-only" type="checkbox" name="case" value="${escape(c.id)}" aria-label="Include ${escape(c.tc_name)}" ${included.has(c.id) ? 'checked' : ''} ${c.script_kind !== 'single' ? 'data-retired disabled' : ''}><strong>${services.planCaseLabel(c)}</strong></label></td></tr>`);
+    const rows = children(null,['']);
+    return `<div class="scope-tree-scroll"><table class="scope-tree repository-hierarchy" aria-label="Plan folders and Test Cases"><tbody>${folderRow('','BMC',[],rows,plan.testcases.length)}${rows ? '' : '<tr><td>No Test Cases</td></tr>'}</tbody></table></div>`;
   }
 
   function folderCases(id) {
@@ -43,10 +47,11 @@ window.TaskInfoDrawer = (() => {
   }
 
   function sync() {
+    query('[data-drawer-save]').setAttribute('aria-busy',String(saving));
     query('[data-drawer-save]').disabled = saving || loading || locked() || !dirty() || (!task.id && !form()?.dataset.nameReady);
-    query('[data-drawer-save]').textContent = task.id ? 'Save changes' : 'Create Task';
+    query('[data-drawer-save]').textContent = task.id ? 'Save' : 'Create';
     query('[data-drawer-discard]').disabled = saving || loading || !dirty();
-    query('[data-drawer-status]').textContent = saving ? 'Saving…' : dirty() ? 'Unsaved changes' : 'Saved';
+    query('[data-drawer-status]').textContent = saving ? 'Saving…' : dirty() ? 'Unsaved changes' : '';
   }
 
   async function permitLeave() {
@@ -55,7 +60,7 @@ window.TaskInfoDrawer = (() => {
     const dialog = document.createElement('dialog');
     dialog.className = 'task-drawer-confirm';
     dialog.setAttribute('aria-labelledby', 'drawer-confirm-title');
-    dialog.innerHTML = '<h2 id="drawer-confirm-title">Unsaved changes</h2><p>Save changes before leaving this page?</p><form method="dialog"><div class="form-actions"><button value="stay">Keep editing</button><button value="discard">Discard and continue</button><button value="save" class="primary">Save and continue</button></div></form>';
+    dialog.innerHTML = '<h2 id="drawer-confirm-title">Unsaved changes</h2><p>Save changes before leaving this page?</p><form method="dialog"><div class="form-actions dialog-commands"><button autofocus value="stay" class="dialog-back">Back</button><button value="save" class="primary">Save</button><button value="discard">Discard</button></div></form>';
     document.body.append(dialog);
     dialog.showModal();
     const answer = await new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue), {once:true}));
@@ -69,7 +74,7 @@ window.TaskInfoDrawer = (() => {
   }
 
   function connectionPortRow(port) {
-    return `<div class="connection-lan-row"><span>BMC IP:</span><input name="lan_ip" aria-label="BMC IP" placeholder="BMC IP" value="${escape(port.ip)}"><input type="number" min="0" max="15" name="lan_channel" aria-label="IPMI channel" title="IPMI channel" placeholder="channel" value="${escape(port.ipmi_channel)}"><button type="button" data-remove-port title="Remove LAN port" aria-label="Remove LAN port">&times;</button></div>`;
+    return `<div class="connection-lan-row"><span>BMC IP:</span><input name="lan_ip" aria-label="BMC IP" placeholder="BMC IP" value="${escape(port.ip)}"><input type="number" min="0" max="15" name="lan_channel" aria-label="IPMI channel" title="IPMI channel" placeholder="channel" value="${escape(port.ipmi_channel)}"><button type="button" data-remove-port title="Remove LAN Port" aria-label="Remove LAN Port">&times;</button></div>`;
 
   }
 
@@ -97,7 +102,7 @@ window.TaskInfoDrawer = (() => {
     };
     const group = (label, fields) => '<details class="connection-group" open><summary>'+label+'</summary><div class="fields">'+fields+'</div></details>';
     const ports=settings.lan_ports.length?settings.lan_ports:[{}];
-    const lan='<div class="connection-ports">'+ports.map(connectionPortRow).join('')+'</div><button type="button" data-add-port>Add LAN port</button>';
+    const lan='<div class="connection-ports">'+ports.map(connectionPortRow).join('')+'</div><button type="button" data-add-port>Add LAN Port</button>';
     return '<form>'+group('BMC',field('username','BMC User')+field('password','BMC Password','password')+lan)+
       group('Console Server',field('cs_username','Server User')+field('cs_password','Server Password','password')+field('cs_host','Server IP')+field('cs_port','SSH Port','number')+field('console_port','Console Port','text',port))+
       group('DUT OS',field('dut_os_username','DUT User')+field('dut_os_password','DUT Password','password')+field('dut_os_host_ip','DUT IP')+field('dut_os_ssh_port','SSH Port','number')+field('dut_os_prompt_regex','Shell Prompt'))+
@@ -155,11 +160,18 @@ window.TaskInfoDrawer = (() => {
         link.querySelector('span').textContent = 'iDesign Link';
         reference.replaceWith(request, link);
         if (task.id) for (const [name, title] of [['start_date','Plan Start Date'],['end_date','Plan End Date'],['actual_start_date','Actual Start Date'],['actual_end_date','Actual End Date'],['task_status','Status']]) {
-          const input = form().elements[name], button = document.createElement('button');
+          const input = form().elements[name], field = document.createElement('input');
           input.hidden = true;
-          button.type = 'button';button.className = 'drawer-field-editor';button.dataset.drawerField = name;
-          button.setAttribute('aria-label',title);button.textContent = input.value || '—';
-          input.after(button);
+          field.readOnly = true;
+          field.dataset.drawerField = name;
+          field.id = 'drawer-field-' + name;
+          input.closest('label').htmlFor = field.id;
+          field.setAttribute('aria-label',title);
+          field.setAttribute('aria-haspopup','dialog');
+          field.title = 'Click or press Enter to edit';
+          field.value = input.value;
+          field.placeholder = '—';
+          input.after(field);
         }
       } else if (page === 'note') {
         const result = await services.api(`/api/tasks/${task.id}/history`);
@@ -203,7 +215,9 @@ window.TaskInfoDrawer = (() => {
             if(ports.children.length>=16){query('[data-drawer-error]').textContent='A maximum of 16 LAN ports is supported.';return;}
             ports.insertAdjacentHTML('beforeend',connectionPortRow({}));
             ports.lastElementChild.querySelector('input').focus();
-          }else if(window.confirm('Remove this LAN port from the draft?'))control.closest('.connection-lan-row').remove();
+          }else{
+            control.closest('.connection-lan-row').remove();
+          }
           validateChannels();sync();
         });
         }
@@ -217,7 +231,7 @@ window.TaskInfoDrawer = (() => {
         const plan = project?.plans.find(p => p.id === task.plan_id);
         if (!plan) throw Error('The Task Plan was not found. Reload and try again.');
         const included = new Set(summary.testcases.map(c => c.id));
-        content.innerHTML = '<form><div class="toolbar"><div class="actions"><button type="button" data-drawer-select="all" aria-label="Select all" title="Select all" class="execution-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#checkAll"/></svg></button><button type="button" data-drawer-select="none" aria-label="Clear selection" title="Clear selection" class="execution-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#clearSelection"/></svg></button></div><span data-drawer-count></span></div><p class="help">Removing a case also removes its current Task result and logs.</p>' + scopeTree(plan, included) + '</form>';
+        content.innerHTML = '<form><div class="scope-selection-tools"><button type="button" data-drawer-select="all">All</button><span data-drawer-count role="status"></span></div>' + scopeTree(plan, included) + '</form>';
         updateCount();
       }
       if (form() && locked()) {
@@ -227,11 +241,6 @@ window.TaskInfoDrawer = (() => {
         form().append(fieldset);
         content.insertAdjacentHTML('afterbegin','<p class="notice">Execution is active. These settings are locked.</p>');
       }
-      host.querySelectorAll('[data-drawer-tab]').forEach(button => {
-        button.setAttribute('aria-selected', String(button.dataset.drawerTab === page));
-        button.tabIndex = button.dataset.drawerTab === page ? 0 : -1;
-      });
-      content.setAttribute('aria-labelledby', host.matches('dialog') ? 'task-drawer-title' : 'drawer-tab-' + page);
       content.dataset.page = page;
       content.scrollTop = 0;
       baseline = snapshot();
@@ -240,6 +249,11 @@ window.TaskInfoDrawer = (() => {
       query('[data-drawer-error]').textContent = error.message.replace(/\bHistory\b/g, 'Note');
       baseline = '';
     } finally {
+      host.querySelectorAll('[data-drawer-tab]').forEach(link => {
+        if (link.dataset.drawerTab === page) link.setAttribute('aria-current','page');
+        else link.removeAttribute('aria-current');
+      });
+      query('[data-drawer-content]').setAttribute('aria-labelledby', query('[data-drawer-tab]') ? 'drawer-tab-' + page : 'task-drawer-title');
       loading = false;
       query('[data-drawer-content]').setAttribute('aria-busy', 'false');
       sync();
@@ -248,8 +262,16 @@ window.TaskInfoDrawer = (() => {
 
   function updateCount() {
     const count = query('[data-drawer-count]');
-    if (count) count.textContent = form().querySelectorAll('[name=case]:checked').length + ' selected';
-    if (page === 'scope') syncTree();
+    if (!count) return;
+    const cases = [...form().querySelectorAll('[name=case]')];
+    const selectable = cases.filter(input => !input.disabled);
+    const all = selectable.length > 0 && selectable.every(input => input.checked);
+    const toggle = query('[data-drawer-select]');
+    toggle.dataset.drawerSelect = all ? 'none' : 'all';
+    toggle.textContent = all ? 'Clear' : 'All';
+    toggle.disabled = !selectable.length || locked();
+    count.textContent = cases.filter(input => input.checked).length + ' selected';
+    syncTree();
   }
 
   function overviewPayload() {
@@ -345,22 +367,21 @@ window.TaskInfoDrawer = (() => {
     host?.remove();
     task = selected; page = initialPage; baseline = '';collapsedFolders = new Set();
     const connectionDialog = initialPage === 'connection';
-    host = document.createElement(connectionDialog ? 'dialog' : 'section');
+    host = document.createElement('dialog');
     host.className = 'task-info-drawer';
-    if (!connectionDialog) host.setAttribute('role','region');
+    if (connectionDialog) host.classList.add('task-connection-dialog');
     host.setAttribute('aria-labelledby','task-drawer-title');
     const visiblePages = !task.id ? pages.filter(([key]) => key === 'overview') : task.task_type === 'Test' ? pages : pages.filter(([key]) => ['overview','note'].includes(key));
-    host.innerHTML = `<header class="task-drawer-heading"><div><h1 id="task-drawer-title" data-no-translate>${escape(task.name)}</h1><span class="help" data-no-translate>${escape(task.task_type)} Task · ${escape(task.project_name)} / ${escape(task.sku_name || '—')}</span></div><button type="button" data-drawer-close aria-label="Close Task Info" title="Close" class="execution-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#close"/></svg></button></header><div class="task-drawer-body"><nav role="tablist" aria-label="Task Info" aria-orientation="vertical">${visiblePages.map(([key,label]) => `<button type="button" id="drawer-tab-${key}" role="tab" data-drawer-tab="${key}" aria-selected="${key === page}" aria-controls="task-drawer-content">${label}</button>`).join('')}</nav><section id="task-drawer-content" data-drawer-content role="tabpanel"></section></div><div data-drawer-error role="alert" class="task-drawer-error"></div><footer><span data-drawer-status role="status" class="help"></span><div class="actions"><button type="button" data-drawer-discard>Discard changes</button><button type="button" class="primary" data-drawer-save>Save changes</button></div></footer>`;
+    host.innerHTML = `<header class="task-drawer-heading"><div><h1 id="task-drawer-title" data-no-translate>${escape(task.name)}</h1><span class="help" data-no-translate>${escape(task.task_type)} Task · ${escape(task.project_name)} / ${escape(task.sku_name || '—')}</span></div></header><div class="task-drawer-body"><nav class="sidebar-navigation" aria-label="Task Info">${visiblePages.map(([key,label]) => `<a href="#task-drawer-content" id="drawer-tab-${key}" data-drawer-tab="${key}" aria-controls="task-drawer-content">${label}</a>`).join('')}</nav><section id="task-drawer-content" data-drawer-content role="region"></section></div><div data-drawer-error role="alert" class="task-drawer-error"></div><footer><span data-drawer-status role="status" class="help"></span><div class="actions dialog-commands"><button type="button" class="primary" data-drawer-save>Save</button><button type="button" data-drawer-discard>Discard</button><button type="button" data-drawer-close>Close</button></div></footer>`;
     if (connectionDialog) {
       query('.task-drawer-heading h1').textContent = 'Connection';
       query('.task-drawer-heading .help').textContent = task.name;
       query('[data-drawer-close]').setAttribute('aria-label','Close Connection');
-      query('[role=tablist]').remove();
-      query('[data-drawer-content]').setAttribute('role','region');
-      host.addEventListener('cancel', event => {event.preventDefault();close();});
+      query('nav').remove();
     }
     document.body.append(host);
-    if (connectionDialog) host.showModal();
+    host.addEventListener('cancel', event => {event.preventDefault();close();});
+    host.showModal();
     if (!task.id) query('.task-drawer-heading .help').textContent = 'Choose Task Type, Project and assignment';
     host.addEventListener('input', event => {event.stopPropagation();if (!event.target.hasAttribute('data-scope-folder')) updateCount();sync();});
     host.addEventListener('change', event => {
@@ -371,12 +392,15 @@ window.TaskInfoDrawer = (() => {
     host.addEventListener('submit', event => {event.preventDefault();event.stopPropagation();save();});
     host.addEventListener('click', event => {
       event.stopPropagation();
-      const button = event.target.closest('button');
-      if (!button || button.disabled || saving || loading) return;
-      act(button).catch(error => {query('[data-drawer-error]').textContent = error.message.replace(/\bHistory\b/g, 'Note');});
+      const control = event.target.closest('button, [data-drawer-field], [data-drawer-tab]');
+      if (control?.hasAttribute('data-drawer-tab')) event.preventDefault();
+      if (!control || control.matches(':disabled') || saving || loading) return;
+      act(control).catch(error => {query('[data-drawer-error]').textContent = error.message.replace(/\bHistory\b/g, 'Note');});
     });
     host.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && !connectionDialog) {event.preventDefault();event.stopPropagation();close();}
+      if (event.key === 'Enter' && event.target.hasAttribute('data-drawer-field')) {
+        event.preventDefault();event.target.click();return;
+      }
       const tab = event.target.closest('[data-drawer-tab]');
       if (!tab || !['ArrowUp','ArrowDown','Home','End'].includes(event.key)) return;
       event.preventDefault();

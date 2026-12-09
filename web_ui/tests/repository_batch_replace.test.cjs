@@ -41,7 +41,7 @@ test('Replace previews every file and links each Activity Log row to its Case Hi
   await dialog.locator('[data-action=repo-confirm]:enabled').waitFor();
   const previewText = await dialog.innerText();
   for (const day of ['2026-12-01','2026-12-02']) assert.ok(previewText.includes(day));
-  const diffs = dialog.getByRole('button',{name:'Show diff'});
+  const diffs = dialog.getByRole('button',{name:'Show Diff'});
   assert.equal(await diffs.count(),2);
   for (const name of names) {
     await diffs.first().click();

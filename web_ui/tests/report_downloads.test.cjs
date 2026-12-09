@@ -14,7 +14,7 @@ await page.route('http://controls.test/**',async route=>{
  const u=new URL(route.request().url()),pathname=u.pathname,method=route.request().method(),body=method==='GET'?null:route.request().postDataJSON();if(body)writes.push({path:pathname,body});let data={};
  if(method==='GET')reads.push(pathname);
  const task=pathname.includes('/b/')?b:a;
- if(pathname==='/api/projects/p/reports'||pathname==='/api/projects/p/reports/logs'){await route.fulfill({body:'ZIP fixture',headers:{'Content-Type':'application/zip','Content-Disposition':'attachment; filename=fixture.zip'}});return;}
+ if(pathname==='/api/projects/p/reports'){assert.equal(u.searchParams.get('format'),'html');await route.fulfill({body:'ZIP fixture',headers:{'Content-Type':'application/zip','Content-Disposition':'attachment; filename=fixture.zip'}});return;}
  if(pathname==='/api/projects')data={projects:[project]};
  else if(pathname==='/api/tasks')data={tasks:[a,b].map(t=>({...t,task_type:'Test',project_id:'p'}))};
  else if(pathname.endsWith('/summary'))data=task;
@@ -39,15 +39,16 @@ await page.locator('[data-action=report-select]').click();
 await page.locator('[data-report-select=plan]').first().check();
 await page.locator('[data-action=report-generate]').click();
 await page.locator('#report-compose-dialog').waitFor({state:'visible'});
-for(const [id,ext] of [['report-compose-generate','zip'],['report-compose-logs','zip']]){
- const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#'+id).click()]);
- assert.equal(download.suggestedFilename(),'fixture.'+ext);
- await page.locator('#report-compose-generate:not([disabled])').waitFor();
- assert.equal(await page.locator('#report-compose-dialog').isVisible(),true);
-}
+const composer=page.locator('#report-compose-dialog');
+assert.deepEqual(await composer.locator('.dialog-commands button').allTextContents(),['Download','Close']);
+const [download]=await Promise.all([page.waitForEvent('download'),composer.getByRole('button',{name:'Download',exact:true}).click()]);
+assert.equal(download.suggestedFilename(),'fixture.zip');
+await composer.locator('#report-compose-generate:enabled').waitFor();
+assert.equal(await composer.isVisible(),true);
 const sent=writes.filter(w=>w.path.includes('/reports'));
-assert.equal(sent.length,2);assert.deepEqual(sent[0].body,sent[1].body);
+assert.equal(sent.length,1);assert.equal(sent[0].path,'/api/projects/p/reports');
+assert.ok(sent[0].body.report_area.length);assert.deepEqual(sent[0].body.reference_area,[]);
 await page.screenshot({path:path.resolve(__dirname,'../../../bmca-runtime/verification/compact-report/download-dialog.png')});
-assert.deepEqual(errors,[]);console.log('PASS: HTML and Logs ZIP buttons, same selection, dialog stays open, downloads and no page errors');
+assert.deepEqual(errors,[]);console.log('PASS: Download exports the selected report package and keeps the dialog open');
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

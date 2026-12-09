@@ -1,3 +1,5 @@
+視窗按鈕實作與驗證見[2026-12-09 跳出視窗按鈕與表頭](2026-12-09-dialog-buttons.md)。
+
 最新接手入口為 [2026-12-08 Execution 交接](2026-12-08-execution-next-chat.md)，包含工具列、列表、預覽、匯出與測試入口。
 
 2026-12-08 Execution 的兩欄事件預覽、Outcome／Header／Section 的時間、HTML 匯出工具列與異常定位見[Execution 即時事件與 Test log 匯出](2026-12-08-execution-log-export.md)。

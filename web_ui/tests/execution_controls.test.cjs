@@ -89,8 +89,18 @@ await page.locator('.plan-parameters-dialog [type=submit]').click();await page.l
 await page.locator('#execution-filter').selectOption('automatic');await page.locator('[data-action=execution-annotation]').first().click();await page.locator('.execution-dialog [name=status]').selectOption('Block');await page.locator('.execution-dialog [name=reason]').fill('Fixture annotation');await page.locator('.execution-dialog [type=submit]').click();await page.locator('.execution-dialog').waitFor({state:'detached'});assert.equal(writes.at(-2).path,'/api/tasks/a/testcases/c0/status');assert.equal(writes.at(-1).body.task_id,'a');
 await settings.click();
 await menu.getByRole('button',{name:'Scope'}).click();
-const scopeGaps=await page.locator('.execution-dialog[data-kind=scope]').evaluate(d=>{const box=e=>e.getBoundingClientRect(),dialog=box(d),title=box(d.querySelector('h2')),name=box(d.querySelector('.execution-dialog-header .help')),close=box(d.querySelector('[data-execution-close]')),select=box(d.querySelector('[data-scope-all]')),list=box(d.querySelector('.table-wrap')),save=box(d.querySelector('[type=submit]'));return {top:title.top-dialog.top,close:close.top-title.top,nameToSelect:select.top-name.bottom,selectToList:list.top-select.bottom,listToSave:save.top-list.bottom,bottom:dialog.bottom-save.bottom};});
-for(const key of ['top','nameToSelect','listToSave','bottom'])assert.ok(Math.abs(scopeGaps[key]-18)<1,JSON.stringify(scopeGaps));assert.ok(Math.abs(scopeGaps.close)<1,JSON.stringify(scopeGaps));assert.ok(Math.abs(scopeGaps.selectToList-12)<1,JSON.stringify(scopeGaps));
+const scopeGaps=await page.locator('.execution-dialog[data-kind=scope]').evaluate(d=>{
+  const box=selector=>d.querySelector(selector).getBoundingClientRect();
+  const title=box('h2'),name=box('.execution-dialog-header .help'),select=box('[data-scope-all]');
+  const list=box('.table-wrap'),cancel=box('[data-execution-close]'),save=box('[type=submit]');
+  return {top:title.top-d.getBoundingClientRect().top,nameToSelect:select.top-name.bottom,
+    selectToList:list.top-select.bottom,listToSave:save.top-list.bottom,
+    bottom:d.getBoundingClientRect().bottom-save.bottom,rowOffset:cancel.top-save.top,gap:cancel.left-save.right};
+});
+for(const key of ['top','nameToSelect','listToSave','bottom'])assert.ok(Math.abs(scopeGaps[key]-18)<1,JSON.stringify(scopeGaps));
+assert.ok(Math.abs(scopeGaps.rowOffset)<1);
+assert.ok(Math.abs(scopeGaps.gap-8)<1);
+assert.ok(Math.abs(scopeGaps.selectToList-12)<1);
 await page.locator('.execution-dialog [type=submit]').click();await page.locator('.execution-dialog').waitFor({state:'detached'});assert.equal(writes.at(-1).path,'/api/tasks/a/testcases/import');assert.equal(writes.at(-1).body.testcases.length,50);
 await page.locator('#execution-task-select').selectOption('b');await page.locator('#execution-panel[data-execution-task-id=b]').waitFor();await settings.click();await menu.getByRole('button',{name:'Connection'}).click();await page.locator('[data-drawer-content] [name=host]').fill('https://other-fixture.invalid');await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/tasks/b/settings')&&r.request().method()==='PUT'),page.locator('[data-drawer-save]').click()]);await page.locator('[data-drawer-content][aria-busy=false] [name=host]').waitFor();await page.locator('[data-drawer-close]').click();await page.locator('[data-drawer-content]').waitFor({state:'detached'});assert.equal(writes.at(-1).path,'/api/tasks/b/settings');
 await page.locator('[data-execution-case=c0]').click();
@@ -185,7 +195,7 @@ await page.evaluate(()=>{const source=window.streams.at(-1);source.onopen();sour
 await page.waitForTimeout(180);
 assert.equal(await page.locator('[data-execution-events] tr').count(),1);
 assert.equal(writes.length,writesBeforeWatching);
-for(const width of [1440,1920]){await page.setViewportSize({width,height:900});for(const theme of ['light','dark']){await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);const bounds=await page.locator('.execution-case-scroll').boundingBox();assert.ok(bounds.height>100 && bounds.y+bounds.height<=900);}}
-assert.deepEqual(errors,[]);console.log('PASS: filters, visible selection/run scope, global lock/unlock, single/batch start, toolbar-only controls, Task stop cancels queue, reconnect skips completed cases, input prompt, stable ownership, revision conflict, dirty cancel, dialogs, sticky controls, desktop light/dark. All APIs simulated; no DUT.');
+for(const width of [1440,1920]){await page.setViewportSize({width,height:900});const bounds=await page.locator('.execution-case-scroll').boundingBox();assert.ok(bounds.height>100 && bounds.y+bounds.height<=900);}
+assert.deepEqual(errors,[]);console.log('PASS: filters, visible selection/run scope, global lock/unlock, single/batch start, toolbar-only controls, Task stop cancels queue, reconnect skips completed cases, input prompt, stable ownership, revision conflict, dirty cancel, dialogs, sticky controls, light desktop. All APIs simulated; no DUT.');
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

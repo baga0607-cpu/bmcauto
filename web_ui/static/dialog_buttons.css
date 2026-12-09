@@ -1,0 +1,116 @@
+/* Prototype colors are scoped to application-owned windows. */
+:is(dialog, .case-floating-window, .task-info-drawer) {
+  --dialog-navy: #456489;
+  --command-ink: var(--dialog-navy);
+  --command-line: var(--dialog-navy);
+  --command-hover: var(--dialog-navy);
+  --command-hover-ink: white;
+}
+
+:is(dialog, .case-floating-window, .task-info-drawer) .dialog-commands {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-block: 6px;
+  background: var(--surface);
+}
+
+:is(dialog, .case-floating-window, .task-info-drawer) .dialog-commands > button,
+:is(dialog, .task-info-drawer) button:is([data-toggle-diff], [data-timeline], [data-add-port], [data-fw-add], [data-fw-remove], [data-drawer-retry], [data-report-move=area]) {
+  /* Page-specific Plan and Repository selectors also match their nested dialogs. */
+  box-sizing: border-box;
+  border: 1px solid var(--command-line) !important;
+  border-radius: 999px !important;
+  min-height: var(--command-height, 36px) !important;
+  height: var(--command-height, auto) !important;
+  max-height: none !important;
+  padding: var(--command-padding, 6px 14px) !important;
+  font-weight: 600;
+  white-space: normal;
+  box-shadow: none;
+}
+/* Share command colors with compact controls, preserving their hit areas and geometry. */
+:is(dialog, .case-floating-window, .task-info-drawer) button {
+  border-color: var(--command-line) !important;
+  background: white !important;
+  color: var(--command-ink) !important;
+}
+:is(dialog, .case-floating-window, .task-info-drawer) .dialog-commands > button:is(.primary, .plan-create, .plan-edit) {
+  --command-line: #97c7a6;
+  --command-ink: #176341;
+  --command-hover: #eaf5ed;
+  --command-hover-ink: #176341;
+}
+:is(dialog, .case-floating-window, .task-info-drawer) button:is(.danger, [value=discard], [data-drawer-discard], [data-fw-remove], [data-remove-port]) {
+  --command-line: #b52c3c;
+  --command-ink: #b52c3c;
+  --command-hover: #b52c3c;
+}
+:is(dialog, .case-floating-window, .task-info-drawer) button[role=tab][aria-selected=true] {
+  background: var(--dialog-navy) !important;
+  color: white !important;
+}
+@media (hover:hover) {
+  :is(dialog, .case-floating-window, .task-info-drawer) button:enabled:hover {
+    background: var(--command-hover) !important;
+    color: var(--command-hover-ink) !important;
+  }
+}
+:is(dialog, .case-floating-window, .task-info-drawer) button:enabled:focus-visible {
+  background: var(--command-hover) !important;
+  color: var(--command-hover-ink) !important;
+  outline: 2px solid var(--command-ink);
+  outline-offset: 3px;
+}
+:is(dialog, .case-floating-window, .task-info-drawer) thead :is(th, td) {
+  background: var(--dialog-navy) !important;
+  color: white !important;
+  /* A table cell's height is a minimum, so wrapped headings can still grow. */
+  height: var(--dialog-heading-height, calc(40px * 2 / 3));
+  padding-block: 0 !important;
+}
+:is(dialog, .task-info-drawer) :is(#task-drawer-content, .repository-hierarchy) thead {
+  --dialog-heading-height: calc(28px * 2 / 3);
+}
+dialog .repository-hierarchy thead :is(th, td) {
+  line-height: var(--dialog-heading-height) !important;
+}
+:is(dialog, .case-floating-window, .task-info-drawer) thead th label { color: inherit; }
+.dialog-commands > button:disabled { opacity: .55; cursor: not-allowed; }
+.dialog-commands > [hidden] { display: none !important; }
+.dialog-commands > :is([data-version-back],.dialog-back) { margin-inline-end: auto; }
+.dialog-commands > [role=status] { margin-inline-end: auto; }
+#import-conflict-dialog .dialog-commands { justify-content: flex-end; flex-wrap: wrap; }
+dialog .report-preview-actions { margin-top: auto; }
+#report-compose-dialog button[data-report-move=area] { inline-size: 7.5em; }
+dialog.repo-view-dialog .repo-view-content { flex: 1 1 auto; }
+dialog .dialog-commands:has([aria-busy=true]) { cursor: progress; }
+.dialog-commands > button[aria-busy=true] { position: relative; color: transparent !important; }
+.dialog-commands > button[aria-busy=true]::after {
+  content: "…"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--command-ink) !important;
+}
+/* A fixed dialog can be narrow even on a wide desktop. */
+:is(dialog, .case-floating-window, .task-info-drawer) .dialog-commands { container-type: inline-size; align-self: stretch; }
+@container (max-width: 350px) {
+  .dialog-commands > button { flex: 1 0 100%; }
+}
+@container (max-width: 510px) {
+  .conflict-actions.dialog-commands > button { flex: 1 0 100%; }
+}
+
+#plan-import-workspace-dialog[open] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.task-info-drawer > footer .dialog-commands { flex: 1 1 100%; }
+.case-floating-window > .dialog-commands { padding-inline: 16px; }
+dialog:is(.execution-dialog, .repo-view-dialog) > .dialog-commands { flex-shrink: 0; }
+:is(dialog, .task-info-drawer) [data-fw-add] { text-transform: capitalize; }
+
+.execution-dialog[data-kind=scope] > .dialog-commands { margin-top: var(--scope-gap); padding-block: 0; }

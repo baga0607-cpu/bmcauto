@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>六色膠囊按鈕原型 · BMCAgent</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.5 "Segoe UI", "Microsoft JhengHei", sans-serif; color: #203448; background: #f3f6f8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 700px; margin: 6vh auto; padding: 0 16px; }
+  h1 { margin: 0; font-size: clamp(24px, 4vw, 32px); }
+  p { margin: 8px 0 24px; color: #485b69; }
+  table { width: 100%; border: 1px solid #cbd8e2; border-spacing: 0; border-radius: 12px; overflow: hidden; background: white; }
+  th, td { text-align: center; padding: 14px 8px; }
+  thead th { background: #eaf0f4; font-size: .875rem; font-weight: 600; }
+  tbody th { text-align: left; padding-left: clamp(12px, 3vw, 28px); }
+  tbody tr + tr > * { border-top: 1px solid #e4eaee; }
+  code { display: block; font: .75rem/1.6 Consolas, monospace; color: #526374; }
+  .pill {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 36px; padding: 5px 14px; border-radius: 999px;
+    border: 1px solid var(--border, var(--tone)); color: var(--tone); background: white;
+    font: 600 .9375rem/1.5 "Segoe UI", "Microsoft JhengHei", sans-serif;
+  }
+  button.pill { cursor: pointer; }
+  .pill:is(button:hover, button:focus-visible, .sample) {
+    background: var(--active-bg, var(--tone)); color: var(--active-text, white);
+  }
+  button.pill:focus-visible { outline: 2px solid var(--tone); outline-offset: 3px; }
+  @media (max-width: 420px) {
+    main { padding: 0 8px; }
+    th, td { padding-inline: 4px; }
+    thead th { font-size: .78rem; }
+  }
+</style>
+<main>
+  <h1>六色膠囊按鈕原型</h1>
+  <p>將滑鼠移入中欄，或按 Tab 逐顆試用。右欄固定顯示移入後的配色；鍵盤焦點會多一圈外框。</p>
+  <table aria-label="膠囊按鈕互動與配色對照">
+    <thead><tr><th scope="col">顏色</th><th scope="col">互動按鈕</th><th scope="col">移入配色預覽</th></tr></thead>
+    <tbody>
+      <tr style="--tone:#000000"><th scope="row">黑色<code>#000000</code></th><td><button type="button" class="pill" aria-label="試用黑色按鈕">黑色按鈕</button></td><td><span class="pill sample">黑色按鈕</span></td></tr>
+      <tr style="--tone:#456489"><th scope="row">藏青色<code>#456489</code></th><td><button type="button" class="pill" aria-label="試用藏青色按鈕">藏青色按鈕</button></td><td><span class="pill sample">藏青色按鈕</span></td></tr>
+      <tr style="--tone:#087BA7"><th scope="row">淺藍色<code>#087BA7</code></th><td><button type="button" class="pill" aria-label="試用淺藍色按鈕">淺藍按鈕</button></td><td><span class="pill sample">淺藍按鈕</span></td></tr>
+      <tr style="--tone:#B52C3C"><th scope="row">紅色<code>#B52C3C</code></th><td><button type="button" class="pill" aria-label="試用紅色按鈕">紅色按鈕</button></td><td><span class="pill sample">紅色按鈕</span></td></tr>
+      <tr style="--tone:#176341; --border:#97C7A6; --active-bg:#EAF5ED; --active-text:var(--tone)"><th scope="row">綠色<code>#176341</code></th><td><button type="button" class="pill" aria-label="試用綠色按鈕">綠色按鈕</button></td><td><span class="pill sample">綠色按鈕</span></td></tr>
+      <tr style="--tone:#77520A; --active-bg:#FFF4D9; --active-text:var(--tone)"><th scope="row">橘色<code>#77520A</code></th><td><button type="button" class="pill" aria-label="試用橘色按鈕">橘色按鈕</button></td><td><span class="pill sample">橘色按鈕</span></td></tr>
+    </tbody>
+  </table>
+</main>
+</html>

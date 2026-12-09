@@ -106,7 +106,21 @@ test('a move has no timeline link even when Plan or Repository history is availa
   for(const row of [item,{...item,case_history:{repository_id:'a',through:'v1'}}]){
     assert.doesNotMatch(render({operation:'move',changed_items:[row]},new Map(),directory),/data-timeline|<button/);
   }
-  assert.match(render({operation:'replace',changed_items:[{...item,move:null}]},new Map(),directory),/data-timeline="a"/);
+});
+
+test('only Case version updates link to the revision recorded by that event',()=>{
+  const directory=new Map([['a',{}]]);
+  const updated={kind:'Test Case',item:'Case A',identity:'a',before:{version:'v1'},after:{version:'v2'}};
+  const reference={repository_id:'repo-a',through:'v2'};
+  const row=(operation,item)=>render({operation,changed_items:[item]},new Map(),directory);
+  assert.match(row('replace',updated),/data-timeline="a" data-through="v2"/);
+  assert.match(row('Update Test Case',{...updated,case_history:reference}),/data-timeline="repo-a" data-through="v2"/);
+  for(const operation of ['replace','Update Test Case']){
+    assert.doesNotMatch(row(operation,{...updated,case_history:reference,before:{name:'Old'},after:{name:'New'}}),/data-timeline/);
+  }
+  for(const operation of ['import','Import Test Cases','delete','Edit Case Note','Update Parameters']){
+    assert.doesNotMatch(row(operation,{...updated,case_history:reference}),/data-timeline/);
+  }
 });
 
 test('separate entries group by displayed second, operator and action',()=>{

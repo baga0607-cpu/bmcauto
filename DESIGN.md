@@ -155,6 +155,45 @@ Controls, split panes, notices and overlays share the control radius. Status bad
 
 Compact labelled controls use separator borders and semibold type. Primary uses accent and surface, with the dedicated dark foreground. Secondary hover uses layer; danger actions use bad text. Disabled controls have .55 opacity. Keyboard focus uses a two-pixel accent outline with three-pixel offset.
 
+#### 頁面按鈕與跳出視窗（2026-12-08）
+
+頁面按鈕依該頁的版面、位置與功能逐項決定。Dashboard 的建立入口、Project Information 的編輯入口及 Plan 工具列的討論均屬各頁設計。Plan／Repository 的 Action 與 Execution 的 Settings 已指定為白底黑字、1px 黑框膠囊；展開後使用靠左、整列可點的選單項目，Delete 用危險色文字。
+
+**跳出視窗按鈕與表頭（2026-12-09）。** 對話框、Task Info 彈跳視窗與 Case 浮窗的文字操作鈕採 36px 膠囊，水平內距 14px、間距 8px。英文指令每個單字字首大寫（Show Diff、Add LAN Port），保留 LAN、ZIP 等縮寫及 Case 名稱的原始拼寫。
+
+| 用途 | 平常（底色／字色／框線） | 滑鼠移入或鍵盤聚焦 |
+|---|---|---|
+| 確定與執行，如 Create、Save、Preview、Download | 白／深綠 `#176341`／淡綠 `#97C7A6` | 淡綠底 `#EAF5ED`、深綠字 |
+| 取消、關閉、略過、返回及本文輔助操作，如 Show Diff／Hide Diff | 白／藏青 `#456489`／藏青 | 藏青底、白字 |
+| 移除、刪除、覆寫或捨棄，如 Remove、Delete、Replace | 白／紅 `#B52C3C`／紅 | 紅底、白字 |
+
+鍵盤焦點另加 2px 同色外框；停用操作透明度 55%。分頁、欄位與樹狀圖示保留各自的形狀。視窗內表格的欄位標題列使用藏青底 `#456489`、白字。單行表頭列高縮為原本的三分之二，一般表頭約 27px，緊湊表頭約 19px。換行時依內容增高。
+
+Add FW Item 與 Add LAN Port 是新增草稿列的藏青色膠囊。未儲存變更視窗的 Back 屬於取消類，使用藏青色膠囊。Connection 的 BMC、Console Server、DUT OS 分組標題使用原生 `<summary>` 展開與收合。
+
+視窗的 Retry 與 Refresh 都採藏青色膠囊。報告編排視窗在每一列保留 Move Up／Move Down 箭頭；跨區按鈕以目的地命名，Reference 與 Report 採等寬藏青色膠囊。
+
+Plan 與 Repository 的 Activity Log 只在 Case 版本更新時將 Case 名稱顯示為藏青色膠囊，開啟截至該次版本的 Case History。僅同步名稱及其他操作以文字顯示。
+
+Task Info（含新增 Task）採置中模態視窗。左側為無圖示的主頁式文字導覽，沿用主頁入口的列高、字體、滑鼠移入、目前區段及鍵盤焦點樣式。整片側欄試用原型調亮兩階的藏青色（#456489），一般入口為無框文字連結。右側日期與狀態依表單欄位呈現，既有 Task 透過欄位開啟編輯器並記錄變更原因。頁尾僅在有變更或儲存中顯示狀態。Task Info 寬度上限為 690px。標題上下內距為 6.4px，單列頁尾高約 48.5px。
+
+Scope 沿用 Plan 的資料夾順序、縮排、展開箭頭、自動化圖示、測項編號與名稱字型。省略欄位標題列，測項名稱保持單行，批次按鈕與選取數量固定在上方。測項列表在剩餘高度內獨立捲動，長名稱可水平捲動。清單上方保留 8px 留白，單一藏青色文字膠囊寬 56px、高 20px，與選取數量等高。全部可選測項均已選取時顯示 Clear，其餘顯示 All。滑鼠移入或鍵盤焦點時為藏青底白字。
+
+**操作列布局。** 由左至右放執行動作，再放取消或關閉。唯讀視窗可只放 Close。長內容在中段捲動，頁尾持續可見。
+
+| 情境 | 由左至右 |
+|---|---|
+| 建立或儲存 | Create 或 Save、Cancel |
+| 離開有未儲存變更的 Task Info 或 Connection | Back（左下）、Save、Discard |
+| 報告下載 | Download（HTML 報告與日誌 ZIP）、Close |
+| 版本更新預覽 | Back（左側）、Update · N Cases 或 Replacen · N Cases、Close |
+| 刪除確認 | Delete、Cancel；共用確認視窗預設焦點在 Cancel |
+| 多筆匯入衝突 | Keep（允許時）、Overwrite、Skip、Cancel |
+
+窄視窗容不下整列文字時改為單欄滿寬。順序依桌面由左至右轉為由上而下，Tab 順序與畫面相同。主要或危險動作即使移到下一列也保留完整文字。
+
+**自動化等級圖示。** Full-Auto 用實心齒輪，Auto 用空心齒輪，Semi-Auto 用實心扳手，Manual 用實心人頭。圖形表示 Case 等級；若所在控制項可點擊，套用對應的按鈕效果，保持實心或空心的區別。
+
 ### Inputs / Fields
 
 Working surface, separator border and control radius frame inputs. Placeholders use muted and the caret uses accent. Visible labels precede fields, with help after them. Source fields use code typography and horizontal scrolling. Inputs share the keyboard focus outline.

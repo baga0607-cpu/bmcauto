@@ -964,7 +964,7 @@ body.plan-workspace #repository-table.case-list-columns th:last-child{width:14%}
 body.plan-list-workspace .plan-inline-editor:has(.plan-step-layout){display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
 body.plan-workspace #workspace .repository-layout.plan-step-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-rows:auto minmax(0,1fr);column-gap:12px;overflow:hidden}
 .plan-step-layout>.repository-list{grid-column:1;grid-row:2}
-.plan-step-layout>.repository-list,.execution-case-table{--case-tree-indent:9px}
+.plan-step-layout>.repository-list,.execution-case-table,.scope-tree{--case-tree-indent:9px}
 .plan-step-layout #plan-case-list #repository-table tr[data-plan-case]>td{padding-block:.5px}
 body.plan-workspace .plan-step-layout #plan-case-list #repository-table tbody tr>td:first-child{padding-left:calc(6px + var(--depth,0)*var(--case-tree-indent))}
 body.plan-workspace .plan-step-layout>.plan-tools{grid-area:1/1;margin:0;min-width:0}
@@ -999,7 +999,7 @@ body:is(.plan-workspace,.plan-list-workspace) :is(button,.plan-manage>summary),b
 .plan-manage :is(summary,button):focus-visible,.plan-version-update:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 body:is(.plan-workspace,.plan-list-workspace,.repository-page) .plan-header-actions>button{flex:none;white-space:nowrap;padding-inline:10px;font-size:13px;border-radius:999px}
 body:is(.plan-workspace,.plan-list-workspace) :is(.plan-manage>summary,.plan-case-info>button){border-radius:999px}
-body:is(.plan-workspace,.repository-page) .repository-hierarchy .repository-folder-name svg,.execution-folder-name svg{height:14px;transform:scale(1.3)}
+body:is(.plan-workspace,.repository-page) .repository-hierarchy .repository-folder-name svg,.execution-folder-name svg,.scope-tree .repository-folder-name svg{height:14px;transform:scale(1.3)}
 body.plan-workspace .folder-collapse svg{max-height:100%}
 :is(.plan-header-actions button,.plan-tools>button,.plan-step-heading button,.plan-version-update),
 .plan-inline-editor .empty button[data-action="new-plan"]{
@@ -1061,7 +1061,7 @@ body.plan-workspace #plan-case-list #repository-table .case-selection-label:has(
   }
   :root[data-theme=dark] body:is(.plan-workspace,.plan-list-workspace) button.primary:where(:not([data-action="new-plan"],.plan-create,.plan-edit)){--plan-button-ink:#142030}
   body:is(.plan-workspace,.plan-list-workspace) button.danger{--plan-button-ink:var(--bad)}
-  body:is(.plan-workspace,.plan-list-workspace) :is(button,.plan-manage>summary):where(:not(.folder-collapse,.repository-folder-name,[data-action="new-plan"])):hover:not(:disabled):not([aria-disabled=true]),
+  body:is(.plan-workspace,.plan-list-workspace) :is(button,.plan-manage>summary):where(:not(.folder-collapse,.repository-folder-name,[data-action="new-plan"],.dialog-commands > button)):hover:not(:disabled):not([aria-disabled=true]),
   :root body.repository-page button[data-toggle-diff]:enabled:hover,
   body.repository-page .plan-header-actions button:enabled:hover,
   body.repository-page .repository-preview-actions button:enabled:hover{
@@ -1071,12 +1071,14 @@ body.plan-workspace #plan-case-list #repository-table .case-selection-label:has(
     --plan-button-fill:#3978a4;--plan-button-ink:#fff;box-shadow:0 2px 6px rgb(0 0 0 / 28%)
   }
   .plan-step-layout #plan-case-list #repository-table tr:is([data-plan-case],[data-plan-folder]:not([data-drop])):not(.repo-selected):hover>td,
-  .execution-case-table tr[aria-selected=false]:hover>td{background-color:color-mix(in srgb,var(--surface) 90%,var(--accent))}
+  .execution-case-table tr[aria-selected=false]:hover>td,
+  #task-drawer-content .scope-tree tr:has(input:enabled):not(:has(input:checked)):hover>td{background-color:color-mix(in srgb,var(--surface) 90%,var(--accent))}
   #plan-case-list tr[data-plan-folder]:hover :is(.folder-collapse,.repository-folder-name),
   .execution-case-table tr[data-execution-folder]:hover .execution-disclosure{background-color:transparent}
 }
 .plan-step-layout #plan-case-list #repository-table tr[data-plan-case].repo-selected>td,
-.execution-case-table tr[data-execution-case][aria-selected=true]>td{background-color:color-mix(in srgb,var(--selected) 84%,var(--accent))}
+.execution-case-table tr[data-execution-case][aria-selected=true]>td,
+#task-drawer-content .scope-tree tr:has([name=case]:checked)>td{background-color:color-mix(in srgb,var(--selected) 84%,var(--accent))}
 body.plan-workspace .plan-step-layout #repository-table.case-list-columns th:only-child{width:100%}
 
 /* Light theme: blue-gray navigation and headers frame white data surfaces. */
@@ -1095,10 +1097,10 @@ body.plan-workspace .plan-step-layout #repository-table.case-list-columns th:onl
 :root:not([data-theme=dark]) body #navigator,
 :root:not([data-theme=dark]) body.plan-workspace:has(.plan-import-layout) #navigator{background:var(--navigation-bg)}
 :root:not([data-theme=dark]) .brand-mark{background:var(--accent)}
-#navigator .brand,#navigator .sidebar-navigation a{color:#edf5fb}
-#navigator .sidebar-navigation a:hover{background:#304f66}
-#navigator .sidebar-navigation a[aria-current=page]{background:#385e7b;color:#fff}
-#navigator a:focus-visible{outline:2px solid #acd8ff;outline-offset:-2px}
+#navigator .brand,:is(#navigator,.task-drawer-body) .sidebar-navigation a{color:#edf5fb}
+:is(#navigator,.task-drawer-body) .sidebar-navigation a:hover{background:#304f66}
+:is(#navigator,.task-drawer-body) .sidebar-navigation a[aria-current=page]{background:#385e7b;color:#fff}
+#navigator a:focus-visible,.task-drawer-body .sidebar-navigation a:focus-visible{outline:2px solid #acd8ff;outline-offset:-2px}
 :where(:root:not([data-theme=dark]) #workspace table){background-color:var(--surface)}
 .execution-case-name .retest-indicator{position:relative;display:inline-grid;place-items:center;flex:0 0 18px;height:18px;margin-inline-start:4px;border-radius:50%;background:var(--warn-bg);color:var(--warn);font-size:15px;line-height:1;cursor:help}
 .retest-tooltip{display:none;position:absolute;z-index:5;inset-inline-start:100%;top:50%;transform:translateY(-50%);width:max-content;max-width:15rem;padding:5px 8px;border-radius:4px;background:var(--ink);color:var(--surface);font-size:12px;line-height:1.35;text-align:start}

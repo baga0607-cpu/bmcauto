@@ -72,8 +72,8 @@ window.TaskManagement = (() => {
     return `<td><button type="button" class="task-cell-edit" data-task-meta="fw_package" data-task-id="${escape(task.id)}" title="${escape(full)}" aria-label="FW Package — ${escape(full)}" ${task.locked?'disabled':''}>${packageValue(task.setup,true)}</button></td>`;
   }
   const referenceFields=value=>`<fieldset class="task-reference-fields field full"><legend data-no-translate>iDesign ID</legend><div class="fields"><label class="field"><span>Request ID</span><input name="idesign_request_id" maxlength="200" value="${escape(value?.request_id||'')}"></label><label class="field"><span>Hyperlink</span><input name="idesign_hyperlink" type="url" pattern="https?://.+" maxlength="2048" value="${escape(value?.hyperlink||'')}"></label></div></fieldset>`;
-  const packageRow=item=>`<div class="fw-package-row" ${defaultComponents.includes(item.component)?`data-fw-default="${escape(item.component)}"`:''}><label class="field"><span class="sr-only">Component</span><input data-fw-component placeholder="Component" aria-label="Component" maxlength="200" required value="${escape(item.component||'')}"></label><label class="field"><span class="sr-only">Version</span><input data-fw-version placeholder="Version" aria-label="Version" maxlength="255" ${!item.version&&defaultComponents.includes(item.component)?'':'required'} value="${escape(item.version||'')}"></label><button type="button" class="small-button danger" data-fw-remove>Remove</button></div>`;
-  const packageFields=(items=[],enabled=true)=>`<fieldset class="task-fw-editor field full" ${enabled?'':'disabled'}><legend data-no-translate>FW Package</legend><div data-fw-rows>${packageItems({fw_package:items}).map(packageRow).join('')}</div><button type="button" class="small-button" data-fw-add>Add item</button><p class="help">FW Package is editable for Test Tasks only.</p></fieldset>`;
+  const packageRow=item=>`<div class="fw-package-row" ${defaultComponents.includes(item.component)?`data-fw-default="${escape(item.component)}"`:''}><label class="field"><span class="sr-only">Component</span><input data-fw-component placeholder="Component" aria-label="Component" maxlength="200" required value="${escape(item.component||'')}"></label><label class="field"><span class="sr-only">Version</span><input data-fw-version placeholder="Version" aria-label="Version" maxlength="255" ${!item.version&&defaultComponents.includes(item.component)?'':'required'} value="${escape(item.version||'')}"></label><button type="button" class="small-button danger" data-fw-remove title="Remove FW Item"><span class="fw-remove-label">Remove</span><span class="fw-remove-icon" aria-hidden="true">&times;</span></button></div>`;
+  const packageFields=(items=[],enabled=true)=>`<fieldset class="task-fw-editor field full" ${enabled?'':'disabled'}><legend data-no-translate>FW Package</legend><div data-fw-rows>${packageItems({fw_package:items}).map(packageRow).join('')}</div><button type="button" class="small-button" data-fw-add>Add FW Item</button><p class="help">FW Package is editable for Test Tasks only.</p></fieldset>`;
   function metadataValues(form){
     const result={},request=form.querySelector('[name="idesign_request_id"]'),packageEditor=form.querySelector('.task-fw-editor');
     if(request)result.idesign={request_id:request.value.trim(),hyperlink:form.querySelector('[name="idesign_hyperlink"]').value.trim()};
@@ -97,17 +97,17 @@ window.TaskManagement = (() => {
     let dialog=document.getElementById('task-meta-dialog');if(dialog?.open)return;
     if(!dialog){dialog=document.createElement('dialog');dialog.id='task-meta-dialog';dialog.setAttribute('aria-labelledby','task-meta-title');document.body.append(dialog);}
     const original=task.setup[field]||(field==='idesign'?{}:[]);
-    dialog.innerHTML=`<form id="task-meta-form"><h2 id="task-meta-title">Edit ${field==='idesign'?'iDesign ID':'FW Package'}</h2><p data-no-translate>${escape(task.name)}</p>${field==='idesign'?referenceFields(original):packageFields(original)}<p id="task-meta-error" class="plan-create-error" role="alert"></p><div class="form-actions"><button type="submit" class="primary">Save Task</button><button type="button" id="task-meta-cancel">Cancel</button></div></form>`;
+    dialog.innerHTML=`<form id="task-meta-form"><h2 id="task-meta-title">Edit ${field==='idesign'?'iDesign ID':'FW Package'}</h2><p data-no-translate>${escape(task.name)}</p>${field==='idesign'?referenceFields(original):packageFields(original)}<p id="task-meta-error" class="plan-create-error" role="alert"></p><div class="form-actions dialog-commands"><button type="submit" class="primary">Save</button><button type="button" id="task-meta-cancel">Cancel</button></div></form>`;
     const form=dialog.querySelector('form');bindMetadata(form);let saving=false;
     dialog.oncancel=event=>{if(saving)event.preventDefault();};dialog.onclose=()=>{if(control.isConnected)control.focus({preventScroll:true});};
     form.querySelector('#task-meta-cancel').onclick=()=>dialog.close();
     form.onsubmit=async event=>{event.preventDefault();if(saving||!form.reportValidity())return;
       const changes=metadataValues(form),payload={setup:changes,['expected_'+field]:original};
       const scroll=document.querySelector('.managed-tasks-wrap'),position=scroll?{left:scroll.scrollLeft,top:scroll.scrollTop}:null;
-      saving=true;for(const button of form.querySelectorAll('button'))button.disabled=true;
+      saving=true;event.submitter?.setAttribute('aria-busy','true');for(const button of form.querySelectorAll('button'))button.disabled=true;
       try{await scheduleApi('/api/tasks/'+encodeURIComponent(task.id),'PATCH',payload);dialog.close();await redraw();const next=document.querySelector('.managed-tasks-wrap');if(next&&position){next.scrollLeft=position.left;next.scrollTop=position.top;}notify('Task updated.');}
       catch(error){if(dialog.open)form.querySelector('#task-meta-error').textContent=error.message;else notify(error.message,true);}
-      finally{saving=false;for(const button of form.querySelectorAll('button'))button.disabled=false;}
+      finally{saving=false;event.submitter?.removeAttribute('aria-busy');for(const button of form.querySelectorAll('button'))button.disabled=false;}
     };
     dialog.showModal();(form.querySelector('input')||form.querySelector('[data-fw-add]')).focus();
   }
@@ -134,7 +134,7 @@ window.TaskManagement = (() => {
     const ownerOptions=[...new Set(['TBD',...owners,original])];
     const editor=isOwner?`<select name="value">${ownerOptions.map(value=>`<option value="${escape(value)}" ${value===original?'selected':''} data-no-translate>${escape(value)}</option>`).join('')}</select>`:isStatus?`<select name="value">${statusOptions(original)}</select>`:`<input type="date" name="value" value="${escape(original)}">`;
     const fields=isDate?`<div class="fields">${dateFields.map(key=>`<label class="field"><span>${editLabels[key]}</span><input type="date" name="${key}" value="${escape(cellValue(task,key))}"></label>`).join('')}</div>`:`<label class="field"><span>${editLabels[field]}</span>${editor}</label>`;
-    dialog.innerHTML=`<form id="task-cell-form"><h2 id="task-cell-title">${title}</h2><p data-no-translate>${escape(task.name)}</p>${fields}${isOwner?'<p class="help">Assignee changes are recorded automatically in History.</p>':'<label class="field task-cell-history"><span>History — reason for date or status change</span><textarea name="history" rows="3" maxlength="4000" required></textarea></label>'}<p id="task-cell-error" class="plan-create-error" role="alert"></p><div class="form-actions"><button type="submit" class="primary">Save Task</button><button type="button" id="task-cell-cancel">Cancel</button></div></form>`;
+    dialog.innerHTML=`<form id="task-cell-form"><h2 id="task-cell-title">${title}</h2><p data-no-translate>${escape(task.name)}</p>${fields}${isOwner?'<p class="help">Assignee changes are recorded automatically in History.</p>':'<label class="field task-cell-history"><span>History — reason for date or status change</span><textarea name="history" rows="3" maxlength="4000" required></textarea></label>'}<p id="task-cell-error" class="plan-create-error" role="alert"></p><div class="form-actions dialog-commands"><button type="submit" class="primary">Save</button><button type="button" id="task-cell-cancel">Cancel</button></div></form>`;
     const form=dialog.querySelector('form');
     form.querySelector('.task-cell-history span')?.replaceChildren('Note — reason for date or status change');
     form.oninput=event=>event.stopPropagation();form.onchange=event=>event.stopPropagation();
@@ -152,14 +152,14 @@ window.TaskManagement = (() => {
       const setup=task.setup,payload={setup:changes,expected_start_date:setup.start_date||'',expected_end_date:setup.end_date||'',expected_actual_start_date:setup.actual_start_date||'',expected_actual_end_date:setup.actual_end_date||'',expected_owner:setup.owner||'TBD',expected_task_status:setup.task_status||'New'};
       if(!isOwner)payload.history=form.elements.history.value;
       const scroll=document.querySelector('.managed-tasks-wrap'),position={left:scroll?.scrollLeft||0,top:scroll?.scrollTop||0};
-      saving=true;for(const button of form.querySelectorAll('button'))button.disabled=true;
+      saving=true;event.submitter?.setAttribute('aria-busy','true');for(const button of form.querySelectorAll('button'))button.disabled=true;
       try{
         await editApi('/api/tasks/'+encodeURIComponent(task.id),'PATCH',payload);
         dialog.close();await refresh();const next=document.querySelector('.managed-tasks-wrap');if(next){next.scrollLeft=position.left;next.scrollTop=position.top;}
         if(!options.task)for(const row of document.querySelectorAll('.managed-tasks tr[data-task-id]'))if(row.dataset.taskId===task.id)row.querySelector('[data-task-edit="'+field+'"]').focus({preventScroll:true});
         message('Task updated.');
       }catch(error){if(dialog.open)document.getElementById('task-cell-error').textContent=error.message.replace(/\bHistory\b/g,'Note');else message(error.message,true);}
-      finally{saving=false;for(const button of form.querySelectorAll('button'))button.disabled=false;}
+      finally{saving=false;event.submitter?.removeAttribute('aria-busy');for(const button of form.querySelectorAll('button'))button.disabled=false;}
     };
     dialog.showModal();form.elements[isDate?field:'value'].focus();
   }
@@ -199,7 +199,7 @@ let calendar=null, viewStart=null, selectedDay=null, selectedTask=null, schedule
     selectedDay=calendar.days.find(d=>d.date===key);if(!selectedDay)return;
     let dialog=document.getElementById('schedule-day-dialog');
     if(!dialog){dialog=document.createElement('dialog');dialog.id='schedule-day-dialog';dialog.setAttribute('aria-labelledby','schedule-day-title');document.body.append(dialog);}
-    dialog.innerHTML=`<h2 id="schedule-day-title" data-no-translate>${selectedDay.date}</h2><fieldset class="schedule-day-choices"><legend class="sr-only">Day setting</legend><label><input type="radio" name="schedule-day-working" value="working" ${selectedDay.is_working?'checked':''}><span>Working day</span></label><label><input type="radio" name="schedule-day-working" value="off" ${selectedDay.is_working?'':'checked'}><span>Non-working day</span></label></fieldset><p id="schedule-day-error" role="alert"></p><div class="actions"><button type="button" data-schedule-action="cancel">Cancel</button><button type="button" class="primary" data-schedule-action="save">Save</button></div>`;
+    dialog.innerHTML=`<h2 id="schedule-day-title" data-no-translate>${selectedDay.date}</h2><fieldset class="schedule-day-choices"><legend class="sr-only">Day setting</legend><label><input type="radio" name="schedule-day-working" value="working" ${selectedDay.is_working?'checked':''}><span>Working day</span></label><label><input type="radio" name="schedule-day-working" value="off" ${selectedDay.is_working?'':'checked'}><span>Non-working day</span></label></fieldset><p id="schedule-day-error" role="alert"></p><div class="actions dialog-commands"><button type="button" class="primary" data-schedule-action="save">Save</button><button type="button" data-schedule-action="cancel">Cancel</button></div>`;
     dialog.showModal();
   }
   function openTask(id){
@@ -207,7 +207,7 @@ let calendar=null, viewStart=null, selectedDay=null, selectedTask=null, schedule
     const task=selectedTask;
     let editor=document.getElementById('schedule-task-editor');
     if(!editor){editor=document.createElement('dialog');editor.id='schedule-task-editor';editor.setAttribute('aria-labelledby','schedule-task-title');document.body.append(editor);}
-    editor.innerHTML=`<h2 id="schedule-task-title">Edit Task schedule</h2><p data-no-translate>${escape(task.name)}</p><div class="fields"><label class="field"><span>Start date</span><input type="date" id="schedule-task-start" required value="${escape(task.setup.start_date)}"></label><label class="field"><span>End date</span><input type="date" id="schedule-task-end" required min="${escape(task.setup.start_date)}" value="${escape(task.setup.end_date)}"></label><label class="field full"><span data-no-translate>Status</span><select id="schedule-task-status">${statusOptions(task.setup.task_status||'New')}</select></label><label class="field full"><span>History — reason for date or status change</span><textarea id="schedule-task-history" rows="3" maxlength="4000" required></textarea></label></div><p id="schedule-task-error" class="plan-create-error" role="alert"></p><div class="form-actions"><button type="button" class="primary" data-schedule-action="task-save">Save schedule</button><button type="button" data-schedule-action="task-cancel">Cancel</button></div>`;
+    editor.innerHTML=`<h2 id="schedule-task-title">Edit Task schedule</h2><p data-no-translate>${escape(task.name)}</p><div class="fields"><label class="field"><span>Start date</span><input type="date" id="schedule-task-start" required value="${escape(task.setup.start_date)}"></label><label class="field"><span>End date</span><input type="date" id="schedule-task-end" required min="${escape(task.setup.start_date)}" value="${escape(task.setup.end_date)}"></label><label class="field full"><span data-no-translate>Status</span><select id="schedule-task-status">${statusOptions(task.setup.task_status||'New')}</select></label><label class="field full"><span>History — reason for date or status change</span><textarea id="schedule-task-history" rows="3" maxlength="4000" required></textarea></label></div><p id="schedule-task-error" class="plan-create-error" role="alert"></p><div class="form-actions dialog-commands"><button type="button" class="primary" data-schedule-action="task-save">Save</button><button type="button" data-schedule-action="task-cancel">Cancel</button></div>`;
     editor.showModal();
     for(const id of ['schedule-task-start','schedule-task-end'])document.getElementById(id).required=false;
     bindDateStatus(document.getElementById('schedule-task-start'),document.getElementById('schedule-task-end'),document.getElementById('schedule-task-status'));
@@ -314,7 +314,7 @@ let calendar=null, viewStart=null, selectedDay=null, selectedTask=null, schedule
         if(action==='task-save'){notify('Task schedule saved.');document.querySelector('[data-task-id="'+selectedTask.id+'"]')?.focus({preventScroll:true});}
         if(action==='save'){notify('Calendar day saved.');document.querySelector('[data-date="'+selectedDay.date+'"]')?.focus({preventScroll:true});}
       }catch(error){const message=document.getElementById(action==='task-save'?'schedule-task-error':'schedule-day-error');if(['save','task-save'].includes(action)&&message)message.textContent=error.message;else notify(error.message,true);}
-      finally{control.disabled=false;}
+      finally{control.disabled=false;control.removeAttribute('aria-busy');}
     });
 
   }
