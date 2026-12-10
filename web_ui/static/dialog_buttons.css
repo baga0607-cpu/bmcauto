@@ -36,6 +36,15 @@
   box-shadow: none;
 }
 /* Share command colors with compact controls, preserving their hit areas and geometry. */
+dialog .case-list-tree :is(.folder-collapse,.repository-folder-name,[data-expand]) {
+  --command-line:transparent;
+  --command-ink:var(--ink);
+  --command-hover:transparent;
+  --command-hover-ink:var(--ink);
+}
+dialog .case-list-tree button:is(.folder-collapse,.repository-folder-name,[data-expand]) {
+  background:transparent !important;
+}
 :is(dialog, .case-floating-window, .task-info-drawer) button {
   border-color: var(--command-line) !important;
   background: white !important;
@@ -113,4 +122,100 @@ dialog .dialog-commands:has([aria-busy=true]) { cursor: progress; }
 dialog:is(.execution-dialog, .repo-view-dialog) > .dialog-commands { flex-shrink: 0; }
 :is(dialog, .task-info-drawer) [data-fw-add] { text-transform: capitalize; }
 
-.execution-dialog[data-kind=scope] > .dialog-commands { margin-top: var(--scope-gap); padding-block: 0; }
+.execution-dialog[data-kind=scope] > .dialog-commands { margin:0; padding:5.75px 16px; border-top:1px solid var(--line); }
+
+
+/* The import picker keeps its commands fixed while the source tree scrolls. */
+#plan-import-workspace-dialog[open] {
+  width: min(900px, 90vw);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+#plan-import-workspace-dialog .import-source-pane {
+  border: 0;
+  padding: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+#plan-import-workspace-dialog #import-source-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+#plan-import-workspace-dialog #import-source-list .import-source-table.case-list-tree tbody tr > td:first-child {
+  padding: 0 6px;
+  background: transparent;
+}
+#plan-import-workspace-dialog #import-source-list .import-source-table.case-list-tree tbody tr:is(:hover, :has(:focus-visible)) > td {
+  background: #edf2f7;
+}
+#plan-import-workspace-dialog .import-pick-line {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+}
+#plan-import-workspace-dialog [data-import-kind] {
+  cursor: pointer;
+}
+#plan-import-workspace-dialog .import-pick-line input {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin: 0 5px 0 0;
+}
+#plan-import-workspace-dialog .import-pick-indent {
+  flex: 0 0 calc(var(--depth, 0) * 9px);
+  align-self: stretch;
+  cursor: pointer;
+}
+#plan-import-workspace-dialog .import-pick-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  cursor: pointer;
+}
+#toast-popup[popover] {
+  position: fixed;
+  max-width: min(440px, calc(100vw - 32px));
+  inset: auto 24px 24px auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+/* Scope pickers use full-height selection and disclosure regions. */
+:is(#task-drawer-content,.execution-dialog[data-kind=scope]) .scope-picker.scope-list tbody tr > td {
+  padding: 0 6px;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+#task-drawer-content .scope-picker.scope-list tr:has(input:checked) > td,
+.execution-dialog[data-kind=scope] .scope-picker.scope-list tr:has(input:checked) > td {
+  background: transparent;
+}
+:is(#task-drawer-content,.execution-dialog[data-kind=scope]) .scope-picker.scope-list tbody tr:is(:hover,:has(:focus-visible)) > td {
+  background: #edf2f7;
+}
+.scope-picker.scope-list .scope-pick-line {
+  display:flex; align-items:center; min-height:28px; gap:0;
+}
+.scope-picker.scope-list .scope-pick-line > input {
+  flex:0 0 17px; width:17px; height:17px; margin:0;
+}
+.scope-picker.scope-list .scope-pick-indent { flex:0 0 calc(var(--depth,0) * 9px); align-self:stretch; }
+.scope-picker.scope-list .folder-collapse-spacer { display:inline-block; flex:0 0 16px; width:16px; }
+.scope-picker.scope-list .automation-tag { font-weight:700; }
+:is(#task-drawer-content,.execution-dialog[data-kind=scope]) .scope-picker.scope-list :is(.execution-case-name,.execution-folder-name,.repository-folder-name) {
+  display:inline-flex; align-items:center; gap:6px; margin:0 0 0 6px; padding:0;
+}
+.execution-case-table.scope-picker.scope-list tbody tr > td {
+  background:transparent;
+}
+.execution-case-table.scope-picker.scope-list tbody tr > td:first-child { padding-inline-start:6px; }
+.execution-case-table.scope-picker.scope-list tbody tr:is(:hover,:has(:focus-visible)) > td { background:#edf2f7; }
+.execution-case-table.scope-picker.scope-list :is(.execution-case-name,.execution-folder-name) {
+  display:inline-flex; align-items:center; gap:6px; padding:0; margin:0 0 0 6px;
+}

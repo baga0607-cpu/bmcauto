@@ -16,13 +16,13 @@ window.TaskInfoDrawer = (() => {
       const toggle = children
         ? `<button type="button" class="folder-collapse" data-scope-toggle="${escape(id)}" aria-label="Toggle ${escape(name)}" aria-expanded="true">${services.folderTriangle()}</button>`
         : '<span class="folder-collapse-spacer"></span>';
-      return `<tr class="repository-folder-row" ${rowAttrs(ancestors)}><td><div class="repository-folder-line">${toggle}<label class="repository-folder-name"><input class="sr-only" type="checkbox" data-scope-folder="${escape(id)}" aria-label="Include folder ${escape(name)}">${services.planFolderLabel(name,count)}</label></div></td></tr>${children}`;
+      return `<tr class="repository-folder-row" ${rowAttrs(ancestors)}><td><div class="scope-pick-line"><input type="checkbox" data-scope-folder="${escape(id)}" aria-label="Include folder ${escape(name)}"><span class="scope-pick-indent"></span>${toggle}<span class="repository-folder-name">${services.planFolderLabel(name,count)}</span></div></td></tr>${children}`;
     };
     const children = (parent, ancestors) => services.planTreeChildren(plan,parent,
       f => folderRow(f.id,f.name,ancestors,children(f.id,[...ancestors,f.id])),
-      c => `<tr ${rowAttrs(ancestors)}><td><label class="case-selection-label"><input class="sr-only" type="checkbox" name="case" value="${escape(c.id)}" aria-label="Include ${escape(c.tc_name)}" ${included.has(c.id) ? 'checked' : ''} ${c.script_kind !== 'single' ? 'data-retired disabled' : ''}><strong>${services.planCaseLabel(c)}</strong></label></td></tr>`);
+      c => `<tr ${rowAttrs(ancestors)}><td><div class="scope-pick-line"><input type="checkbox" name="case" value="${escape(c.id)}" aria-label="Include ${escape(c.tc_name)}" ${included.has(c.id) ? 'checked' : ''} ${c.script_kind !== 'single' ? 'data-retired disabled' : ''}><span class="scope-pick-indent"></span><span class="folder-collapse-spacer"></span><span class="execution-case-name">${services.planCaseLabel(c)}</span></div></td></tr>`);
     const rows = children(null,['']);
-    return `<div class="scope-tree-scroll"><table class="scope-tree repository-hierarchy" aria-label="Plan folders and Test Cases"><tbody>${folderRow('','BMC',[],rows,plan.testcases.length)}${rows ? '' : '<tr><td>No Test Cases</td></tr>'}</tbody></table></div>`;
+    return `<div class="scope-tree-scroll"><table class="scope-picker scope-list case-list-tree scope-tree repository-hierarchy" aria-label="Plan folders and Test Cases"><tbody>${folderRow('','BMC',[],rows,plan.testcases.length)}${rows ? '' : '<tr><td>No Test Cases</td></tr>'}</tbody></table></div>`;
   }
 
   function folderCases(id) {
@@ -39,8 +39,8 @@ window.TaskInfoDrawer = (() => {
     });
     form()?.querySelectorAll('[data-scope-folder]').forEach(input => {
       const cases = folderCases(input.dataset.scopeFolder), count = cases.filter(c => c.checked).length;
-      input.checked = cases.length > 0 && count === cases.length;
-      input.indeterminate = count > 0 && count < cases.length;
+      if(!input.dataset.initialized){input.checked = cases.length > 0 && count === cases.length;input.dataset.initialized='true';}
+      input.indeterminate = false;
       input.disabled = !cases.length;
       input.setAttribute('aria-checked',input.indeterminate ? 'mixed' : String(input.checked));
     });
@@ -231,7 +231,7 @@ window.TaskInfoDrawer = (() => {
         const plan = project?.plans.find(p => p.id === task.plan_id);
         if (!plan) throw Error('The Task Plan was not found. Reload and try again.');
         const included = new Set(summary.testcases.map(c => c.id));
-        content.innerHTML = '<form><div class="scope-selection-tools"><button type="button" data-drawer-select="all">All</button><span data-drawer-count role="status"></span></div>' + scopeTree(plan, included) + '</form>';
+        content.innerHTML = '<form>' + services.scopeToolsMarkup() + scopeTree(plan, included) + '</form>';
         updateCount();
       }
       if (form() && locked()) {
@@ -261,16 +261,12 @@ window.TaskInfoDrawer = (() => {
   }
 
   function updateCount() {
-    const count = query('[data-drawer-count]');
-    if (!count) return;
+    const tools = query('.scope-selection-tools');
+    if (!tools) return;
     const cases = [...form().querySelectorAll('[name=case]')];
     const selectable = cases.filter(input => !input.disabled);
     const all = selectable.length > 0 && selectable.every(input => input.checked);
-    const toggle = query('[data-drawer-select]');
-    toggle.dataset.drawerSelect = all ? 'none' : 'all';
-    toggle.textContent = all ? 'Clear' : 'All';
-    toggle.disabled = !selectable.length || locked();
-    count.textContent = cases.filter(input => input.checked).length + ' selected';
+    services.updateScopeTools(tools,cases.filter(input => input.checked).length,selectable.length,all,locked());
     syncTree();
   }
 
@@ -386,13 +382,29 @@ window.TaskInfoDrawer = (() => {
     host.addEventListener('input', event => {event.stopPropagation();if (!event.target.hasAttribute('data-scope-folder')) updateCount();sync();});
     host.addEventListener('change', event => {
       event.stopPropagation();
-      if (event.target.hasAttribute('data-scope-folder')) folderCases(event.target.dataset.scopeFolder).forEach(input => input.checked = event.target.checked);
+      if (event.target.hasAttribute('data-scope-folder')) {
+        const id=event.target.dataset.scopeFolder;
+        folderCases(id).forEach(input => input.checked = event.target.checked);
+        form().querySelectorAll('[data-scope-ancestors]').forEach(row=>{
+          if(JSON.parse(row.dataset.scopeAncestors).includes(id)){
+            const box=row.querySelector('[data-scope-folder]:not(:disabled)');
+            if(box)box.checked=event.target.checked;
+          }
+        });
+      }
       updateCount();sync();
     });
     host.addEventListener('submit', event => {event.preventDefault();event.stopPropagation();save();});
     host.addEventListener('click', event => {
       event.stopPropagation();
-      const control = event.target.closest('button, [data-drawer-field], [data-drawer-tab]');
+      const row = event.target.closest('.scope-picker tr');
+      const toggle = row?.querySelector('[data-scope-toggle]');
+      if(row&&!services.folderDisclosureHit(row,event,toggle)){
+        const box=row.querySelector('input');
+        if(box&&!event.target.closest('input')&&!box.matches(':disabled')&&!saving&&!loading)box.click();
+        return;
+      }
+      const control = services.folderDisclosureHit(row,event,toggle) ? toggle : event.target.closest('button:not([data-scope-toggle]), [data-drawer-field], [data-drawer-tab]');
       if (control?.hasAttribute('data-drawer-tab')) event.preventDefault();
       if (!control || control.matches(':disabled') || saving || loading) return;
       act(control).catch(error => {query('[data-drawer-error]').textContent = error.message.replace(/\bHistory\b/g, 'Note');});
@@ -445,8 +457,9 @@ window.TaskInfoDrawer = (() => {
       if (!await permitLeave()) return;
       page = button.dataset.drawerTab;await render();query('[data-drawer-tab="' + page + '"]').focus();
     }
-    if (button.dataset.drawerSelect) {
-      form().querySelectorAll('[name=case]:not(:disabled)').forEach(input => input.checked = button.dataset.drawerSelect === 'all');
+    if (button.dataset.scopeSelect) {
+      form().querySelectorAll('[name=case]:not(:disabled)').forEach(input => input.checked = button.dataset.scopeSelect === 'all');
+      form().querySelectorAll('[data-scope-folder]:not(:disabled)').forEach(input => input.checked = button.dataset.scopeSelect === 'all');
       updateCount();sync();
     }
   }

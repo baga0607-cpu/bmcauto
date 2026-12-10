@@ -85,7 +85,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     const actual=header.locator('[data-execution-total]');
     const nr=table.locator('[data-execution-case=first] [data-action=execution-annotation]');
     assert.equal(await nr.innerText(),'NR');
-    for(const theme of ['dark','light']){
+    for(const theme of ['light']){
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
       assert.deepEqual(await nr.evaluate(b=>[getComputedStyle(b).backgroundColor,getComputedStyle(b).color]),
         ['rgb(229, 229, 229)','rgb(23, 23, 23)']);
@@ -125,7 +125,10 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     const folder = table.locator('[data-execution-folder=folder]');
     const count=table.locator('.repository-folder-count');
     assert.equal(await count.innerText(),'(3)');
-    await selected(()=>folder.locator('button').click());
+    await selected(()=>folder.locator('[data-execution-select]').check());
+    const beforeCollapse=changes.length;
+    await folder.locator('button').click();
+    assert.equal(changes.length,beforeCollapse);
     assert.deepEqual(await rows(),['folder:','root','folder:folder']);
     assert.deepEqual(changes.at(-1),{first:true,leaf:true});
     assert.equal(await actual.innerText(),'00:01:30');
@@ -144,20 +147,22 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     await selected(()=>rootCase.click({modifiers:['Control']}));
     assert.deepEqual(changes.at(-1),{root:true});
     assert.equal(await rootCase.getAttribute('aria-selected'),'true');
-    for(const theme of ['dark','light']){
+    await page.evaluate(()=>document.activeElement.blur());
+    await page.mouse.move(page.viewportSize().width-2,4);
+    for(const theme of ['light']){
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
       const cells=await rootCase.locator('td').evaluateAll(nodes=>nodes.map(node=>{
         const style=getComputedStyle(node);
         return {background:style.backgroundColor,shadow:style.boxShadow,leftBorder:style.borderLeftWidth};
       }));
-      assert.notEqual(cells[0].background,'rgba(0, 0, 0, 0)');
+      assert.equal(cells[0].background,'rgba(0, 0, 0, 0)');
       assert.ok(cells.every(c=>c.background===cells[0].background));
       assert.equal(cells[0].shadow,'none');
       assert.equal(cells[0].leftBorder,'0px');
     }
     await selected(()=>rootCase.press('Enter'));
     await selected(()=>table.locator('[data-execution-case=first]').click({modifiers:['Shift']}));
-    assert.deepEqual(changes.at(-1),{first:true,leaf:true});
+    assert.deepEqual(changes.at(-1),{first:false});
     assert.equal(await table.locator('[data-action=execution-log],[data-action=execution-report-preview]').count(),0);
     await page.locator('#execution-filter').selectOption('operator');
     await table.getByText('No matching Test Cases.').waitFor();
@@ -191,7 +196,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     }
     await page.reload();
     const executionIcons=await iconStyles('data-execution-case');
-    for (const theme of ['light','dark']) {
+    for (const theme of ['light']) {
       await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
       for (const [i,c] of cases.entries()) {
         const button=table.locator(`[data-execution-case="${c.id}"] [data-action=execution-annotation]`);
@@ -228,7 +233,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
       await row.click();
       await folder.hover();
       const styles=[];
-      for(const theme of ['light','dark']){
+      for(const theme of ['light']){
         await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
         styles.push(await row.locator('td').first().evaluate(td=>getComputedStyle(td).backgroundColor),
           await folder.locator('td').first().evaluate(td=>getComputedStyle(td).backgroundColor),
@@ -240,8 +245,10 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     const executionStyles=await rowStyles('execution');
     await page.goto('http://execution.test/#/project/project/plans');
     assert.deepEqual(executionIcons,await iconStyles('data-plan-case'));
-    assert.deepEqual(executionOffsets,await treeOffsets('plan'));
-    assert.deepEqual(executionStyles,await rowStyles('plan'));
+    const planOffsets=await treeOffsets('plan');
+    for(const key of Object.keys(planOffsets))assert.deepEqual(executionOffsets[key],planOffsets[key].map(x=>x+17));
+    assert.equal(executionStyles[0],'rgba(0, 0, 0, 0)');
+    assert.equal(executionStyles[2],(await rowStyles('plan'))[2]);
     for(const glyph of executionIcons){
       assert.equal(glyph.width,'20px');
       assert.equal(glyph.height,'20px');

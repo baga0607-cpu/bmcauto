@@ -989,18 +989,19 @@ def register(app, runtime):
         target=ps.require(s,ps.PlanFolder,data['target_folder_id']) if data.get('target_folder_id') else None
         if target and target.plan_id!=plan_id: raise ps.StateError('Destination belongs to another Plan')
         kind=data.get('kind'); source_type=data.get('source_type'); identity=data.get('id')
-        if kind not in ('case','folder','selection','root') or source_type not in ('repository','plan'):
+        picked = kind == 'picked'
+        if kind not in ('case','folder','selection','picked','root') or source_type not in ('repository','plan'):
             raise ps.StateError('Choose a case or folder source')
         folder_ids=data.get('folder_ids',[])
-        if kind=='selection' and (not isinstance(folder_ids,list) or any(not isinstance(value,str) or not value for value in folder_ids)):
+        if kind in ('selection','picked') and (not isinstance(folder_ids,list) or any(not isinstance(value,str) or not value for value in folder_ids)):
             raise ps.StateError('Choose valid folder IDs')
         case_ids=data.get('case_ids')
         if case_ids is not None:
-            if kind not in ('case','selection') or not isinstance(case_ids,list) or (not case_ids and not (kind=='selection' and folder_ids)) or any(not isinstance(value,str) or not value for value in case_ids) or len(case_ids)!=len(set(case_ids)):
+            if kind not in ('case','selection','picked') or not isinstance(case_ids,list) or (not case_ids and not (kind in ('selection','picked') and folder_ids)) or any(not isinstance(value,str) or not value for value in case_ids) or len(case_ids)!=len(set(case_ids)):
                 raise ps.StateError('Choose unique Test Case IDs for batch import')
         else:
             case_ids=[identity] if kind=='case' else []
-        if kind=='selection' and not(case_ids or folder_ids):raise ps.StateError('Select folders or Test Cases')
+        if kind in ('selection','picked') and not(case_ids or folder_ids):raise ps.StateError('Select folders or Test Cases')
         placement=None
         target_id=target.id if target else None
         if any(key in data for key in ('relative_to','insertion','anchor_kind')):
@@ -1077,14 +1078,15 @@ def register(app, runtime):
         if kind=='folder':
             if not isinstance(identity,str) or not identity:raise ps.StateError('Choose a source folder.')
             selection['folder:'+identity]=identity
-        if kind=='selection':
+        if kind in ('selection','picked'):
             source_folders=[ps.require(s,RepositoryFolder if source_type=='repository' else ps.PlanFolder,value) for value in dict.fromkeys(folder_ids)]
             if source_type=='plan' and any(folder.plan_id!=source_plan for folder in source_folders):
                 raise ps.StateError('Folder belongs to another source Plan')
             if source_type=='repository' and any(folder.id==rt.ROOT for folder in source_folders):
                 raise ps.StateError('The BMC root cannot be selected for batch import')
-            for folder in source_folders:
-                covered.update(rt.subtree(s,folder.id) if source_type=='repository' else [folder.id]+[child.id for child in ps.folder_descendants(s,folder)])
+            if not picked:
+                for folder in source_folders:
+                    covered.update(rt.subtree(s,folder.id) if source_type=='repository' else [folder.id]+[child.id for child in ps.folder_descendants(s,folder)])
             roots=[folder for folder in source_folders if (ps.require(s,rt.Node,folder.id).parent_id if source_type=='repository' else folder.parent_id) not in covered]
             for folder in roots:
                 selection['folder:'+folder.id]=folder.id
@@ -1104,7 +1106,35 @@ def register(app, runtime):
             for folder in s.query(ps.PlanFolder).filter_by(plan_id=plan_id):
                 path = plan_folder_path(folder)
                 folder_paths[path.casefold()] = path
-        items={key:read_folder(selection[key],target_path,top=True) if key.startswith('folder:') else read_item(selection[key],target_path) for key in keys}
+        if picked:
+            root = None if source_type == 'plan' else rt.ROOT
+            parents = {root}
+            for parent in selection_parents.values():
+                while parent not in parents:
+                    parents.add(parent)
+                    parent = ps.require(s, ps.PlanFolder if source_type == 'plan' else rt.Node, parent).parent_id
+            children = import_child_orders(s, source_scope, list(parents))
+            folder_names = {f.id: f.name for f in source_folders}
+
+            def picked_items(parent, path):
+                # Walk in source order, retaining only explicitly checked folders as containers.
+                result = {}
+                for key in children.get(parent, ()):
+                    if key.startswith('folder:'):
+                        fid = key[7:]
+                        if fid in folder_names:
+                            name = folder_names[fid]
+                            child_path = folder_paths.get((path + '/' + name).casefold(), path + '/' + name)
+                            result[key] = dict(name=name, entries=picked_items(fid, child_path))
+                        elif fid in parents:
+                            result.update(picked_items(fid, path))
+                    elif key in selection:
+                        result[key] = read_item(selection[key], path)
+                return result
+
+            items = picked_items(root, target_path)
+        else:
+            items={key:read_folder(selection[key],target_path,top=True) if key.startswith('folder:') else read_item(selection[key],target_path) for key in keys}
         def fingerprint(source,settings,version,note,path):
             return hashlib.sha256(json.dumps([source,settings,version,note,destination.name,path],sort_keys=True).encode()).hexdigest()
         existing=[];actual={}
@@ -1176,10 +1206,35 @@ def register(app, runtime):
                     new_keys[item['id']]=tc.system_id
             for child in node['children']:apply_folder(child,folder)
             return folder
+        def copy_picked(entries, parent, blocks):
+            parent_id = parent.id if parent else None
+            block = blocks.setdefault(parent_id, {})
+            for key, item in entries.items():
+                if key.startswith('folder:'):
+                    folder = next((f for f in ps.siblings(s, plan_id, parent_id)
+                                   if f.normalized_name == item['name'].casefold()), None)
+                    if folder is None:
+                        folder = ps.create_folder(s, plan_id, item['name'], parent_id)
+                        new_keys[key] = 'folder:' + folder.id
+                    folder_copies[key[7:]] = folder.id
+                    block['folder:' + folder.id] = None
+                    copy_picked(item['entries'], folder, blocks)
+                else:
+                    tc = apply_item(item, parent)
+                    if tc and tc.folder_id == parent_id:
+                        block[tc.system_id] = None
         try:
             destination.folders_migrated=True
             placed={}
-            for key,item in items.items():
+            if picked:
+                blocks = {}
+                copy_picked(items, target, blocks)
+                current = import_child_orders(s, plan_id, list(blocks))
+                for parent_id, block in blocks.items():
+                    if block:
+                        order = list(block) + [key for key in current.get(parent_id, ()) if key not in block]
+                        co.save(s, 'plan:'+plan_id, parent_id, order, tree=True)
+            for key,item in (() if picked else items.items()):
                 if key.startswith('folder:'):
                     merge_target=target if item['merge_target'] else None
                     apply_folder(item,target,merge_target)
@@ -1192,7 +1247,8 @@ def register(app, runtime):
                     tc=apply_item(item,target)
                     if item['action'] in ('new','coexist'):
                         placed[key]=tc.system_id
-            preserve_import_order(s,source_scope,plan_id,folder_copies,new_keys)
+            if not picked:
+                preserve_import_order(s,source_scope,plan_id,folder_copies,new_keys)
             if placed and (placement or len(items)>1):
                 placed_keys=list(placed.values())
                 folders={'folder:'+f.id:f for f in ps.siblings(s,plan_id,target_id)}

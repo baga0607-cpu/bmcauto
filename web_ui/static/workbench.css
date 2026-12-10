@@ -863,10 +863,19 @@ body:not(.execution-workspace) .execution-evidence-layout{height:min(70dvh,720px
 #repository-import-results td{overflow-wrap:anywhere}
 
 /* Scope uses half the former 36px title inset as its shared vertical gap. */
-.execution-dialog[data-kind=scope]{--scope-gap:18px;padding:var(--scope-gap) 24px}
-.execution-dialog[data-kind=scope] .execution-dialog-header{padding:0;top:calc(-1 * var(--scope-gap));margin-bottom:var(--scope-gap);align-items:flex-start}
-.execution-dialog[data-kind=scope] .form-actions{margin-top:var(--scope-gap)}
-.execution-dialog[data-kind=scope] .execution-dialog-error:empty{display:none}
+.execution-dialog[data-kind=scope] .execution-dialog-header {
+  position:static; margin:0; padding:6.4px 18px; border-bottom:1px solid var(--line);
+}
+.execution-dialog[data-kind=scope] .execution-dialog-header h2 { font-size:18px; margin:0 0 4px; }
+.execution-dialog[data-kind=scope] .execution-dialog-body {
+  display:flex; flex-direction:column; overflow:hidden; min-height:0; padding:8px 18px 16px;
+}
+.execution-dialog[data-kind=scope] .execution-dialog-body form {
+  display:flex; flex-direction:column; flex:1; min-height:0; margin:0; padding:0; border:0;
+}
+.execution-dialog[data-kind=scope] .execution-dialog-error { margin:0; padding-inline:16px; }
+.execution-dialog[data-kind=scope] .execution-dialog-error:empty { height:0; }
+.execution-dialog[data-kind=scope] .scope-tree-scroll { border:0; }
 
 /* Plan chrome stays fixed; only the case list consumes the remaining viewport. */
 body:is(.plan-workspace,.plan-list-workspace,.repository-page) #workspace{height:100dvh;min-height:0;overflow:hidden;padding-bottom:10px}
@@ -1078,7 +1087,7 @@ body.plan-workspace #plan-case-list #repository-table .case-selection-label:has(
 }
 .plan-step-layout #plan-case-list #repository-table tr[data-plan-case].repo-selected>td,
 .execution-case-table tr[data-execution-case][aria-selected=true]>td,
-#task-drawer-content .scope-tree tr:has([name=case]:checked)>td{background-color:color-mix(in srgb,var(--selected) 84%,var(--accent))}
+#task-drawer-content .scope-tree tr:has([name=case]:checked)>td{background-color:var(--selected)}
 body.plan-workspace .plan-step-layout #repository-table.case-list-columns th:only-child{width:100%}
 
 /* Light theme: blue-gray navigation and headers frame white data surfaces. */
@@ -1200,3 +1209,30 @@ body.repository-page #repository-preview{padding:0}
 #repository-panel .repository-resizer{grid-column:2;grid-row:1/span 2}
 #repository-panel #repository-preview{grid-column:3;grid-row:1/span 2}
 #repository-panel .repository-tools>.plan-manage{flex:none}
+
+/* The Repository tree is the visual baseline for the two list types. */
+.case-list-tree { --case-tree-indent:9px; }
+.case-list-tree .execution-folder-name strong { font-weight:700; }
+.case-list-tree.execution-scope-tree tbody tr { height:var(--case-list-row-height); }
+.case-list-tree.execution-scope-tree td,
+#plan-import-workspace-dialog :is(#repository-table,.import-source-table).case-list-tree tbody tr>td:first-child {
+  padding-inline-start:calc(6px + var(--depth,0)*var(--case-tree-indent));
+}
+.case-list-tree.execution-scope-tree td { padding-block:0; }
+@media (hover:hover) {
+  #plan-import-workspace-dialog :is(#repository-table,.import-source-table).case-list-tree tbody tr[tabindex]:not([data-drop],.repo-selected):hover>td {
+    background-color:color-mix(in srgb,var(--surface) 90%,var(--accent));
+  }
+}
+.case-list-tree.execution-scope-tree .execution-case-name {
+  display:flex; align-items:center; gap:6px; padding-inline-start:22px;
+}
+.case-list-tree.execution-scope-tree .scope-indent { width:16px; }
+.case-list-tree :is(.execution-disclosure,[data-expand]),
+body.plan-workspace #plan-case-list #repository-table.case-list-tree .folder-collapse,
+#task-drawer-content .case-list-tree .folder-collapse,
+#plan-import-workspace-dialog .case-list-tree .folder-collapse {
+  display:inline-grid; place-items:center; vertical-align:middle;
+  width:16px; min-width:16px; height:18px; min-height:18px; padding:0; border:0;
+  line-height:18px; transform:none; background:transparent; color:inherit;
+}

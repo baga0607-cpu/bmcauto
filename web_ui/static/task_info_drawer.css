@@ -1,4 +1,4 @@
-dialog.task-info-drawer[open] {
+dialog.task-info-drawer[open], dialog.execution-dialog[data-kind=scope][open] {
   position: fixed;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto auto;
@@ -76,7 +76,7 @@ dialog.task-info-drawer::backdrop { background: rgba(10,24,44,.45); }
 #task-drawer-content[data-page=overview] select,
 #task-drawer-content[data-page=overview] textarea { width:100%; justify-self:start; }
 #task-drawer-content[data-page=overview] [data-fw-component] { max-width:136px; }
-dialog.task-info-drawer[open]:not(.task-connection-dialog) {
+dialog.task-info-drawer[open]:not(.task-connection-dialog), dialog.execution-dialog[data-kind=scope][open] {
   width:min(690px, calc(100vw - 24px));
   max-width:calc(100vw - 24px);
   border-inline-start:0;
@@ -93,16 +93,16 @@ dialog.task-info-drawer[open]:not(.task-connection-dialog) {
   display:flex; flex-direction:column; flex:1; min-height:0;
 }
 .scope-selection-tools { display:flex; flex:none; align-items:center; gap:8px; margin-bottom:6px; line-height:20px; }
-.scope-selection-tools [data-drawer-select] {
+.scope-selection-tools [data-scope-select] {
   display:inline-grid; place-content:center; width:56px; height:20px; min-height:0;
   padding:0; border:1px solid; border-radius:999px; font-size:inherit; font-weight:600; line-height:1;
 }
 .scope-tree-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
-#task-drawer-content .scope-tree {
+:is(#task-drawer-content,.execution-dialog[data-kind=scope]) .scope-list {
   width:max-content; min-width:100%; max-width:none; border-collapse:separate; border-spacing:0;
 }
-#task-drawer-content .scope-tree tr { height:var(--case-list-row-height); }
-#task-drawer-content .scope-tree td {
+:is(#task-drawer-content,.execution-dialog[data-kind=scope]) .scope-list tr { height:var(--case-list-row-height); }
+:is(#task-drawer-content,.execution-dialog[data-kind=scope]) .scope-list td {
   padding:0 12px 0 calc(6px + var(--depth,0)*var(--case-tree-indent)); border:0;
   background:transparent; vertical-align:middle; white-space:nowrap; overflow-wrap:normal;
 }
@@ -125,8 +125,13 @@ dialog.task-info-drawer[open]:not(.task-connection-dialog) {
 #task-drawer-content .scope-tree .folder-collapse {
   border:0; background:transparent !important; color:inherit !important; box-shadow:none;
 }
-#task-drawer-content .scope-tree tr:has([data-scope-folder]:checked) > td { background:var(--selected); }
-.scope-tree tr:has(input:indeterminate) > td { box-shadow:inset 3px 0 var(--accent); }
+:is(#task-drawer-content,.execution-dialog[data-kind=scope]) .scope-list tr:is(:has(input:checked),[aria-selected=true]) > td { background:var(--selected); }
+.scope-tree tr:has(input:indeterminate) > td, .scope-list tr[data-partial] > td { box-shadow:inset 3px 0 var(--accent); }
+@media (hover:hover) {
+  :is(#task-drawer-content,.execution-dialog[data-kind=scope]) .scope-list tr[aria-selected=false]:not([aria-disabled=true]):hover>td {
+    background-color:color-mix(in srgb,var(--surface) 90%,var(--accent));
+  }
+}
 .scope-tree tr:has(input:focus-visible) > td { outline:2px solid var(--accent); outline-offset:-2px; }
 .scope-tree label:has(input:disabled) { cursor:default; color:var(--muted); }
 #task-drawer-content [data-drawer-field]:enabled { cursor:pointer; }

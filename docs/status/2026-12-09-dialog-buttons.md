@@ -1,5 +1,11 @@
 # 跳出視窗按鈕與表頭（2026-12-09）
 
+### 2026-12-10 盤點決議
+
+Plan 版本清單的 Preview（P09-03）、Task Info 與獨立 Connection 頁尾及未儲存確認的 Discard（T09-20、T10-05、T11-02）、Report 的 Download（E04-07）已在[逐窗盤點表](../dialog-button-review.md)標為已定案。
+
+待討論的是匯入工作區與 Execution Scope 的測項列表設計。雙欄匯入工作區在盤點表編為 I02，I01 是它前面的獨立來源選擇表單。I02-01 至 I02-03 與 E01-01 至 E01-03 保留待確認，等測項列表的設計確定後，再決定資料夾展開、目標選取及全選／清除控制的呈現。
+
 私有設計庫的 `system-design.html` 已升至 v0.3，新增「彈跳視窗按鈕名稱與布局」章節，並更新報告下載說明與修訂紀錄。[設計文件 commit e237095](https://github.com/baga0607-cpu/bmcagent-design/commit/e2370954e671bed01fccc15395c9525e419e7758)
 
 發佈前以正式庫 `main` 的 `fb311e8` 為基準，執行彈窗配色與布局、Activity Log、批次更新與取代、Execution 控制和報告下載共 27 項測試，全部通過。Execution Scope 的測試依畫面順序量測左側 Save 右緣至右側取消按鈕左緣的 8px 間距。另以 Chrome 確認設計書 v0.3 的目錄可跳至新章節。

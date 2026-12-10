@@ -72,7 +72,7 @@ assert.deepEqual(cases.filter(c=>c.selected).map(c=>c.id),['c1','c2']);
 await Promise.all([page.waitForResponse(r=>r.url().endsWith('/selection')),page.locator('[data-action=execution-select-none]').click()]);
 assert.equal(cases.filter(c=>c.selected).length,0);
 await page.locator('#execution-filter').selectOption('automatic');assert.equal(await page.locator('.execution-case-row').count(),47);
-await selectRow('c0');await selectRow('c49',['Shift']);
+await Promise.all([page.waitForResponse(r=>r.url().endsWith('/selection')),page.locator('[data-execution-folder=""] [data-execution-select]').check()]);
 assert.equal(cases.filter(c=>c.selected).length,47);
 const top=await page.locator('.execution-toolbar').evaluate(e=>e.getBoundingClientRect().top);await page.locator('.execution-case-scroll').evaluate(e=>e.scrollTop=1500);assert.equal(await page.locator('.execution-toolbar').evaluate(e=>e.getBoundingClientRect().top),top);
 await page.locator('.execution-case-scroll').evaluate(e=>e.scrollTop=0);
@@ -89,18 +89,29 @@ await page.locator('.plan-parameters-dialog [type=submit]').click();await page.l
 await page.locator('#execution-filter').selectOption('automatic');await page.locator('[data-action=execution-annotation]').first().click();await page.locator('.execution-dialog [name=status]').selectOption('Block');await page.locator('.execution-dialog [name=reason]').fill('Fixture annotation');await page.locator('.execution-dialog [type=submit]').click();await page.locator('.execution-dialog').waitFor({state:'detached'});assert.equal(writes.at(-2).path,'/api/tasks/a/testcases/c0/status');assert.equal(writes.at(-1).body.task_id,'a');
 await settings.click();
 await menu.getByRole('button',{name:'Scope'}).click();
-const scopeGaps=await page.locator('.execution-dialog[data-kind=scope]').evaluate(d=>{
-  const box=selector=>d.querySelector(selector).getBoundingClientRect();
-  const title=box('h2'),name=box('.execution-dialog-header .help'),select=box('[data-scope-all]');
-  const list=box('.table-wrap'),cancel=box('[data-execution-close]'),save=box('[type=submit]');
-  return {top:title.top-d.getBoundingClientRect().top,nameToSelect:select.top-name.bottom,
-    selectToList:list.top-select.bottom,listToSave:save.top-list.bottom,
-    bottom:d.getBoundingClientRect().bottom-save.bottom,rowOffset:cancel.top-save.top,gap:cancel.left-save.right};
-});
-for(const key of ['top','nameToSelect','listToSave','bottom'])assert.ok(Math.abs(scopeGaps[key]-18)<1,JSON.stringify(scopeGaps));
-assert.ok(Math.abs(scopeGaps.rowOffset)<1);
-assert.ok(Math.abs(scopeGaps.gap-8)<1);
-assert.ok(Math.abs(scopeGaps.selectToList-12)<1);
+const scopeDialog=page.locator('.execution-dialog[data-kind=scope]');
+const scopeToggle=scopeDialog.locator('[data-scope-select]'), scopeCount=scopeDialog.locator('[role=status]');
+const scopeList=scopeDialog.locator('.scope-tree-scroll');
+assert.equal(await scopeToggle.innerText(),'Clear');
+assert.equal(await scopeCount.innerText(),'50 selected');
+const toggleBox=await scopeToggle.boundingBox(), footerBox=await scopeDialog.locator('footer').boundingBox();
+assert.equal(toggleBox.width,56);assert.equal(toggleBox.height,20);
+assert.equal((await scopeCount.boundingBox()).height,20);
+assert.equal((await scopeList.boundingBox()).y-toggleBox.y-toggleBox.height,6);
+await scopeList.evaluate(el=>el.scrollTop=el.scrollHeight);
+assert.ok(await scopeList.evaluate(el=>el.scrollTop>0));
+assert.deepEqual(await scopeToggle.boundingBox(),toggleBox);
+assert.deepEqual(await scopeDialog.locator('footer').boundingBox(),footerBox);
+await scopeList.evaluate(el=>el.scrollTop=0);
+await scopeDialog.locator('[data-expand]').first().click();
+await scopeToggle.click();assert.equal(await scopeCount.innerText(),'0 selected');
+assert.equal(await scopeToggle.innerText(),'All');await scopeToggle.press('Space');
+assert.equal(await scopeCount.innerText(),'50 selected');
+assert.equal(await scopeToggle.innerText(),'Clear');
+await scopeDialog.locator('[data-expand]').first().press('Enter');
+assert.deepEqual(await scopeList.locator('td').evaluateAll(cells=>[...new Set(cells.map(cell=>getComputedStyle(cell).borderWidth))]),['0px']);
+const cancelBox=await scopeDialog.locator('[data-execution-close]').boundingBox(), saveBox=await scopeDialog.locator('[type=submit]').boundingBox();
+assert.equal(cancelBox.y,saveBox.y);assert.equal(cancelBox.x-saveBox.x-saveBox.width,8);
 await page.locator('.execution-dialog [type=submit]').click();await page.locator('.execution-dialog').waitFor({state:'detached'});assert.equal(writes.at(-1).path,'/api/tasks/a/testcases/import');assert.equal(writes.at(-1).body.testcases.length,50);
 await page.locator('#execution-task-select').selectOption('b');await page.locator('#execution-panel[data-execution-task-id=b]').waitFor();await settings.click();await menu.getByRole('button',{name:'Connection'}).click();await page.locator('[data-drawer-content] [name=host]').fill('https://other-fixture.invalid');await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/tasks/b/settings')&&r.request().method()==='PUT'),page.locator('[data-drawer-save]').click()]);await page.locator('[data-drawer-content][aria-busy=false] [name=host]').waitFor();await page.locator('[data-drawer-close]').click();await page.locator('[data-drawer-content]').waitFor({state:'detached'});assert.equal(writes.at(-1).path,'/api/tasks/b/settings');
 await page.locator('[data-execution-case=c0]').click();
@@ -177,6 +188,7 @@ const statusStyles=await page.locator('.execution-case-table button.status').eva
 }));
 assert.ok(statusStyles.length>0);
 for(const style of statusStyles)assert.deepEqual(style,[68,20,'11px','600','center','center',28]);
+await Promise.all([page.waitForResponse(r=>r.url().endsWith('/selection')),page.locator('[data-action=execution-select-none]').click()]);
 await selectRow('c0');await page.locator('.execution-toolbar [data-action=run]').click();await page.waitForFunction(()=>window.streams.length===5);assert.deepEqual(selection,['c0']);
 await Promise.all([page.waitForResponse(r=>r.url().endsWith('/tasks/a/execution/stop')),page.locator('[data-action=stop]').click()]);await page.evaluate(()=>window.streams.at(-1).onmessage({data:JSON.stringify({type:'end'})}));await page.waitForFunction(()=>document.querySelector('.execution-toolbar [data-action=run]') && !document.querySelector('.execution-toolbar [data-action=run]').disabled);
 // A second browser can read the current session without taking over the queue.

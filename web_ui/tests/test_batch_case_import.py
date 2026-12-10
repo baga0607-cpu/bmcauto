@@ -77,6 +77,41 @@ class BatchCaseImportTest(unittest.TestCase):
             self.assertEqual(session.query(TestCase).filter_by(plan_id='a').count(), 2)
             self.assertEqual(session.query(TestCase).filter_by(plan_id='b').count(), 2)
 
+    def test_picked_preserves_only_checked_folders_and_prepends(self):
+        redfish = self.client.post('/api/repository/folders', json={'name':'Redfish'}).json['id']
+        branches = [self.client.post('/api/repository/folders', json={'name':name, 'parent_id':redfish}).json['id']
+                    for name in ('Power', 'Event')]
+        ids = []
+        for name, folder in zip(('A', 'B'), branches):
+            source = "TEST_CASE = {'name': %r}\ndef execute(client, context=None): pass\n" % name
+            ids.append(self.client.post('/api/repository/testcases', json={'source':source, 'folder_id':folder}).json['id'])
+        existing = self.repository_case('Existing')
+        self.request([existing])
+        response = self.request(list(reversed(ids)), kind='picked', folder_ids=[])
+        self.assertEqual(response.status_code, 201, response.json)
+        plans = {p['id']:p for project in self.client.get('/api/projects').json['projects'] for p in project['plans']}
+        self.assertEqual([c['tc_name'] for c in plans['a']['testcases']], ['A', 'B', 'Existing'])
+        self.assertEqual(plans['a']['folders'], [])
+        response = self.request([ids[0]], target='b', kind='picked', folder_ids=[redfish])
+        self.assertEqual(response.status_code, 201, response.json)
+        folders = self.client.get('/api/plans/b/folders').json
+        self.assertEqual([f['name'] for f in folders], ['Redfish'])
+        self.assertEqual(response.json['added'][0]['folder_id'], folders[0]['id'])
+        self.assertEqual(self.client.get('/api/repository/testcases/'+ids[1]).status_code, 200)
+
+    def test_picked_merges_only_siblings_and_copies_another_plan(self):
+        source = self.client.post('/api/plans/b/folders', json={'name':'Redfish'}).json['id']
+        case = self.request([self.repository_case('A')], target='b', target_folder_id=source).json['added'][0]['id']
+        target = self.client.post('/api/plans/a/folders', json={'name':'Redfish'}).json['id']
+        sibling = self.client.post('/api/plans/a/folders', json={'name':'Redfish','parent_id':target}).json['id']
+        response = self.request([case], kind='picked', folder_ids=[source],
+                                source_type='plan', source_plan_id='b', target_folder_id=target)
+        self.assertEqual(response.status_code, 201, response.json)
+        self.assertEqual(response.json['added'][0]['folder_id'], sibling)
+        self.assertEqual(len(self.client.get('/api/plans/a/folders').json), 2)
+        with self.Session() as session:
+            self.assertEqual(session.query(TestCase).filter_by(plan_id='b').count(), 1)
+
     def test_conflict_makes_no_changes_until_resolved(self):
         first = self.repository_case('First'); second = self.repository_case('Second')
         self.assertEqual(self.request([first]).status_code, 201)

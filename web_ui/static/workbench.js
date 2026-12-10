@@ -8,7 +8,7 @@ const sharedIcons = new Set(["checkAll","clearSelection","confirm","chevron","cl
 icons.activityList='M8 6h13 M8 12h13 M8 18h13 M3 6h1 M3 12h1 M3 18h1';
 const icon = name => sharedIcons.has(name) ? `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#${name}"/></svg>` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name] || icons.plan}"/></svg>`;
 const state = {projects:[], repository:[], route:[], tab:'cases', panel:null, caseId:null, definition:null, dirty:false, scope:new Set(), activeTask:null, generation:0};
-TaskInfoDrawer.configure({api, projects:()=>state.projects, planTreeChildren, planCaseLabel, planFolderLabel, folderTriangle:()=>caseFolderTriangle, toast, updated:async()=>{
+TaskInfoDrawer.configure({api, projects:()=>state.projects, planTreeChildren, planCaseLabel, planFolderLabel, folderDisclosureHit, scopeToolsMarkup, updateScopeTools, folderTriangle:()=>caseFolderTriangle, toast, updated:async()=>{
   const scrolls = ['#workspace','.managed-tasks-wrap','.gantt-scroll'].map(selector => {
     const node = document.querySelector(selector);
     return {selector, top:node?.scrollTop || 0, left:node?.scrollLeft || 0};
@@ -33,7 +33,19 @@ const latestSourceDate = c => c.source_modified_at || c.source_created_at;
 const sourceSearchText = c => [c.tc_name || c.name, ...[c.source_created_at,c.source_modified_at].filter(Boolean).flatMap(v=>[v,TaipeiTime.format(v)])].join(' ');
 const repositorySearchText = (c,names=[]) => [sourceSearchText(c),c.id,...names].join(' ');
 const sourceDateLabel = c => '<span data-no-translate title="'+escape('Created: '+TaipeiTime.format(c.source_created_at)+' / Modified: '+TaipeiTime.format(c.source_modified_at))+'">'+escape(TaipeiTime.format(latestSourceDate(c)))+'</span>';
-function toast(message, error=false) { clearTimeout(notificationTimer); $('#notifications').innerHTML=`<div class="toast ${error?'error':''}" role="${error?'alert':'status'}">${escape(message)}</div>`; notificationTimer=setTimeout(()=>$('#notifications').replaceChildren(),error?12000:5000); }
+function toast(message, error=false) {
+ clearTimeout(notificationTimer);
+ $('#toast-popup')?.remove();
+ const notices=document.createElement('div');
+ notices.id='toast-popup';
+ notices.setAttribute('popover','manual');
+ const modal=document.activeElement?.closest('dialog:modal')||$$('dialog:modal').at(-1);
+ (modal||document.body).append(notices);
+ // A newly shown popover sits above modal dialogs in the browser top layer.
+ notices.innerHTML=`<div class="toast ${error?'error':''}" role="${error?'alert':'status'}">${escape(message)}</div>`;
+ notices.showPopover();
+ notificationTimer=setTimeout(()=>notices.remove(),error?12000:5000);
+}
 async function api(url, method='GET', data, signal) {
   const response = await fetch(url, {method,signal,headers:data ? {'Content-Type':'application/json'} : {},body:data ? JSON.stringify(data) : undefined});
   const result = await response.json().catch(()=>({error:'The service returned an unreadable response.'}));
@@ -156,31 +168,6 @@ function matrixStatus(value) {
   return `<span class="status ${style}">${value}</span>`;
 }
 function normalizedPlanName(value){return value.trim().replace(/\s+/gu,'_');}
-function sizeImportPlanTitle(dialog){
-  const title=dialog.querySelector('.import-target-pane h1');
-  const height=dialog.querySelector('#plan-search').getBoundingClientRect().height;
-  const style=getComputedStyle(title),measure=document.createElement('canvas').getContext('2d');
-  measure.font=`${style.fontWeight} 100px ${style.fontFamily}`;
-  measure.letterSpacing=100*(parseFloat(style.letterSpacing)||0)/parseFloat(style.fontSize)+'px';
-  const width=title.clientWidth;
-  // Letters hidden by the ellipsis must not determine the visible text height.
-  function visibleInk(scaleFor){
-    const chars=Array.from(title.textContent);
-    let ink=measure.measureText(title.textContent);
-    while(chars.length && ink.width*scaleFor(ink)>width){
-      chars.pop();
-      ink=measure.measureText(chars.join('')+'…');
-    }
-    return chars.length?ink:measure.measureText('Test Plan:');
-  }
-  const fit=ink=>height/(ink.actualBoundingBoxAscent+ink.actualBoundingBoxDescent);
-  const scale=fit(visibleInk(fit))*2/3;
-  const {actualBoundingBoxAscent:ascent,actualBoundingBoxDescent:descent}=visibleInk(()=>scale);
-  title.style.fontSize=100*scale+'px';
-  title.style.height=(ascent+descent)*scale+'px';
-  title.style.setProperty('--title-ascent',ascent*scale+'px');
-  title.title=title.textContent;
-}
 function sizePlanColumns() {
   const table=$('.plan-overview'),cell=table?.querySelector('thead th:nth-child(2)');
   if(!cell)return;
@@ -460,7 +447,6 @@ function revealCreatedRow(id,attribute){
  row?.scrollIntoView({block:'nearest'});
 }
 function planSelectionState(){
- if(state.importSource)return state.importTargetSelection;
  const id=context().plan?.id;
  state.planSelections??={};
  return state.planSelections[id]??={items:new Set(),anchor:null};
@@ -472,13 +458,6 @@ function planRows(){
 }
 function planRowKey(row){
  return row.dataset.planCase?'case:'+row.dataset.planCase:'folder:'+row.dataset.planFolder;
-}
-function firstVisiblePlanRowKey(){
- const list=$('#plan-case-list>.repository-scroll');
- if(!list)return;
- const top=list.getBoundingClientRect().top+list.clientTop;
- const row=planRows().find(row=>row.getBoundingClientRect().bottom>top);
- return row&&planRowKey(row);
 }
 function planMethodRows(methods){
  const rows=[],counts=new Map();
@@ -589,8 +568,7 @@ function clearSelectionForSearch(event){
  const field=event.currentTarget;
  field.dataset.searchStarted='true';
  if(field.id==='import-source-search'){
-   state.importSelection.clear();
-   state.importAnchor=null;
+   return;
  }else if(field.id==='repository-search'){
    state.repositorySelection?.clear();
    state.repoAnchor=null;
@@ -650,7 +628,7 @@ function refreshPlanSelection(){
  const parent=folder||plan.testcases.find(c=>c.id===case_ids[0])?.folder_id||'';
  const actions={
    'new-plan-folder':[selected.size>1,parent],
-   'choose-import-source':[false,''],
+   'choose-import-source':[!(oneFolder||selected.size===1&&selected.has('folder:')),folder],
    'rename-plan-folder':[!oneFolder,folder],
    'resort-plan-folder':[selected.size>1||case_ids.length>0,folder],
    'plan-selection-delete':[state.importBusy||!canDeletePlanSelection(rows),'']
@@ -675,12 +653,7 @@ for(const type of ['click','keydown']){
    event.preventDefault();event.stopImmediatePropagation();
    selectPlanRow(row,event);
    const toggle=row.querySelector('[data-action="toggle-plan-folder"]');
-   if(!toggle||event.ctrlKey||event.metaKey||event.shiftKey||event.repeat)return;
-   if(!toggle.contains(event.target)){
-     if(type!=='click'||event.detail===0)return;
-     const folderIcon=row.querySelector('.repository-folder-name svg');
-     if(!folderIcon||event.clientX>=folderIcon.getBoundingClientRect().left)return;
-   }
+   if(!folderDisclosureHit(row,event,toggle))return;
    const id=row.dataset.planFolder,plan=context().plan;
    const filter=planListViewState(),searching=Boolean(filter.planSearch?.trim());
    const collapsed=searching?filter.planSearchCollapse.ids:filter.planCollapsed;
@@ -691,6 +664,20 @@ for(const type of ['click','keydown']){
  },true);
 }
 const caseFolderTriangle='<svg class="plan-folder-toggle-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M5 3l8 5-8 5z"/></svg>';
+function folderDisclosureHit(row,event,toggle){
+ if(row?.closest('.scope-picker')){
+   if(event.target.closest('input'))return false;
+   if(toggle?.contains(event.target))return true;
+   if(event.type!=='click'||!event.detail)return false;
+   const box=row.querySelector('input'),name=row.querySelector('.repository-folder-name,.execution-folder-name');
+   return Boolean(box&&name&&event.clientX>=box.getBoundingClientRect().right&&event.clientX<name.getBoundingClientRect().left);
+ }
+  if(!toggle||event.ctrlKey||event.metaKey||event.shiftKey||event.repeat)return false;
+  if(toggle.contains(event.target))return true;
+  if(event.type!=='click'||!event.detail)return false;
+  const icon=row.querySelector('.repository-folder-name svg,.execution-folder-name svg');
+  return Boolean(icon&&event.clientX<icon.getBoundingClientRect().left);
+}
 function redrawFolderList(list,html){
  const scrollTop=list.querySelector('.repository-scroll').scrollTop;
  list.innerHTML=html;
@@ -731,27 +718,27 @@ function planTreeChildren(plan,parent,renderFolder,renderCase,matches=()=>true){
   return treeChildren((plan.folders||[]).filter(f=>(f.parent_id||null)===parent).sort((a,b)=>a.position-b.position),
     plan.testcases.filter(c=>(c.folder_id||null)===parent&&matches(c)),plan.tree_order?.[parent||''],renderFolder,renderCase);
 }
-function planCaseLabel(c,importing=false){
-  return automation(c.automation)+(importing?escape(c.tc_name):caseListCaption(c.tc_name));
+function planCaseLabel(c){
+  return automation(c.automation)+caseListCaption(c.tc_name);
 }
 function planFolderLabel(name,count){
   return icon('planFolder')+'<strong>'+escape(name)+'</strong>'+(count===undefined?'':`<span class="repository-folder-count">(${count})</span>`);
 }
 function planCaseTable(plan) {
-  const importing=Boolean(state.importSource);
+
 
   const chosen=planSelection();for(const key of chosen){if(key==='folder:')continue;const at=key.indexOf(':'),id=key.slice(at+1);if(key.startsWith('case:')?!plan.testcases.some(c=>c.id===id):!plan.folders.some(f=>f.id===id))chosen.delete(key);}
   const filter=planListViewState(),query=(filter.planSearch||'').trim().toLowerCase();
-  if(!importing)filter.planCollapsed=savedFolderCollapse('plan:'+plan.id,plan.folders);
+  filter.planCollapsed=savedFolderCollapse('plan:'+plan.id,plan.folders);
   if(filter.planSearchCollapse?.plan!==plan.id||filter.planSearchCollapse.query!==query){
     filter.planSearchCollapse={plan:plan.id,query,ids:new Set()};
   }
   const collapsed=query?filter.planSearchCollapse.ids:filter.planCollapsed;
   const caseRow=(c,depth)=>{
-    const label=planCaseLabel(c,importing);
-    const canUpdate=!importing&&state.planVersionCheck?.planId===plan.id&&state.planVersionCheck.updates.has(c.id);
+    const label=planCaseLabel(c);
+    const canUpdate=state.planVersionCheck?.planId===plan.id&&state.planVersionCheck.updates.has(c.id);
     const update=canUpdate?button('Update','update-plan-case','plan-version-update',`aria-haspopup="dialog" data-id="${escape(c.id)}" ${plan.locked?'disabled':''}`):'';
-    return `<tr tabindex="0" data-plan-case="${escape(c.id)}" draggable="${!plan.locked}" style="--depth:${depth}"><td><div class="case-selection-label"><strong>${label}</strong>${update}</div>${importing?`<p class="help case-source-version" data-no-translate>${sourceDateLabel(c)}</p>`:''}</td></tr>`;
+    return `<tr tabindex="0" data-plan-case="${escape(c.id)}" draggable="${!plan.locked}" style="--depth:${depth}"><td><div class="case-selection-label"><strong>${label}</strong>${update}</div></td></tr>`;
   };
   const disclosure=(id,contents)=>contents?
     button(caseFolderTriangle,'toggle-plan-folder','folder-collapse',`data-id="${escape(id)}" aria-label="Toggle folder" aria-expanded="${!collapsed.has(id)}"`):
@@ -764,45 +751,53 @@ function planCaseTable(plan) {
   },c=>caseRow(c,depth),c=>KeywordSearch.matches(sourceSearchText(c),query));
   const rows=children(null,1,'BMC');
   const body=query&&!rows?noCaseSearchResults:`<tr tabindex="0" class="repository-folder-row" data-plan-folder=""><td><div class="repository-folder-line">${disclosure('',rows)}<button type="button" class="repository-folder-name" aria-pressed="${chosen.has('folder:')}" title="BMC">${planFolderLabel('BMC',plan.testcases.length)}</button></div></td></tr>${rows?(collapsed.has('')?'':rows):`<tr><td>No Test Cases</td></tr>`}`;
-  return `<div class="table-wrap repository-scroll"><table id="repository-table" class="repository-hierarchy ${importing?'':'case-list-columns'}" aria-label="Plan folders and Test Cases"><tbody>${body}</tbody></table></div>`;
+  return `<div class="table-wrap repository-scroll"><table id="repository-table" class="case-list-tree repository-hierarchy case-list-columns" aria-label="Plan folders and Test Cases"><tbody>${body}</tbody></table></div>`;
 }
-function importRows(){return $$('#import-source-list tr[data-import-kind][draggable=true]');}
-function importRowKey(row){return row.hasAttribute('data-import-root')?'root:':row.dataset.importKind+':'+row.dataset.importId;}
+function importPickChildren(source){
+ const tree=new Map([['root:',[]]]);
+ const root=source.folders.find(f=>f.is_root)?.id;
+ const parentKey=id=>!id||id===root?'root:':'folder:'+id;
+ for(const folder of source.folders)if(!folder.is_root)tree.set('folder:'+folder.id,[]);
+ for(const folder of source.folders)if(!folder.is_root)tree.get(parentKey(folder.parent_id))?.push('folder:'+folder.id);
+ for(const c of source.cases)tree.get(parentKey(c.folder_id))?.push('case:'+c.id);
+ return tree;
+}
 function refreshImportSelection(){
- const counter=$('#import-selected-count');
- if(!counter)return;
- const source=state.importSource,wholeSource=state.importSelection.has('root:');
- let selected=state.importSelection;
- if(wholeSource){
-   selected.clear();
-   selected.add('root:');
-   const root=source.folders.find(f=>f.is_root)?.id??null;
-   selected=new Set();
-   for(const f of source.folders)if(!f.is_root&&f.parent_id===root)selected.add('folder:'+f.id);
-   for(const c of source.cases)if(c.folder_id===root)selected.add('case:'+c.id);
+ const source=state.importSource,counter=$('#import-selected-count');
+ if(!source||!counter)return;
+ const selected=state.importSelection;
+ const folders=[...selected].filter(key=>key.startsWith('folder:')).length;
+ counter.textContent='Selected Folders: '+folders+' / Cases: '+(selected.size-folders);
+ const total=source.cases.length+source.folders.filter(f=>!f.is_root).length;
+ for(const row of $$('#import-source-list [data-import-kind]')){
+   const key=importRowKey(row),box=row.querySelector('input');
+   box.checked=key==='root:'?total>0&&selected.size===total:selected.has(key);
+   box.disabled=state.importBusy||state.importCommitted||(key==='root:'&&!total);
  }
- const included=folderSelectionContents(selected,source.folders,source.cases);
- for(const key of included)selected.delete(key);
- const directFolders=[...selected].filter(key=>key.startsWith('folder:')).length;
- const childFolders=[...included].filter(key=>key.startsWith('folder:')).length;
- counter.textContent=importCountText('Selected',directFolders,selected.size-directFolders,childFolders,included.size-childFolders);
- for(const row of importRows()){
-   const key=importRowKey(row),active=wholeSource||selected.has(key)||included.has(key);
-   row.classList.toggle('repo-selected',active);
-   row.setAttribute('aria-selected',String(active));
+ $('#plan-import-submit').disabled=!selected.size||state.importBusy||state.importLoading||state.importCommitted;
+ $('#import-workspace-source').disabled=state.importBusy||state.importLoading||state.importCommitted;
+}
+function importRowKey(row){return row.hasAttribute('data-import-root')?'root:':row.dataset.importKind+':'+row.dataset.importId;}
+document.addEventListener('click',event=>{
+ const row=event.target.closest('#import-source-list [data-import-kind]');
+ if(!row||state.importBusy||state.importLoading)return;
+ if(row.dataset.importKind==='folder'&&!event.target.closest('input')){
+   const disclosure=row.querySelector('.folder-collapse');
+   if(event.target.closest('.folder-collapse'))return;
+   const checkboxRight=row.querySelector('input').getBoundingClientRect().right;
+   const iconLeft=row.querySelector('.import-pick-name').getBoundingClientRect().left;
+   if(event.clientX>=checkboxRight&&event.clientX<iconLeft){
+     disclosure?.click();return;
+   }
  }
-}
-for(const type of ['click','keydown']){
- document.addEventListener(type,event=>{
-   const row=event.target.closest('#import-source-list tr[data-import-kind][draggable=true]');
-   if(!row||event.target.closest('button')||state.importBusy)return;
-   if(type==='keydown'&&!['Enter',' '].includes(event.key))return;
-   event.preventDefault();
-   state.importAnchor=selectRowRange(state.importSelection,importRowKey(row),importRows().map(importRowKey),state.importAnchor,event);
-   refreshImportSelection();
-   row.focus({preventScroll:true});
- });
-}
+ const key=importRowKey(row),source=state.importSource,selected=state.importSelection;
+ const remove=key==='root:'?selected.size===source.cases.length+source.folders.filter(f=>!f.is_root).length:selected.has(key);
+ function toggle(k){
+   if(k!=='root:'){if(remove)selected.delete(k);else selected.add(k);}
+   for(const child of source.pickChildren.get(k)||[])toggle(child);
+ }
+ toggle(key);refreshImportSelection();
+});
 function importSourceTable(){
   const source=state.importSource;
   const searchText=source.type==='repository'?c=>repositorySearchText(c,source.historyDirectory.get(c.id)?.names):sourceSearchText;
@@ -813,7 +808,9 @@ function importSourceTable(){
   }
   state.importCollapsed=savedFolderCollapse(folderExpansionScope('import'),source.folders);
   const collapsed=query?state.importSearchCollapse.ids:state.importCollapsed;
-  const caseRow=(c,depth)=>`<tr tabindex="0" data-import-kind="case" data-import-id="${escape(c.id)}" draggable="true" style="--depth:${depth}"><td><div class="case-selection-label"><strong>${automation(c.automation)}${escape(c.name)}</strong></div><p class="help case-source-version" data-no-translate>${sourceDateLabel(c)}</p></td></tr>`;
+  const checkbox=name=>`<input type="checkbox" aria-label="Select ${escape(name)}">`;
+  const indent='<span class="import-pick-indent" aria-hidden="true"></span>';
+  const caseRow=(c,depth)=>`<tr data-import-kind="case" data-import-id="${escape(c.id)}" style="--depth:${depth}"><td><div class="import-pick-line">${checkbox(c.name)}${indent}<span class="folder-collapse-spacer"></span><span class="import-pick-name">${automation(c.automation)}${caseListCaption(c.name)}</span><span class="help case-source-version" data-no-translate>${sourceDateLabel(c)}</span></div></td></tr>`;
   function children(parent,depth,parentPath){
     const id=parent?.id??null;
     const folders=source.folders.filter(f=>(f.parent_id||null)===id).sort((a,b)=>a.position-b.position);
@@ -828,16 +825,14 @@ function importSourceTable(){
   function renderFolder(f,depth,path,contents){
     if(query&&!contents)return '';
     const open=!collapsed.has(f.id);
-    const toggle=contents?button('<svg class="disclosure-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#chevron"/></svg>','toggle-import-folder','folder-collapse',`data-id="${escape(f.id)}" aria-label="Toggle folder" aria-expanded="${open}"`):
+    const toggle=contents?button(caseFolderTriangle,'toggle-import-folder','folder-collapse',`data-id="${escape(f.id)}" aria-label="Toggle folder" aria-expanded="${open}"`):
       '<span class="folder-collapse-spacer" aria-hidden="true"></span>';
     const children=f.is_root&&!contents?emptyRow:open?contents:'';
-    const count=f.is_root?`<span class="repository-folder-count">(${source.cases.length})</span>`:'';
-    const draggable=!f.is_root||source.cases.length>0||source.folders.some(folder=>!folder.is_root);
-    return `<tr ${draggable?'tabindex="0"':''} ${f.is_root?'data-import-root':''} class="repository-folder-row" data-import-kind="folder" data-import-id="${escape(f.id)}" draggable="${draggable}" style="--depth:${depth}"><td><div class="repository-folder-line">${toggle}<span class="repository-folder-name" title="${escape(path)}">${icon('planFolder')}<strong>${escape(f.name)}</strong>${count}</span></div></td></tr>${children}`;
+    return `<tr ${f.is_root?'data-import-root':''} class="repository-folder-row" data-import-kind="folder" data-import-id="${escape(f.id)}" style="--depth:${depth}"><td><div class="import-pick-line">${checkbox(f.name)}${indent}${toggle}<span class="repository-folder-name import-pick-name" title="${escape(path)}">${planFolderLabel(f.name,f.is_root?source.cases.length:undefined)}</span></div></td></tr>${children}`;
   }
   const planSource=source.type==='plan',contents=children(null,planSource?1:0,planSource?'BMC':'');
   const rows=planSource?renderFolder({id:'',name:'BMC',is_root:true},0,'BMC',contents):contents;
-  return `<div class="table-wrap repository-scroll"><table class="repository-hierarchy import-source-table" aria-label="Import source folders and Test Cases"><tbody>${rows||emptyRow}</tbody></table></div>`;
+  return `<div class="table-wrap repository-scroll"><table class="case-list-tree repository-hierarchy import-source-table" aria-label="Import source folders and Test Cases"><tbody>${rows||emptyRow}</tbody></table></div>`;
 }
 function importSourceOptions(){
  const target=context().plan?.id,source=state.importSource;
@@ -855,6 +850,22 @@ function importResultDetails(result){
 }
 function importSourcePane(){
  return '<section class="import-source-pane" aria-label="Import source"><header class="import-pane-heading"><select id="import-workspace-source" aria-label="Import source">'+importSourceOptions()+'</select><label><span class="sr-only">Find Source Test Case</span><input id="import-source-search" type="search" placeholder="Find Source Test Case" value="'+escape(state.importSearch||'')+'"></label></header><div class="import-count-row" id="import-selected-count" role="status"></div><div id="import-source-list">'+importSourceTable()+'</div></section>';
+}
+function renderImportWorkspace(){
+ let dialog=$('#plan-import-workspace-dialog');
+ if(!dialog){
+   dialog=document.createElement('dialog');
+   dialog.id='plan-import-workspace-dialog';
+   dialog.setAttribute('aria-labelledby','import-cases-title');
+   dialog.addEventListener('cancel',event=>{
+     event.preventDefault();
+     if(!state.importBusy)closeImportWorkspace().catch(error=>toast(error.message,true));
+   });
+   $('#workspace').append(dialog);
+ }
+ dialog.innerHTML='<header><h2 id="import-cases-title">Import Test Cases</h2><p>Destination: <strong data-no-translate>'+escape(state.importTargetPath)+'</strong></p></header>'+(state.importSource?importSourcePane():'<section class="import-source-pane"><p data-import-loading>Loading source…</p></section>')+'<footer class="dialog-commands">'+button('Import','submit-picked-cases','primary','id="plan-import-submit" disabled')+button('Cancel','close-import-source')+'</footer>';
+ if(!dialog.open)dialog.showModal();
+ refreshImportSelection();
 }
 async function planPage(project, plan) {
   if(!plan.testcases.some(c=>c.id===state.caseId))state.caseId=null;
@@ -880,15 +891,6 @@ async function planPage(project, plan) {
     <time data-no-translate></time><span data-feature-id data-no-translate></span></div></div>
     <h2></h2><div class="plan-case-note" data-no-translate hidden></div></div><div class="plan-step-scroll"></div></section></div>`;
   }
-  if(state.importSource){
-    const ratio=state.importSplit??50;
-    const result=state.planImportResult;
-    const imported=result?importCountText('Imported',result.direct_folders,result.direct_cases,
-      result.folders_created+result.folders_merged-result.direct_folders,result.added.length+result.updated.length-result.direct_cases):importCountText('Imported',0,0);
-    const layout=`<div class="plan-import-layout" style="--import-left:${ratio}fr;--import-right:${100-ratio}fr"><section class="import-target-pane"><header class="import-pane-heading"><h1 data-no-translate>Test Plan: ${escape(plan.name)}</h1><label><span class="sr-only">Find Test Case</span><input id="plan-search" type="search" placeholder="Find Test Case" value="${escape(planListViewState().planSearch||'')}"></label></header><div class="import-count-row" id="import-result-count" role="status">${imported}</div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div><div role="status" class="import-result-details">${importResultDetails(result)}</div></section><div class="import-resizer" role="separator" tabindex="0" aria-label="Resize import workspaces" aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75" aria-valuenow="${ratio}"></div>${importSourcePane()}</div>`;
-    return '<div inert aria-hidden="true">'+contents.replace(/id="/g,'id="background-')+'</div><dialog id="plan-import-workspace-dialog" aria-label="Import Test Cases">'+layout+'<footer class="dialog-commands">'+button('Close','close-import-source')+'</footer></dialog>';
-  }
-
   return (plan.locked?'<div class="notice info">A Task is running. Plan structure and Task scope are locked. Only the running Test Case’s Python file and parameters are locked.</div>':'')+contents;
 }
 
@@ -944,7 +946,17 @@ function executionRunButton(task){
  return button('Run','run','primary',executionBusy()||state.executionSelectionBusy?'disabled':'');
 }
 Object.assign(icons,{reportPreview:'M4 3h11l4 4v6 M14 3v5h5 M8 11h5 M8 15h3 M4 3v18h7 M21 21l-3-3 M19 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0',log:'M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h7',play:'M7 4l14 8-14 8z',stop:'M5 5h14v14H5z',parameters:'M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6',scope:'M8 4h12v17H4V4h4 M8 2h8v4H8z M8 11l2 2 5-5 M8 17h8',connection:'M8 3v5 M16 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4'});
-const executionAnchors=new Map();
+const executionFolderSelections=new Map();
+function executionFolderSelection(task,root,groups){
+ const key=task.id+':'+(executionView().filters?.[task.id]||'all');
+ const members=root.eligible.map(c=>c.id).join(',');
+ let value=executionFolderSelections.get(key);
+ if(!value||value.members!==members){
+   value={members,selected:new Set([...groups].filter(([,node])=>node.eligible.length&&node.eligible.every(c=>c.selected)).map(([id])=>id))};
+   executionFolderSelections.set(key,value);
+ }
+ return value.selected;
+}
 function collapsedExecutionFolders(task){
  return savedFolderCollapse('execution:'+task.id,context().plan.folders);
 }
@@ -986,14 +998,15 @@ function executionTree(task,plan){
  return {root,groups};
 }
 function executionRows(task){
- const {root}=executionTree(task,context().plan),collapsed=collapsedExecutionFolders(task);
+ const {root,groups}=executionTree(task,context().plan),collapsed=collapsedExecutionFolders(task);
+ const selectedFolders=executionFolderSelection(task,root,groups);
 
  function branch(node,depth){
-   const open=!collapsed.has(node.id),selected=node.eligible.length>0&&node.eligible.every(c=>c.selected);
+   const open=!collapsed.has(node.id),selected=selectedFolders.has(node.id);
    const toggle=node.children.length?button(caseFolderTriangle,'execution-folder','execution-disclosure','data-path="'+escape(node.id)+'" aria-label="Toggle '+escape(node.path)+'" aria-expanded="'+open+'"'):'<span class="execution-disclosure" aria-hidden="true"></span>';
-   const count=node===root?'<span class="repository-folder-count">('+task.testcases.length+')</span>':'';
-   const name='<span class="execution-folder-name" title="'+escape(node.path)+'">'+icon('planFolder')+'<strong>'+escape(node.name)+'</strong>'+count+'</span>';
-   const row='<tr tabindex="0" class="repository-folder-row" data-execution-folder="'+escape(node.id)+'" aria-selected="'+selected+'" style="--depth:'+depth+'"><td>'+toggle+name+'</td><td colspan="2"></td></tr>';
+   const name='<span class="execution-folder-name" title="'+escape(node.path)+'">'+planFolderLabel(node.name,node===root?task.testcases.length:undefined)+'</span>';
+   const box='<input type="checkbox" data-execution-select aria-label="Select folder '+escape(node.name)+'" '+(selected?'checked ':'')+(executionBusy()||!node.eligible.length?'disabled':'')+'>';
+   const row='<tr tabindex="0" class="repository-folder-row" data-execution-folder="'+escape(node.id)+'" aria-selected="'+selected+'" style="--depth:'+depth+'"><td><div class="scope-pick-line">'+box+'<span class="scope-pick-indent"></span>'+toggle+name+'</div></td><td colspan="2"></td></tr>';
    return row+(open?node.children.map(child=>child.folder?branch(child.folder,depth+1):executionCaseRow(task,child.tc,depth+1)).join(''):'');
  }
  const emptyRow=root.children.length?'':'<tr><td colspan="3" class="empty">'+(task.testcases.length?'No matching Test Cases.':'No Test Cases. Use Scope to add cases.')+'</td></tr>';
@@ -1003,12 +1016,13 @@ function executionCaseRow(task,c,depth){
  const attrs='data-id="'+escape(c.id)+'"';
  const label=({TBD:'NR',Passed:'PASS','C-PASS':'C-PASS',Failed:'FAIL',Block:'Block',Running:'Running'})[c.status]||'NR';
  const result=button(label,'execution-annotation','status '+escape(String(c.status).toLowerCase()),attrs+(c.status==='Running'?' data-no-translate':'')+' aria-label="Result Annotation: '+label+' · '+escape(c.tc_name)+'"');
- const name=automation(c.automation)+'<span data-no-translate>'+caseListCaption(c.tc_name)+'</span>';
+ const name=planCaseLabel(c);
  const reason=escape(c.retest_message || 'Rerun needed');
  const reminder=c.needs_retest
    ? '<span class="retest-indicator" tabindex="0" role="img" aria-label="'+reason+'">&#8635;<span class="retest-tooltip" aria-hidden="true">'+reason+'</span></span>'
    : '';
- return '<tr tabindex="0" class="execution-case-row" data-execution-case="'+escape(c.id)+'" aria-selected="'+Boolean(c.selected)+'" style="--depth:'+depth+'"><td><div class="execution-case-name">'+name+reminder+'</div></td><td data-execution-time title="Duration">'+formatExecutionTime(executionElapsed(task,c))+'</td><td>'+result+'</td></tr>';
+ const box='<input type="checkbox" data-execution-select aria-label="Select '+escape(c.tc_name)+'" '+(c.selected?'checked ':'')+(executionBusy()||c.script_kind!=='single'?'disabled':'')+'>';
+ return '<tr tabindex="0" class="execution-case-row" data-execution-case="'+escape(c.id)+'" aria-selected="'+Boolean(c.selected)+'" style="--depth:'+depth+'"><td><div class="scope-pick-line">'+box+'<span class="scope-pick-indent"></span><span class="folder-collapse-spacer"></span><span class="execution-case-name" data-no-translate>'+name+reminder+'</span></div></td><td data-execution-time title="Duration">'+formatExecutionTime(executionElapsed(task,c))+'</td><td>'+result+'</td></tr>';
 }
 function selectExecutionRow(event){
  const selector='[data-execution-case],[data-execution-folder]';
@@ -1016,49 +1030,45 @@ function selectExecutionRow(event){
  const disclosure=row?.querySelector('button.execution-disclosure');
  const onArrow=disclosure?.contains(event.target);
  if(!row||(!onArrow&&event.target.closest('button,.retest-indicator'))||!executionElementMatches(row))return;
- if(event.type==='keydown'&&!['Enter',' '].includes(event.key))return;
+ if(event.type==='keydown'&&(event.target.matches('input')||!['Enter',' '].includes(event.key)))return;
  event.preventDefault();
  const {task,plan}=context();
  if(!task)return;
- const toggle=disclosure&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.repeat&&
-   (onArrow||(event.type==='click'&&event.detail>0&&event.clientX<row.querySelector('.execution-folder-name svg').getBoundingClientRect().left));
+ const toggle=folderDisclosureHit(row,event,disclosure);
  if(onArrow||toggle)event.stopImmediatePropagation();
  if(toggle){
    const id=row.dataset.executionFolder,collapsed=collapsedExecutionFolders(task);
    if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id);
    saveFolderExpansions();
  }
- if(row.dataset.executionCase)syncExecutionPreview(task,row.dataset.executionCase);
- if(!executionBusy())applyExecutionSelection(event,row,selector,task,plan);
  if(toggle){
    syncExecutionControls();
    const current=$$('[data-execution-folder]',document.querySelector('.execution-case-table')).find(r=>r.dataset.executionFolder===row.dataset.executionFolder);
    current?.querySelector('.execution-disclosure')?.focus({preventScroll:true});
+   return;
  }
+ if(row.dataset.executionCase)syncExecutionPreview(task,row.dataset.executionCase);
+ if(!executionBusy())applyExecutionSelection(row,task,plan);
 }
-function applyExecutionSelection(event,row,selector,task,plan){
+function applyExecutionSelection(row,task,plan){
  const {root,groups}=executionTree(task,plan),eligible=root.eligible;
- const allowed=new Set(eligible.map(c=>c.id));
- const key=r=>r.dataset.executionCase?'case:'+r.dataset.executionCase:'folder:'+r.dataset.executionFolder;
- const ids=r=>r.dataset.executionCase?(allowed.has(r.dataset.executionCase)?[r.dataset.executionCase]:[]):groups.get(r.dataset.executionFolder).eligible.map(c=>c.id);
- const target=ids(row);
+ const folder=row.dataset.executionFolder,caseId=row.dataset.executionCase;
+ const target=caseId?eligible.filter(c=>c.id===caseId):groups.get(folder).eligible;
  if(!target.length)return;
- const visible=$$(selector,row.closest('tbody')),index=visible.indexOf(row);
- const anchor=visible.findIndex(r=>key(r)===executionAnchors.get(task.id));
- const additive=event.ctrlKey||event.metaKey;
- const selected=new Set(additive?eligible.filter(c=>c.selected).map(c=>c.id):[]);
- if(event.shiftKey&&anchor>=0){
-   for(const item of visible.slice(Math.min(anchor,index),Math.max(anchor,index)+1)){
-     for(const id of ids(item))selected.add(id);
+ const folders=executionFolderSelection(task,root,groups);
+ const checked=caseId?!target[0].selected:!folders.has(folder);
+ if(folder!==undefined){
+   function selectFolder(node){
+     if(checked&&node.eligible.length)folders.add(node.id);else folders.delete(node.id);
+     for(const child of node.children)if(child.folder)selectFolder(child.folder);
    }
- }else{
-   const remove=additive&&target.every(id=>selected.has(id));
-   for(const id of target){if(remove)selected.delete(id);else selected.add(id);}
-   executionAnchors.set(task.id,key(row));
+   selectFolder(groups.get(folder));
  }
- const changes=eligible.filter(c=>Boolean(c.selected)!==selected.has(c.id)).map(c=>[c.id,selected.has(c.id)]);
+ const changes=target.filter(c=>Boolean(c.selected)!==checked).map(c=>[c.id,checked]);
  if(changes.length)saveExecutionSelection(task,changes).catch(e=>toast(e.message,true));
+ else syncExecutionControls();
 }
+
 document.addEventListener('click',selectExecutionRow,true);
 document.addEventListener('keydown',selectExecutionRow,true);
 let restoringExecutionRowFocus=false;
@@ -1082,7 +1092,7 @@ function executionControlsContent(project,plan,task,totalInHeader=false){
    button('Scope','execution-scope','',plan.locked?'disabled':'')+
    button('Connection','execution-connection')+
    button('Report','execution-report-preview','','disabled aria-haspopup="dialog"')+'</div>'+
-   '</div><div class="execution-case-scroll" tabindex="0" aria-label="Test Cases"><table class="execution-case-table" aria-label="Test Cases"><colgroup><col><col class="execution-time-column"><col class="execution-result-column"></colgroup><tbody>'+executionRows(task)+'</tbody>'+(totalInHeader?'':'<tfoot><tr><th>Total Duration</th><td data-execution-total>'+formatExecutionTime(executionTotal(task))+'</td><td></td></tr></tfoot>')+'</table></div>'+pane+'</div>';
+   '</div><div class="execution-case-scroll" tabindex="0" aria-label="Test Cases"><table class="case-list-tree execution-case-table scope-picker scope-list" aria-label="Test Cases"><colgroup><col><col class="execution-time-column"><col class="execution-result-column"></colgroup><tbody>'+executionRows(task)+'</tbody>'+(totalInHeader?'':'<tfoot><tr><th>Total Duration</th><td data-execution-total>'+formatExecutionTime(executionTotal(task))+'</td><td></td></tr></tfoot>')+'</table></div>'+pane+'</div>';
 }
 function syncExecutionControls(){
  const task=context().task,body=$('.execution-case-table tbody');if(!task||!body)return;
@@ -1092,11 +1102,11 @@ function syncExecutionControls(){
  updateRunningLabel();
  if(!executionDialog&&caseId){
    const row=$$('[data-execution-case]',body).find(r=>r.dataset.executionCase===caseId);
-   const target=action?Array.from(row?.querySelectorAll('[data-action]')||[]).find(b=>b.dataset.action===action):row;
+   const target=focus?.matches('[data-execution-select]')?row?.querySelector('[data-execution-select]'):action?Array.from(row?.querySelectorAll('[data-action]')||[]).find(b=>b.dataset.action===action):row;
    restoringExecutionRowFocus=true;
    try{target?.focus({preventScroll:true});}finally{restoringExecutionRowFocus=false;}
  }
- if(!executionDialog&&folder!==undefined){const row=$$('[data-execution-folder]',body).find(r=>r.dataset.executionFolder===folder);(action?row?.querySelector('[data-action=execution-folder]'):row)?.focus({preventScroll:true});}
+ if(!executionDialog&&folder!==undefined){const row=$$('[data-execution-folder]',body).find(r=>r.dataset.executionFolder===folder);(focus?.matches('[data-execution-select]')?row?.querySelector('[data-execution-select]'):action?row?.querySelector('[data-action=execution-folder]'):row)?.focus({preventScroll:true});}
  planCaseDialog?.syncLock?.();
  const toolbar=$('.execution-toolbar'),resume=toolbar?.querySelector('[data-action=resume]');if(task.execution_active&&!state.activeTask&&!resume)toolbar?.insertAdjacentHTML('beforeend',button('Resume monitoring','resume'));else if(!task.execution_active||state.activeTask)resume?.remove();
  const runControl=$('[data-execution-run-control]');if(runControl){const markup=executionRunButton(task);if(runControl._markup!==markup){const focused=runControl.contains(document.activeElement);runControl.innerHTML=markup;runControl._markup=markup;if(focused&&!executionDialog)runControl.querySelector('button')?.focus({preventScroll:true});}}
@@ -1141,6 +1151,7 @@ async function saveExecutionSelection(task,changes){
      }else{
        const saved=new Map(summary.testcases.map(c=>[c.id,c.selected]));
        for(const c of task.testcases)if(saved.has(c.id))c.selected=saved.get(c.id);
+       for(const key of executionFolderSelections.keys())if(key.startsWith(task.id+':'))executionFolderSelections.delete(key);
      }
      throw error;
    }
@@ -1165,63 +1176,89 @@ function closeExecutionDialog(force=false){
  if(!force&&(d.saving||d.dirty&&!window.confirm('Discard unsaved changes?')))return false;
  d.el.close();d.el.remove();executionDialog=null;if(d.opener?.isConnected)d.opener.focus({preventScroll:true});return true;
 }
+function scopeToolsMarkup(){
+ return '<div class="scope-selection-tools"><button type="button" data-scope-select="all">All</button><span role="status"></span></div>';
+}
+function updateScopeTools(tools,selectedCount,eligibleCount,allSelected,locked){
+ const toggle=tools.querySelector('[data-scope-select]');
+ const clear=eligibleCount>0&&allSelected;
+ toggle.dataset.scopeSelect=clear?'none':'all';
+ toggle.textContent=clear?'Clear':'All';
+ toggle.disabled=locked||eligibleCount===0;
+ tools.querySelector('[role=status]').textContent=selectedCount+' selected';
+}
 function bindExecutionScope(d,plan,task){
  const body=d.el.querySelector('tbody'),initial=new Set(task.testcases.map(c=>c.id));
- const selected=d.included=new Set(initial),collapsed=new Set(),groups=new Map();
- let anchor=null;
+ body.closest('table').classList.add('scope-picker');
+ const selected=d.included=new Set(initial),collapsed=new Set(),groups=new Map(),selectedFolders=new Set();
+ const tools=d.el.querySelector('.scope-selection-tools');
+ const locked=()=>Boolean(plan.locked||task.execution_active);
+ const indent='<span class="scope-pick-indent"></span>';
+ let initialized=false;
  function branch(id,name,depth){
-   const children=plan.folders.filter(f=>(f.parent_id||'')===id).sort((a,b)=>a.position-b.position);
-   const cases=plan.testcases.filter(c=>(c.folder_id||'')===id);
-   const folders=children.map(f=>branch(f.id,f.name,depth+1)).join('');
-   const ids=children.flatMap(f=>groups.get(f.id)).concat(cases.filter(c=>c.script_kind==='single').map(c=>c.id));
+   const ids=[];
+   const contents=planTreeChildren(plan,id||null,f=>{
+     const rows=branch(f.id,f.name,depth+1);
+     for(const caseId of groups.get(f.id))ids.push(caseId);
+     return rows;
+   },c=>{
+     const retired=c.script_kind!=='single';
+     if(!retired)ids.push(c.id);
+     return '<tr data-case="'+escape(c.id)+'" aria-disabled="'+retired+'" style="--depth:'+(depth+1)+'"><td><div class="scope-pick-line"><input type="checkbox" aria-label="Include '+escape(c.tc_name)+'" '+(retired?'data-retired disabled':'')+'>'+indent+'<span class="folder-collapse-spacer"></span><span class="execution-case-name">'+planCaseLabel(c)+'</span></div></td></tr>';
+   });
    groups.set(id,ids);
+   if(!initialized&&ids.length&&ids.every(caseId=>selected.has(caseId)))selectedFolders.add(id);
    const expanded=!collapsed.has(id);
-   const folder='<tr tabindex="0" data-folder="'+escape(id)+'" style="--depth:'+depth+'"><td><button type="button" data-expand aria-label="Toggle '+escape(name)+'" aria-expanded="'+expanded+'">'+'<svg class="disclosure-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#chevron"/></svg>'+'</button>'+icon('folder')+' <strong>'+escape(name)+'</strong></td></tr>';
-   if(!expanded)return folder;
-   return folder+folders+cases.map(c=>'<tr tabindex="0" data-case="'+escape(c.id)+'" aria-disabled="'+(c.script_kind!=='single')+'" style="--depth:'+(depth+1)+'"><td><span class="scope-indent"></span>'+automation(c.automation)+' <strong>'+escape(c.tc_name)+'</strong></td></tr>').join('');
+   const toggle=contents?'<button type="button" data-expand aria-label="Toggle '+escape(name)+'" aria-expanded="'+expanded+'">'+caseFolderTriangle+'</button>':'<span class="folder-collapse-spacer"></span>';
+   const label=planFolderLabel(name,id===''?plan.testcases.length:undefined);
+   return '<tr data-folder="'+escape(id)+'" style="--depth:'+depth+'"><td><div class="scope-pick-line"><input type="checkbox" aria-label="Include folder '+escape(name)+'">'+indent+toggle+'<span class="execution-folder-name">'+label+'</span></div></td></tr>'+(expanded?contents:'');
  }
  function update(){
    for(const row of body.rows){
-     const ids=row.hasAttribute('data-folder')?groups.get(row.dataset.folder):[row.dataset.case];
-     row.setAttribute('aria-selected',String(ids.length>0&&ids.every(id=>selected.has(id))));
+     const box=row.querySelector('input'),folder=row.dataset.folder;
+     box.checked=folder===undefined?selected.has(row.dataset.case):selectedFolders.has(folder);
+     box.disabled=d.saving||locked()||box.hasAttribute('data-retired')||(folder!==undefined&&!groups.get(folder).length);
    }
+   const eligible=groups.get('');
+   updateScopeTools(tools,selected.size,eligible.length,eligible.every(id=>selected.has(id)),d.saving||locked());
+   d.el.querySelector('[type=submit]').disabled=d.saving||locked();
    d.dirty=selected.size!==initial.size||[...selected].some(id=>!initial.has(id));
  }
- function render(){body.innerHTML=branch('','BMC',0);update();}
- function clear(){for(const id of groups.get(''))selected.delete(id);}
- function choose(event){
+ function render(){body.innerHTML=branch('','BMC',0);initialized=true;update();}
+ body.addEventListener('click',event=>{
    const row=event.target.closest('tr');if(!row||!body.contains(row))return;
-   if(event.type==='keydown'&&(event.target.closest('button')||!['Enter',' '].includes(event.key)))return;
-   event.preventDefault();
-   const folder=row.dataset.folder;
-   if(event.target.closest('[data-expand]')){
-     if(collapsed.has(folder))collapsed.delete(folder);else collapsed.add(folder);
-     render();Array.from(body.rows).find(r=>r.dataset.folder===folder)?.querySelector('button').focus({preventScroll:true});return;
-   }
-   if(plan.locked||d.saving||row.getAttribute('aria-disabled')==='true')return;
-   const additive=event.ctrlKey||event.metaKey,ids=folder===undefined?[row.dataset.case]:groups.get(folder);
-   const rows=Array.from(body.rows),key=r=>r.hasAttribute('data-folder')?'folder:'+r.dataset.folder:'case:'+r.dataset.case;
-   const start=rows.findIndex(r=>key(r)===anchor);
-   const remove=additive&&ids.every(id=>selected.has(id));
-   if(!additive)clear();
-   if(event.shiftKey&&start>=0){
-     const end=rows.indexOf(row);
-     for(const r of rows.slice(Math.min(start,end),Math.max(start,end)+1)){
-       if(r.dataset.case&&r.getAttribute('aria-disabled')!=='true')selected.add(r.dataset.case);
+   const folder=row.dataset.folder,toggle=row.querySelector('[data-expand]');
+   if(folderDisclosureHit(row,event,toggle)){
+     if(toggle){
+       if(collapsed.has(folder))collapsed.delete(folder);else collapsed.add(folder);
+       render();Array.from(body.rows).find(r=>r.dataset.folder===folder)?.querySelector('button').focus({preventScroll:true});
      }
-     ids.forEach(id=>selected.add(id));
-   }else{
-     for(const id of ids)if(remove)selected.delete(id);else selected.add(id);
-     anchor=key(row);
+     return;
    }
-   update();row.focus({preventScroll:true});
- }
- body.addEventListener('click',choose);body.addEventListener('keydown',choose);
- for(const b of d.el.querySelectorAll('[data-scope-all],[data-scope-none]')){
-   b.disabled=plan.locked;
-   b.onclick=()=>{if(d.saving||plan.locked)return;clear();if(b.hasAttribute('data-scope-all'))groups.get('').forEach(id=>selected.add(id));anchor=null;update();};
- }
- d.el.querySelector('[type=submit]').disabled=plan.locked;
+   const box=row.querySelector('input');
+   if(box.disabled)return;
+   const checked=event.target===box?box.checked:!box.checked;
+   const ids=folder===undefined?[row.dataset.case]:groups.get(folder);
+   for(const id of ids)if(checked)selected.add(id);else selected.delete(id);
+   if(folder!==undefined){
+     const folders=[folder,...plan.folders.filter(f=>{
+       let parent=f.parent_id||'';
+       while(parent!==folder&&parent){parent=plan.folders.find(p=>p.id===parent)?.parent_id||'';}
+       return parent===folder;
+     }).map(f=>f.id)];
+     for(const id of folders)if(checked&&groups.get(id)?.length)selectedFolders.add(id);else selectedFolders.delete(id);
+   }
+   update();
+ });
+ tools.querySelector('[data-scope-select]').onclick=()=>{
+   if(d.saving||locked())return;
+   const all=tools.querySelector('[data-scope-select]').dataset.scopeSelect==='all';
+   for(const id of groups.get(''))if(all)selected.add(id);else selected.delete(id);
+   selectedFolders.clear();
+   if(all)for(const [id,cases] of groups)if(cases.length)selectedFolders.add(id);
+   update();
+ };
+ d.refreshScope=update;
  render();
 }
 async function openExecutionDialog(kind,caseId,opener){
@@ -1247,11 +1284,11 @@ async function openExecutionDialog(kind,caseId,opener){
  else if(kind==='annotation'){await api('/api/tasks/'+d.taskId+'/testcases/'+d.caseId+'/status','PATCH',{status:values.status,reason:values.reason});await api('/api/task_tc/annotate','POST',{task_id:d.taskId,testcase_id:d.caseId,bug_id:values.bug_id});}
  d.dirty=false;closeExecutionDialog(true);await refresh();toast('Saved.');
  }catch(error){el.querySelector('.execution-dialog-error').textContent=error.message;}
- finally{d.saving=false;e.submitter?.removeAttribute('aria-busy');if(el.isConnected){el.querySelectorAll('button').forEach(b=>b.disabled=false);}}
+ finally{d.saving=false;e.submitter?.removeAttribute('aria-busy');if(el.isConnected){el.querySelectorAll('button').forEach(b=>b.disabled=false);d.refreshScope?.();}}
  });
  try{
  let html='';
- if(kind==='scope')html='<form><div class="actions"><button type="button" data-scope-all aria-label="Select All" title="Select All" class="execution-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#checkAll"/></svg></button><button type="button" data-scope-none aria-label="Clear Selection" title="Clear Selection" class="execution-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#clearSelection"/></svg></button></div><div class="table-wrap"><table class="execution-scope-tree"><thead><tr><th>Directory / Test Case</th></tr></thead><tbody></tbody></table></div><div class="form-actions"><button type="submit" class="primary">Save</button></div></form>';
+ if(kind==='scope')html='<form>'+scopeToolsMarkup()+'<div class="scope-tree-scroll"><table class="scope-list case-list-tree execution-scope-tree" aria-label="Directory / Test Case"><tbody></tbody></table></div><div class="form-actions"><button type="submit" class="primary">Save</button></div></form>';
  if(kind==='annotation')html=(tc.manual_override?'<p class="help">'+escape([tc.manual_override.case_name,tc.manual_override.reason].filter(Boolean).join(' · '))+'</p>':'')+'<form><fieldset '+(task.execution_active?'disabled':'')+'><div class="fields"><label class="field"><span>Status</span><select name="status">'+[['TBD','NR'],['Passed','PASS'],['C-PASS','C-PASS'],['Failed','FAIL'],['Block','Block']].map(([v,l])=>'<option value="'+v+'" '+(tc.status===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><label class="field"><span>Reason / Note for C-PASS</span><input name="reason" required></label><label class="field"><span>Bug ID</span><input name="bug_id" value="'+escape(tc.bug_id)+'"></label></div><div class="form-actions"><button type="submit" class="primary">Save</button></div></fieldset></form>';
  if(executionDialog!==d)return;el.querySelector('.execution-dialog-body').innerHTML=html;
  const form=el.querySelector('.execution-dialog-body form'),submit=form?.querySelector('[type=submit]');
@@ -2146,11 +2183,7 @@ for(const type of ['click','keydown']){
   selectRepoRow(row,event);
   row.focus({preventScroll:true});
   const toggle=row.querySelector('.folder-collapse');
-  if(!toggle||event.ctrlKey||event.metaKey||event.shiftKey||event.repeat)return;
-  if(!toggle.contains(event.target)){
-   const icon=row.querySelector('.repository-folder-name svg');
-   if(type!=='click'||!event.detail||!icon||event.clientX>=icon.getBoundingClientRect().left)return;
-  }
+  if(!folderDisclosureHit(row,event,toggle))return;
   const id=row.dataset.folderNode;
   const collapsed=state.repoSearch?.trim()?state.repoSearchCollapse.ids:state.repositoryCollapsed;
   if(collapsed.has(id))collapsed.delete(id);else collapsed.add(id);
@@ -2177,7 +2210,7 @@ function repositoryMainTable(){
   return `<tr tabindex="0" class="repository-folder-row" data-folder-node="${escape(folder.id)}" draggable="${!folder.is_root}" style="--depth:${depth}"><td><div class="repository-folder-line">${toggle}<button class="repository-folder-name" aria-pressed="false" title="${escape(folder.folder_path)}">${icon('planFolder')}<strong>${escape(folder.name)}</strong>${folder.is_root?`<span class="repository-folder-count">(${state.repository.length})</span>`:''}</button>${rename}</div></td></tr>${showEmptyRow?'<tr><td>No Test Cases</td></tr>':open?contents:''}`;
  }
  const rows=state.repositoryFolders.filter(f=>!f.parent_id).map(f=>folderRow(f,0)).join('');
- return `<div class="table-wrap repository-scroll"><table id="repository-table" class="repository-hierarchy case-list-columns" aria-label="Repository folders and Test Cases"><tbody>${query&&!rows?noCaseSearchResults:rows}</tbody></table></div>`;
+ return `<div class="table-wrap repository-scroll"><table id="repository-table" class="case-list-tree repository-hierarchy case-list-columns" aria-label="Repository folders and Test Cases"><tbody>${query&&!rows?noCaseSearchResults:rows}</tbody></table></div>`;
 }
 
 function repositoryAddRows(plan,query){
@@ -2436,9 +2469,6 @@ async function draw() {
   const previousList=workspace.querySelector('.execution-case-scroll');
   const previousTask=previousList?.closest('[data-execution-task-id]')?.dataset.executionTaskId;
   const listTop=previousList?.scrollTop, listLeft=previousList?.scrollLeft;
-  const importSourceTop=state.importBusy?workspace.querySelector('#import-source-list>.repository-scroll')?.scrollTop:0;
-  const importTargetTop=workspace.querySelector('#plan-import-workspace-dialog #plan-case-list>.repository-scroll')?.scrollTop;
-  const openingRow=state.importSource&&importTargetTop===undefined?firstVisiblePlanRowKey():null;
   const oldPane=$('.execution-log-pane',workspace),oldPreview=executionLogPreview;
   const logOutput=oldPane?.querySelector('[data-execution-live]');
   const logTop=logOutput?.scrollTop,logLeft=logOutput?.scrollLeft;
@@ -2456,20 +2486,9 @@ async function draw() {
   syncExecutionPreview(context().task);
   if(logOutput?.isConnected&&oldPreview===executionLogPreview){logOutput.scrollTop=logTop;logOutput.scrollLeft=logLeft;if(paneFocus?.isConnected)paneFocus.focus({preventScroll:true});}
   sizePlanColumns(); workspace.setAttribute('aria-busy','false'); drawTree();
-  const importDialog=$('#plan-import-workspace-dialog');
-  if(importDialog){
-    importDialog.addEventListener('cancel',event=>{event.preventDefault();if(!state.importBusy)closeImportWorkspace().catch(e=>toast(e.message,true));});
-    importDialog.showModal();
-    sizeImportPlanTitle(importDialog);
-    if(importSourceTop)importDialog.querySelector('#import-source-list>.repository-scroll').scrollTop=importSourceTop;
-    const targetList=importDialog.querySelector('#plan-case-list>.repository-scroll');
-    if(openingRow){
-      const row=planRows().find(row=>planRowKey(row)===openingRow);
-      if(row)targetList.scrollTop+=Math.ceil(row.getBoundingClientRect().top-targetList.getBoundingClientRect().top-targetList.clientTop);
-    }else if(importTargetTop)targetList.scrollTop=importTargetTop;
-  }
+  if(state.importSource)renderImportWorkspace();
   // Bind after showModal so its automatic focus doesn't discard a copied selection.
-  for(const field of $$('#plan-search, .repository-tools #repository-search, #import-source-search',workspace)){
+  for(const field of $$('#plan-search, .repository-tools #repository-search',workspace)){
     for(const type of ['focus','click','input'])field.addEventListener(type,clearSelectionForSearch);
   }
   if ($('#task-manager-form',workspace)) TaskManagement.bindForm(state.taskOptions||[],api);
@@ -2837,9 +2856,19 @@ async function doAction(action, element) {
   else if(['plan-case-parameters','plan-case-source'].includes(action)){await openPlanCaseDialog(plan,element.dataset.id,action==='plan-case-source');}
   else if(action==='close-plan-case'){if(!discard())return;state.dirty=false;state.caseId=null;await draw();}
   else if(action==='choose-import-source'){
-    if(plan.locked||!discard())return;state.dirty=false;element.disabled=true;
-    try{await loadImportSource('repository');}finally{element.disabled=false;}
+    const selection=[...planSelection()];
+    if(plan.locked||selection.length!==1||!selection[0].startsWith('folder:')||!discard())return;
+    state.importTargetId=selection[0].slice(7);
+    const folder=plan.folders.find(f=>f.id===state.importTargetId);
+    state.importTargetPath=folder?'BMC / '+(folder.folder_path||folder.name):'BMC';
+    state.dirty=false;element.disabled=true;
+    state.importReturnScrollTop=$('#plan-case-list>.repository-scroll')?.scrollTop??0;
+    renderImportWorkspace();
+    try{await loadImportSource('repository');}
+    catch(error){$('#plan-import-workspace-dialog [data-import-loading]')?.remove();throw error;}
+    finally{element.disabled=false;}
   }
+  else if(action==='submit-picked-cases')await submitPickedCases(plan);
   else if(action==='cancel-import-conflicts')$('#import-conflict-dialog').close();
   else if(action==='cancel-import-source')$('#plan-import-dialog').close();
   else if(action==='close-import-source'){if(state.importBusy){toast('Wait for the current import to finish.',true);return;}await closeImportWorkspace();}
@@ -2885,7 +2914,12 @@ async function doAction(action, element) {
   else if(action==='scope'){state.tab='scope';await draw();}
   else if(action==='scope-all'||action==='scope-none'){state.scope=new Set(action==='scope-all'?plan.testcases.filter(c=>c.script_kind==='single').map(c=>c.id):[]);state.dirty=true;await draw();}
   else if(action==='run'){await startExecutionCases(task,executionTree(task,plan).root.eligible.filter(c=>c.selected).map(c=>c.id));}
-  else if(action==='execution-select-none'){await saveExecutionSelection(task,executionCases(task).filter(c=>c.script_kind==='single').map(c=>[c.id,false]));}
+  else if(action==='execution-select-none'){
+    const {root,groups}=executionTree(task,plan);
+    executionFolderSelection(task,root,groups).clear();
+    await saveExecutionSelection(task,root.eligible.map(c=>[c.id,false]));
+    syncExecutionControls();
+  }
   else if(action==='execution-report-preview'){const tc=task?.testcases.find(c=>c.id===element.dataset.id);if(!tc)return;if(!closeExecutionDialog())return;await ReportPreview.open({taskId:task.id,caseId:tc.id,taskName:task.name,caseName:tc.tc_name,opener});}
   else if(action==='execution-connection'){await TaskInfoDrawer.open(task.id,'connection');}
   else if(['execution-scope','execution-parameters','execution-annotation'].includes(action)){await openExecutionDialog(action.slice(10),element.dataset.id,opener);}
@@ -3317,50 +3351,58 @@ async function resolveImportConflicts(conflicts){
   form.addEventListener('click',choose);dialog.addEventListener('close',cancel);
  });
 }
-function resizeImportWorkspace(handle,value){
- const ratio=Math.max(25,Math.min(75,value)),layout=handle.closest('.plan-import-layout');
- state.importSplit=ratio;layout.style.setProperty('--import-left',ratio+'fr');layout.style.setProperty('--import-right',(100-ratio)+'fr');handle.setAttribute('aria-valuenow',String(Math.round(ratio)));
- sizeImportPlanTitle(layout.closest('dialog'));
-}
-document.addEventListener('pointerdown',event=>{
- const handle=event.target.closest('.import-resizer');if(!handle||event.button!==0)return;
- event.preventDefault();handle.focus();handle.setPointerCapture(event.pointerId);const bounds=handle.parentElement.getBoundingClientRect();
- const move=e=>resizeImportWorkspace(handle,(e.clientX-bounds.left-6)/(bounds.width-12)*100);
- const finish=()=>{handle.removeEventListener('pointermove',move);handle.removeEventListener('lostpointercapture',finish);document.body.classList.remove('resizing-repository');};
- handle.addEventListener('pointermove',move);handle.addEventListener('lostpointercapture',finish);document.body.classList.add('resizing-repository');
-});
-document.addEventListener('keydown',event=>{
- const handle=event.target.closest('.import-resizer');if(!handle)return;
- const value=state.importSplit??50,next={ArrowLeft:value-2,ArrowRight:value+2,Home:25,End:75}[event.key];
- if(next!==undefined){event.preventDefault();resizeImportWorkspace(handle,next);}
-});
-async function importDroppedCases(plan,drag,id,insertion={}){
- const request={source_type:drag.source.type,source_plan_id:drag.source.planId,kind:drag.itemKind,id:drag.id,...(drag.itemKind==='selection'?{case_ids:drag.caseIds||[],folder_ids:drag.folderIds}:drag.caseIds?.length?{case_ids:drag.caseIds}:{}),target_folder_id:id,...insertion,decisions:{}};
- while(context().plan?.id===plan.id){
-  try{return await api(`/api/plans/${plan.id}/import-cases`,'POST',request);}
-  catch(error){if(error.status!==409||!error.details?.conflicts)throw error;const decisions=await resolveImportConflicts(error.details.conflicts);if(!decisions)return null;Object.assign(request.decisions,decisions);}
+async function submitPickedCases(plan){
+ const source=state.importSource,selection=state.importSelection;
+ if(!source||!selection.size||state.importBusy||state.importLoading||state.importCommitted||plan.locked)return;
+ const folder_ids=[],case_ids=[];
+ for(const key of selection){
+   if(key.startsWith('folder:'))folder_ids.push(key.slice(7));else case_ids.push(key.slice(5));
  }
- return null;
+ const target=state.importTargetId,request={kind:'picked',source_type:source.type,source_plan_id:source.planId,target_folder_id:target,folder_ids,case_ids,decisions:{}};
+ $('#toast-popup')?.remove();
+ state.importBusy=true;refreshImportSelection();
+ try{
+   while(context().plan?.id===plan.id&&state.importSource===source){
+     try{await api('/api/plans/'+plan.id+'/import-cases','POST',request);}
+     catch(error){
+       if(error.status!==409||!error.details?.conflicts)throw error;
+       const decisions=await resolveImportConflicts(error.details.conflicts);
+       if(!decisions)return;
+       Object.assign(request.decisions,decisions);continue;
+     }
+     if(context().plan?.id!==plan.id||state.importSource!==source)return;
+     state.importCommitted=true;
+     state.planSearch='';state.planSearchCollapse=null;
+     let id=target;
+     while(id){state.planCollapsed.delete(id);id=plan.folders.find(f=>f.id===id)?.parent_id;}
+     state.planCollapsed.delete('');saveFolderExpansions();
+     await closeImportWorkspace(true);toast('Imported.');return;
+   }
+ }finally{state.importBusy=false;if(state.importSource===source)refreshImportSelection();}
 }
-async function closeImportWorkspace(){
+async function closeImportWorkspace(imported=false){
  const planId=context().plan?.id;
  const scrollTop=state.importReturnScrollTop;
- if(state.planSelections?.[planId]?.items.size){
+ if(imported){
    const source=state.importSource;
    state.importBusy=true;
-   try{await refresh(false);}catch(error){toast(error.message,true);}finally{state.importBusy=false;}
+   try{await refresh(false);}catch(error){throw Error('Import completed, but the Plan could not be refreshed. '+error.message);}finally{state.importBusy=false;}
    if(state.importSource!==source)return;
  }
  state.importSource=null;
- await draw();
+ const committed=state.importCommitted;
+ state.importCommitted=false;
+ const dialog=$('#plan-import-workspace-dialog');
+ dialog?.close();dialog?.remove();
+ if(imported||committed)await draw();
  if(context().plan?.id!==planId||state.importSource)return;
  $('.plan-tools .plan-manage > summary')?.focus({preventScroll:true});
  const list=$('#plan-case-list>.repository-scroll');
  // The main list gets its final height in the next animation frame.
- if(list&&scrollTop)requestAnimationFrame(()=>{list.scrollTop=scrollTop;});
+ if(list)requestAnimationFrame(()=>{if(imported)planRows().find(row=>row.dataset.planFolder===state.importTargetId)?.scrollIntoView({block:'start'});else list.scrollTop=scrollTop||0;});
 }
 async function loadImportSource(value){
- const targetPlan=context().plan?.id,previousSource=state.importSource;let source;
+ const targetPlan=context().plan?.id,previousSource=state.importSource,dialog=$('#plan-import-workspace-dialog');let source;
  if(value==='repository'){
    const [cases,folders,historyDirectory]=await Promise.all([
      api('/api/repository/testcases'),api('/api/repository/folders'),loadRepositoryHistoryDirectory()
@@ -3371,17 +3413,13 @@ async function loadImportSource(value){
    if(!plan)throw Error('Source Plan not found');
    source={type:'plan',planId:id,label:plan.name,folders:plan.folders,tree_order:plan.tree_order,cases:plan.testcases.filter(c=>c.script_kind==='single').map(c=>({...c,name:c.tc_name}))};
  }
- if(context().plan?.id!==targetPlan||previousSource&&(state.importBusy||state.importSource!==previousSource))return;
+ if(context().plan?.id!==targetPlan||dialog&&!dialog.isConnected||previousSource&&(state.importBusy||state.importSource!==previousSource))return;
  if(!previousSource){
-   state.importSplit=50;
    state.importReturnScrollTop=$('#plan-case-list>.repository-scroll')?.scrollTop??0;
-   const selection=planSelectionState();
-   state.importTargetSelection={items:new Set(selection.items),anchor:selection.anchor};
-   const collapse=state.planSearchCollapse;
-   state.importTargetView={planCollapsed:new Set(state.planCollapsed),planSearch:state.planSearch,planSearchCollapse:collapse&&{...collapse,ids:new Set(collapse.ids)}};
  }
+ source.pickChildren=importPickChildren(source);
  state.planImportResult=null;
- state.importSource=source;state.importSelection=new Set();state.importAnchor=null;state.importCollapsed=new Set();state.importSearch='';state.caseId=null;state.panel=null;$('#plan-import-dialog').close();await draw();
+ state.importSource=source;state.importSelection=new Set();state.importAnchor=null;state.importCollapsed=new Set();state.importSearch='';state.importCommitted=false;$('#plan-import-dialog').close();renderImportWorkspace();
  if(previousSource&&state.importSource===source)$('#import-workspace-source')?.focus({preventScroll:true});
 }
 $('#plan-import-form').addEventListener('submit',async event=>{
@@ -3391,8 +3429,13 @@ $('#plan-import-form').addEventListener('submit',async event=>{
 document.addEventListener('change',async event=>{
  const selector=event.target;if(selector.id!=='import-workspace-source')return;
  if(state.importBusy){selector.value=state.importSource.type==='repository'?'repository':'plan:'+state.importSource.planId;return;}
- selector.disabled=true;
- try{await loadImportSource(selector.value);}catch(error){selector.value=state.importSource.type==='repository'?'repository':'plan:'+state.importSource.planId;toast(error.message,true);}finally{selector.disabled=false;}
+ selector.disabled=true;state.importLoading=true;refreshImportSelection();
+ try{await loadImportSource(selector.value);}catch(error){
+   if(state.importSource){
+     selector.value=state.importSource.type==='repository'?'repository':'plan:'+state.importSource.planId;
+     toast(error.message,true);
+   }
+ }finally{selector.disabled=false;state.importLoading=false;refreshImportSelection();}
 });
 document.addEventListener('input',event=>{if(event.target.id==='import-source-search'){state.importSearch=event.target.value;$('#import-source-list').innerHTML=importSourceTable();syncCaseSelections();}});
 let planDrag=null,repositoryDrag=null;
@@ -3464,25 +3507,7 @@ document.addEventListener('dragstart',event=>{
  const inPlan=document.body.classList.contains('plan-workspace');
  if(inPlan){
   if(context().plan?.locked||state.importBusy)return;
-  const source=event.target.closest('[data-import-kind][draggable="true"]');
-  if(source&&state.importSource){
-    const key=importRowKey(source);
-    if(source.getAttribute('aria-selected')!=='true'){
-      state.importSelection.clear();
-      state.importSelection.add(key);
-      state.importAnchor=key;
-      refreshImportSelection();
-    }
-    const caseIds=state.importSource.cases.filter(c=>state.importSelection.has('case:'+c.id)).map(c=>c.id);
-    const folders=state.importSource.folders.filter(f=>!f.is_root&&state.importSelection.has('folder:'+f.id));
-    const itemKind=state.importSelection.has('root:')?'root':folders.length?'selection':'case';
-    planDrag={kind:'import',itemKind,id:source.dataset.importId,source:state.importSource,planId:context().plan.id,
-      caseIds,folderIds:folders.map(f=>f.id)};
-    if(folders.length&&!caseIds.length&&folders.every(f=>f.name.toLowerCase()===folders[0].name.toLowerCase())){
-      planDrag.mergeName=folders[0].name.toLowerCase();
-    }
-  }
-  else{
+  {
    const row=event.target.closest('[data-plan-case][draggable="true"]'),folder=event.target.closest('[data-plan-folder][draggable="true"]');
    if(!row&&!folder)return;if(!discard()){event.preventDefault();return;}state.dirty=false;
    const kind=row?'case':'folder',id=row?.dataset.planCase||folder.dataset.planFolder,selection=planSelectionData();
@@ -3493,7 +3518,7 @@ document.addEventListener('dragstart',event=>{
      else planDrag={kind:'batch',id,...selection,planId:context().plan.id};
    }else planDrag={kind,id,planId:context().plan.id};
   }
-  event.dataTransfer.effectAllowed=planDrag.kind==='import'?'copy':'move';
+   event.dataTransfer.effectAllowed='move';
   event.dataTransfer.setData('text/plain',JSON.stringify({kind:planDrag.kind,id:planDrag.id}));
   markDestinations(planTargets,planDestination);
  }else if(document.body.classList.contains('repository-page')){
@@ -3530,7 +3555,7 @@ document.addEventListener('dragleave',event=>{
  const node=event.target.closest('[data-drop]');if(node&&!node.contains(event.relatedTarget))node.removeAttribute('data-drop');
 });
 function planListViewState(){
- return state.importSource?state.importTargetView:state;
+ return state;
 }
 function expandPlanDropTarget(mode,folderId){
  if(mode!=='inside')return;
@@ -3545,23 +3570,6 @@ document.addEventListener('drop',async event=>{
   planDrag=null;clearPlanDrop(true);if(!dest)return;
   const {plan}=context(),{folderId,caseId,mode}=dest;
   try{
-   if(drag.kind==='import'){
-    if(state.importBusy)return;state.importBusy=true;
-    const insertion=mode==='inside'?{}:{relative_to:caseId??dest.node.dataset.planFolder,anchor_kind:caseId?'case':'folder',insertion:mode};
-    try{
-     const result=await importDroppedCases(plan,drag,folderId,insertion);
-     if(!result)return;
-     if(state.importSource===drag.source){
-      if(drag.itemKind==='root')state.importSelection.delete('root:');
-      for(const id of drag.caseIds||[drag.id])state.importSelection?.delete('case:'+id);
-      for(const id of drag.folderIds||[])state.importSelection?.delete('folder:'+id);
-      state.planImportResult=result;
-     }
-     expandPlanDropTarget(mode,folderId);
-     await refresh();
-    }
-    finally{state.importBusy=false;}return;
-   }
    if(mode!=='inside'){
     await api(`/api/plans/${plan.id}/items/move`,'POST',{folder_id:folderId,...treeDropInsertion(drag,dest,true)});
     if(drag.kind==='batch')planSelection().clear();
@@ -3627,10 +3635,6 @@ $('#repository-file-picker').addEventListener('change',async event=>{
   finally{state.repositoryImporting=false;picker.value='';render();dialog.querySelector('[data-import-close]').disabled=false;}
 });
 $('#plan-create-dialog').addEventListener('cancel',event=>{if(state.creatingPlan)event.preventDefault();else state.dirty=false;});
-window.addEventListener('resize',()=>{
- const dialog=$('#plan-import-workspace-dialog[open]');
- if(dialog)sizeImportPlanTitle(dialog);
-});
 window.addEventListener('hashchange',()=>navigate().catch(e=>toast(e.message,true)));
 window.addEventListener('beforeunload',event=>{if(state.dirty||state.repositoryImporting){event.preventDefault();event.returnValue='';}});
 async function selectFloatingCase(row){

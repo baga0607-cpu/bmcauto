@@ -4,7 +4,7 @@ const {isolatedBrowserPage}=require('./isolated_browser_page.cjs');
 const {checkCommands}=require('./dialog_palette.cjs');
 
 const S='secondary', P='primary', D='danger';
-async function fixture(t){
+async function fixture(t,caseName='Palette case'){
   const page=await isolatedBrowserPage(t);
   page.setDefaultTimeout(4000);
   async function post(url,data){
@@ -15,7 +15,7 @@ async function fixture(t){
   const {plan_id}=await post('/api/create_plan',{project:'Palette',plan_name:'Palette Plan'});
   const {projects}=await (await page.request.get('/api/projects')).json();
   const project=projects.find(p=>p.name==='Palette');
-  const definition={name:'Palette case',automation:'semi_automatic',modified_at:'2026-12-01T00:00:00+08:00',parameters:{value:{type:'string',label:'Value',default:'abc'}}};
+  const definition={name:caseName,automation:'semi_automatic',modified_at:'2026-12-01T00:00:00+08:00',parameters:{value:{type:'string',label:'Value',default:'abc'}}};
   const source='TEST_CASE = '+JSON.stringify(definition)+'\ndef execute(client, context=None): pass\n';
   const repo=await post('/api/repository/testcases',{source});
   const tc=await post('/api/plans/'+plan_id+'/repository/testcases',{repository_id:repo.id});
@@ -27,6 +27,7 @@ async function fixture(t){
   const modal=page.locator('dialog[open]').last();
   const action=name=>page.locator('[data-action="'+name+'"]:visible').first().click();
   const menu=async name=>{
+    if(name==='choose-import-source')await page.locator('[data-plan-folder=""] .repository-folder-name').click();
     const item=page.locator('[data-action="'+name+'"]');
     if(!await item.first().isVisible())await page.locator('.plan-manage summary').click();
     await action(name);
@@ -36,6 +37,85 @@ async function fixture(t){
   }
   return {page,base,modal,action,menu,inspect,repo,tc,project,plan_id,folder,task};
 }
+
+test('Repository and Plan retain their shared list presentation',async t=>{
+  const {page,base,menu,action,repo,task}=await fixture(t,'RF-01-001 Service Root');
+  const samples={};
+  async function measure(name,tree){
+    const code=tree.locator('.plan-list-code').first();
+    await code.waitFor();
+    samples[name]=await tree.evaluate(table=>{
+      const results={};
+      const selectors={
+        folder:'.repository-folder-name strong,.execution-folder-name strong',count:'.repository-folder-count',
+        folderIcon:'.repository-folder-name svg,.execution-folder-name svg',toggle:'button[aria-expanded]',
+        automation:'.automation-tag svg',code:'.plan-list-code',caption:'.plan-case-caption'
+      };
+      for(const [role,selector] of Object.entries(selectors)){
+        const el=table.querySelector(selector),s=getComputedStyle(el),r=el.getBoundingClientRect();
+        const cell=el.closest('td'),row=el.closest('tr');
+        const depth=Number(row.style.getPropertyValue('--depth'));
+        const geometry=[r.x-cell.getBoundingClientRect().x-depth*9,row.offsetHeight];
+        if(['toggle','folderIcon','automation'].includes(role)){
+          const svg=el.matches('button')?el.querySelector('svg'):el;
+          results[role]=[...geometry,r.width,Number(r.height.toFixed(2)),svg.innerHTML,getComputedStyle(svg).color];
+        }else results[role]=[...geometry,el.textContent,s.fontFamily,s.fontSize,s.fontWeight,s.color];
+      }
+      return results;
+    });
+    const row=code.locator('xpath=ancestor::tr[1]'), cellColor=()=>row.locator('td').first().evaluate(el=>getComputedStyle(el).backgroundColor);
+    const selected=()=>row.evaluate(el=>el.matches('.repo-selected,[aria-selected=true]')||Boolean(el.querySelector('[name=case]:checked')));
+    if(await selected()){
+      if(await row.locator('[name=case]').count())await code.click();
+      else {
+        await code.click();
+        await code.click({modifiers:['Control']});
+      }
+      await page.waitForFunction(el=>!el.matches('.repo-selected,[aria-selected=true]')&&!el.querySelector('[name=case]:checked'),await row.elementHandle(),{timeout:4000});
+    }
+    await code.hover();
+    samples[name].hover=await cellColor();
+    await code.click();await page.mouse.move(page.viewportSize().width-2,4);
+    await page.waitForFunction(el=>el.matches('.repo-selected,[aria-selected=true]')||Boolean(el.querySelector('[name=case]:checked')),await row.elementHandle());
+    samples[name].selected=await cellColor();
+    const toggle=tree.locator('button[aria-expanded]').first();
+    const cell=toggle.locator('xpath=ancestor::td[1]');
+    await cell.click({position:{x:2,y:14}});
+    await code.waitFor({state:'hidden'});
+    assert.equal(await toggle.getAttribute('aria-expanded'),'false',name+' disclosure gutter');
+    await toggle.press('Enter');
+    await code.waitFor();
+    assert.equal(await toggle.getAttribute('aria-expanded'),'true',name+' keyboard disclosure');
+  }
+  await page.goto('/#/repository');await measure('Repository',page.locator('#repository-table'));
+  await page.goto(base+'/plans');await measure('Plan',page.locator('#plan-case-list table'));
+  await menu('choose-import-source');
+  await page.locator('#import-source-list table').waitFor();
+  const other=await page.request.post('/api/create_plan',{data:{project:'Palette',plan_name:'Other Plan'}});
+  assert.ok(other.ok(),await other.text());
+  const {plan_id:otherId}=await other.json();
+  const copy=await page.request.post('/api/plans/'+otherId+'/repository/testcases',{data:{repository_id:repo.id}});
+  assert.ok(copy.ok(),await copy.text());
+  await action('close-import-source');
+  await page.reload();await menu('choose-import-source');
+  await page.locator('#import-workspace-source').selectOption('plan:'+otherId);
+  await page.locator('#import-source-list [data-import-root][data-import-id=""]').waitFor();
+  await page.locator('#import-source-list table .plan-list-code').waitFor();
+  await action('close-import-source');
+  await page.goto('/#/tasks/list');
+  await page.locator('a[href="#/tasks/info/'+task.id+'"]').first().click();
+  await page.locator('dialog.task-info-drawer').getByRole('link',{name:'Scope',exact:true}).click();
+  await page.locator('.scope-picker').waitFor();
+  await page.locator('[data-drawer-close]').click();
+  await page.goto('/#/execution');
+  const executionTask=page.locator('#execution-task-select');
+  await executionTask.waitFor();
+  if(await executionTask.inputValue()!==task.id)await executionTask.selectOption(task.id);
+  await page.locator('.execution-case-table [data-execution-select]').first().waitFor();
+  await page.getByRole('button',{name:'Settings',exact:true}).click();await action('execution-scope');
+  await page.locator('.execution-scope-tree.scope-picker').waitFor();
+  for(const [name,sample] of Object.entries(samples))assert.deepEqual(sample,samples.Repository,name);
+});
 
 test('Plan creation, editing, folder and Case command palettes',async t=>{
   const {page,base,modal,action,menu,inspect,tc,folder}=await fixture(t);
@@ -91,7 +171,7 @@ test('Task Info Scope uses Plan rows and a compact All/Clear control',async t=>{
   await page.goto(base+'/plans');
   const planTree=page.locator('#plan-case-list table');
   await planTree.locator('[data-plan-case]').first().waitFor();
-  const captions=tree=>tree.locator('.case-selection-label>strong').evaluateAll(rows=>rows.map(row=>row.innerHTML));
+  const captions=tree=>tree.locator('.plan-case-caption').evaluateAll(rows=>rows.map(row=>row.innerHTML));
   const planCaptions=await captions(planTree);
   const metrics=tree=>tree.locator('tbody tr').evaluateAll(rows=>rows.map(row=>[
     row.querySelector('.plan-case-caption')? 'case':'folder',
@@ -99,9 +179,9 @@ test('Task Info Scope uses Plan rows and a compact All/Clear control',async t=>{
   ]));
   const planMetrics=await metrics(planTree);
   const rowStyle=tree=>tree.evaluate(table=>['.repository-folder-name strong','.repository-folder-name svg',
-    '.repository-folder-count','.case-selection-label .automation-tag','.plan-case-caption'].map(selector=>{
+    '.repository-folder-count','.automation-tag','.plan-case-caption'].map(selector=>{
     const el=table.querySelector(selector), rect=el.getBoundingClientRect(), css=getComputedStyle(el);
-    return [rect.x-el.closest('td').getBoundingClientRect().x,rect.height,css.fontWeight,css.fontSize,css.color];
+    return [rect.height,css.fontWeight,css.fontSize,css.color];
   }));
   const planStyle=await rowStyle(planTree);
   await page.goto('/#/tasks/list');
@@ -119,18 +199,18 @@ test('Task Info Scope uses Plan rows and a compact All/Clear control',async t=>{
   await taskEntry.press('Enter');
   const info=page.locator('dialog.task-info-drawer:modal');
   await info.getByRole('link',{name:'Scope',exact:true}).click();
-  const tree=info.locator('.scope-tree'), toggle=info.locator('[data-drawer-select]'),count=info.locator('[data-drawer-count]');
+  const tree=info.locator('.scope-tree'), toggle=info.locator('[data-scope-select]'),count=info.locator('.scope-selection-tools [role=status]');
   await toggle.waitFor();
   assert.equal(await tree.locator('thead').count(),0);
   assert.deepEqual(await captions(tree),planCaptions);
   assert.deepEqual(await rowStyle(tree),planStyle);
   // Plan may wrap the long name in its split pane. Scope keeps one row per case.
-  assert.deepEqual(await metrics(tree),planMetrics.map(([kind,height,indent])=>[kind,kind==='case'?28:height,indent]));
+  assert.deepEqual(await metrics(tree),planMetrics.map(([kind,height,indent])=>[kind,28,'6px']));
   assert.equal(await info.locator('.scope-tree-scroll').evaluate(el=>el.scrollWidth>el.clientWidth),true);
   assert.equal(await toggle.innerText(),'All');
   assert.equal(await count.innerText(),'1 selected');
   assert.equal(await toggle.locator('svg').count(),0);
-  await checkCommands(page,info,[S],'[data-drawer-select]');
+  await checkCommands(page,info,[S],'[data-scope-select]');
   const buttonBox=await toggle.boundingBox(),countBox=await count.boundingBox();
   assert.equal(buttonBox.height,countBox.height);
   assert.equal(buttonBox.y,countBox.y);
@@ -176,7 +256,7 @@ test('Task Info Scope uses Plan rows and a compact All/Clear control',async t=>{
   await toggle.press('Space');
   assert.equal(await count.innerText(),'0 selected');
   assert.equal(await toggle.innerText(),'All');
-  const longRow=tree.locator('label.case-selection-label').filter({hasText:'RF-01-002'});
+  const longRow=tree.locator('tr').filter({hasText:'RF-01-002'});
   await longRow.locator('input').press('Space');
   assert.equal(await count.innerText(),'1 selected');
   page.once('dialog',dialog=>dialog.accept());
@@ -383,8 +463,10 @@ test('Plan source import, conflict choices, static dialogs and Repository import
   assert.equal(await diff.innerText(),'Hide Diff');
   await checkCommands(page,modal,[S],'[data-toggle-diff]');await action('repo-close');
   await action('update-plan-case');await inspect([D,S]);assert.equal(await modal.locator('[data-action=repo-confirm]').innerText(),'Replace');await action('repo-close');
-  await menu('choose-import-source');const importer=page.locator('#plan-import-workspace-dialog');await inspect([S],importer);
-  await importer.locator('[data-import-kind=case]').first().dragTo(importer.locator('[data-plan-folder=""]').first(),{targetPosition:{x:80,y:14}});
+  await menu('choose-import-source');const importer=page.locator('#plan-import-workspace-dialog');
+  await importer.locator('#import-workspace-source').waitFor();await inspect([P,S],importer);
+  await importer.locator('[data-import-kind=case] input').first().check();
+  await importer.locator('#plan-import-submit').click();
   const conflict=page.locator('#import-conflict-dialog');await inspect([P,D,S,S],conflict);await action('cancel-import-conflicts');
   await action('close-import-source');
   for(const [id,roles] of [['confirm-dialog',[D,S]],['plan-import-dialog',[P,S]]]){
@@ -411,7 +493,8 @@ test('name-only updates, same-version conflict and page style isolation',async t
   await action('update-plan-case');await inspect([P,S]);assert.equal(await modal.locator('[data-action=repo-confirm]').innerText(),'Update');await action('repo-close');
   await menu('choose-import-source');
   const workspace=page.locator('#plan-import-workspace-dialog');
-  await workspace.locator('[data-import-kind=case]').first().dragTo(workspace.locator('[data-plan-folder=""]').first(),{targetPosition:{x:80,y:14}});
+  await workspace.locator('[data-import-kind=case] input').first().check();
+  await workspace.locator('#plan-import-submit').click();
   await inspect([D,S,S],page.locator('#import-conflict-dialog'));await action('cancel-import-conflicts');
   await action('close-import-source');
   for(const [route,selector] of [[base+'/plans','[data-action=edit-plan]'],['/#/repository','.repository-tools summary'],['/#/dashboard','[data-action=new-project]']]){
