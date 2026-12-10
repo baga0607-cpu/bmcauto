@@ -1,5 +1,7 @@
 # BMCAgent 最新交接
 
+2026-12-10 平台實作與設計書發佈連結、驗證結果及限制見[當日發佈紀錄](docs/status/2026-12-10-publication.md)。[平台 commit a923be4](https://github.com/baga0607-cpu/bmcauto/commit/a923be4c4b4043f924e562594fb97248e6a39fba)，[私有設計書 v0.13](https://github.com/baga0607-cpu/bmcagent-design/commit/e364bd1d13b7935fce67ac7bc36caedf959d49af)。
+
 Execution 主頁已採用與兩個 Scope 相同的挑選式列表，並驗證勾選範圍、Run、預覽、結果操作及執行鎖。[操作與驗證紀錄](docs/status/2026-12-10-execution-picker.md)，[設計書 v0.13 commit](https://github.com/baga0607-cpu/bmcagent-design/commit/e364bd1d13b7935fce67ac7bc36caedf959d49af)。
 
 兩個 Scope 已改為可見方塊的挑選列表，使用完整列高的三區段事件及單擊切換。[操作與驗證紀錄](docs/status/2026-12-10-scope-picker.md)，[設計書 v0.12 commit](https://github.com/baga0607-cpu/bmcagent-design/commit/fd9772d6a4cfb33ed53d47eead71d458425c2a76)。
