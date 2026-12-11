@@ -16,9 +16,10 @@ class CaseOrderingTest(unittest.TestCase):
                 ids=[self.repo_case(('Plan ' if plan else 'Repo ')+label) for label in ('A','B','C')]
                 if plan:
                     ids=[self.import_case(i) for i in ids]
+                root_name = 'Plan A' if plan else 'BMC'
                 for target,anchor,kind,side,expected in [
-                        (None if plan else 'repository-bmc-root',ids[0],'case','before','BMC'),
-                        (folder,None,None,None,'BMC/Target')]:
+                        (None if plan else 'repository-bmc-root',ids[0],'case','before',root_name),
+                        (folder,None,None,None,root_name+'/Target')]:
                     data=dict(action='move',folder_id=target,case_ids=ids[1:],folder_ids=[])
                     if anchor:
                         data.update(relative_to=anchor,anchor_kind=kind,insertion=side)
@@ -30,8 +31,8 @@ class CaseOrderingTest(unittest.TestCase):
                     self.assertEqual(entry['operator'],'QA')
                     self.assertTrue(set(ids).issubset({r['identity'] for r in entry['changed_items']}))
                     for row in entry['changed_items']:
-                        self.assertEqual(row['move']['source']['path'],'BMC')
-                        self.assertEqual(row['move']['destination']['path'],expected if row['identity'] in ids[1:] else 'BMC')
+                        self.assertEqual(row['move']['source']['path'],root_name)
+                        self.assertEqual(row['move']['destination']['path'],expected if row['identity'] in ids[1:] else root_name)
                         self.assertIsInstance(row['move']['destination']['position'],int)
                     if anchor:
                         self.assertTrue(any(not c.get('direct') for c in entry['changes']))

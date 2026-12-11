@@ -4,7 +4,7 @@ const {isolatedBrowserPage}=require('./isolated_browser_page.cjs');
 const {checkCommands}=require('./dialog_palette.cjs');
 
 const S='secondary', P='primary', D='danger';
-async function fixture(t,caseName='Palette case'){
+async function fixture(t,caseName='Palette case',planName='Palette Plan'){
   const page=await isolatedBrowserPage(t);
   page.setDefaultTimeout(4000);
   async function post(url,data){
@@ -12,7 +12,7 @@ async function fixture(t,caseName='Palette case'){
     assert.ok(res.ok(),await res.text());return res.json();
   }
   await post('/api/create_project',{project:'Palette'});
-  const {plan_id}=await post('/api/create_plan',{project:'Palette',plan_name:'Palette Plan'});
+  const {plan_id}=await post('/api/create_plan',{project:'Palette',plan_name:planName});
   const {projects}=await (await page.request.get('/api/projects')).json();
   const project=projects.find(p=>p.name==='Palette');
   const definition={name:caseName,automation:'semi_automatic',modified_at:'2026-12-01T00:00:00+08:00',parameters:{value:{type:'string',label:'Value',default:'abc'}}};
@@ -38,10 +38,99 @@ async function fixture(t,caseName='Palette case'){
   return {page,base,modal,action,menu,inspect,repo,tc,project,plan_id,folder,task};
 }
 
+test('Plan header switches Project and SKU, and its toolbar acts on the selected scope',async t=>{
+  const {page,base,plan_id,project,tc}=await fixture(t,'RF-01-005 Protocol Version');
+  const infoUrl='/api/projects/'+project.id+'/information';
+  const {revision,document:doc}=await (await page.request.get(infoUrl)).json();
+  doc.skus=[{id:'rev-b',name:'Board B'}];
+  assert.ok((await page.request.put(infoUrl,{data:{revision,document:doc}})).ok());
+  assert.ok((await page.request.patch('/api/plans/'+plan_id+'/settings',{data:{name:'Palette Plan',sku_id:'rev-b'}})).ok());
+  assert.ok((await page.request.post('/api/create_project',{data:{project:'Empty project'}})).ok());
+  await page.goto(base+'/plans');
+  await page.getByText('SKU · Board B',{exact:true}).waitFor();
+  const bar=page.locator('#plan-command-bar'), trigger=bar.locator('summary');
+  assert.equal(await trigger.innerText(),'Toolbar');
+  const search=page.getByRole('searchbox',{name:'Find Test Case'});
+  const glass=page.locator('.plan-tree-search>svg');
+  assert.equal(await search.evaluate(el=>getComputedStyle(el.closest('.plan-tools')).backgroundColor),'rgb(255, 255, 255)');
+  assert.ok(await glass.isVisible());
+  await search.fill('RF-01-005');
+  assert.ok(await glass.isHidden());
+  assert.equal(await search.evaluate(el=>el.matches(':placeholder-shown')),false);
+  await search.fill('');
+  assert.ok(await glass.isVisible());
+  assert.equal(await search.evaluate(el=>el.matches(':placeholder-shown')),true);
+  const caseTools=bar.getByRole('group',{name:'Test Case',exact:true});
+  const row=page.locator('[data-plan-case="'+tc.id+'"]');
+  await row.click();
+  const fieldBox=await search.boundingBox(),toolbarBox=await trigger.boundingBox(),previewBox=await page.locator('#plan-step-preview').boundingBox();
+  assert.ok(toolbarBox.x>=fieldBox.x+fieldBox.width);
+  assert.ok(Math.abs(toolbarBox.x+toolbarBox.width-previewBox.x)<=1);
+  assert.ok(Math.abs(toolbarBox.y+toolbarBox.height/2-fieldBox.y-fieldBox.height/2)<=1);
+  const top=(await row.boundingBox()).y;
+  await trigger.hover();
+  assert.equal((await row.boundingBox()).y,top);
+  const treeBox=await page.locator('#plan-case-list').boundingBox();
+  assert.equal(await bar.getByRole('group').count(),4);
+  assert.equal(await bar.getByRole('group',{name:'Organize'}).locator('[data-action="resort-plan-folder"] + [data-action="plan-selection-delete"]').count(),1);
+  const menuBox=await bar.locator('.plan-commands').boundingBox();
+  assert.ok(Math.abs(menuBox.x-treeBox.x)<=1);
+  assert.ok(Math.abs(menuBox.width-treeBox.width)<=1);
+  assert.ok(Math.abs(menuBox.y-toolbarBox.y-toolbarBox.height)<=1);
+  const groupBoxes=await Promise.all((await bar.getByRole('group').all()).map(group=>group.boundingBox()));
+  for(const [i,box] of groupBoxes.entries()){
+    assert.equal(box.y,groupBoxes[0].y);
+    assert.ok(Math.abs(box.width-groupBoxes[0].width)<1,'toolbar columns have equal width');
+    if(i>0){
+      const previous=groupBoxes[i-1],gap=box.x-previous.x-previous.width;
+      assert.ok(gap>=3.9&&gap<=14.1);
+    }
+    assert.ok(box.x+box.width<=menuBox.x+menuBox.width);
+  }
+  for(const group of await bar.getByRole('group').all()){
+    const labels=await group.locator('strong,button:visible').evaluateAll(elements=>elements.map(el=>{
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().left;
+    }));
+    assert.ok(labels.every(left=>Math.abs(left-labels[0])<=1),'command labels align with their group heading');
+  }
+  assert.ok(await caseTools.getByRole('button',{name:'Import Case'}).isDisabled());
+  assert.ok(await caseTools.getByRole('button',{name:'Check Version'}).isEnabled());
+  await page.mouse.move(1,1);
+  await page.waitForFunction(()=>!document.querySelector('#plan-command-bar').open);
+  const suffix=page.getByRole('button',{name:'Edit Name Suffix'});
+  await suffix.click();
+  const dialog=page.getByRole('dialog').last();
+  await dialog.getByLabel('Name Suffix').fill('Board B');
+  await dialog.getByRole('button',{name:'Save'}).click();
+  await page.locator('#plan-step-preview .plan-case-note').getByText('_Board B',{exact:true}).waitFor();
+  assert.equal(await page.locator('#plan-step-preview h2').innerText(),'Protocol Version');
+  const nameBox=await page.locator('#plan-step-preview h2').boundingBox();
+  assert.ok((await suffix.boundingBox()).y>=nameBox.y+nameBox.height-1);
+  await page.locator('[data-plan-folder=""] .repository-folder-name').click();
+  await trigger.hover();
+  assert.ok(await caseTools.getByRole('button',{name:'Import Case'}).isEnabled());
+  await trigger.press('Escape');
+  assert.equal(await bar.evaluate(el=>el.open),false);
+  assert.equal(await page.locator('#navigator [role=combobox]').count(),0);
+  await page.getByRole('combobox',{name:'Search Projects'}).fill('Empty');
+  await page.getByRole('option',{name:'Empty project'}).click();
+  await page.getByText('No Test Plans',{exact:true}).waitFor();
+  await trigger.hover();
+  assert.ok(await bar.getByRole('button',{name:'Add Plan'}).isEnabled());
+  assert.ok(await bar.getByRole('button',{name:'Edit Plan'}).isDisabled());
+});
+
 test('Repository and Plan retain their shared list presentation',async t=>{
-  const {page,base,menu,action,repo,task}=await fixture(t,'RF-01-001 Service Root');
+  const {page,base,menu,action,repo,task,project,plan_id}=await fixture(t,'RF-01-001 Service Root','Settings');
   const samples={};
+  const planName=project.plans.find(plan=>plan.id===plan_id).name;
   async function measure(name,tree){
+    const root=tree.locator('.repository-folder-name strong').first();
+    assert.equal(await root.textContent(),name==='Repository'?'BMC':planName);
+    assert.equal(await root.evaluate(el=>getComputedStyle(el).fontWeight),'700');
+    if(name==='Plan')assert.equal(await root.locator('..').getAttribute('title'),planName);
     const code=tree.locator('.plan-list-code').first();
     await code.waitFor();
     samples[name]=await tree.evaluate(table=>{
@@ -55,11 +144,12 @@ test('Repository and Plan retain their shared list presentation',async t=>{
         const el=table.querySelector(selector),s=getComputedStyle(el),r=el.getBoundingClientRect();
         const cell=el.closest('td'),row=el.closest('tr');
         const depth=Number(row.style.getPropertyValue('--depth'));
-        const geometry=[r.x-cell.getBoundingClientRect().x-depth*9,row.offsetHeight];
+        const left=role==='count'?el.previousElementSibling.getBoundingClientRect().right:cell.getBoundingClientRect().x+depth*9;
+        const geometry=[r.x-left,row.offsetHeight];
         if(['toggle','folderIcon','automation'].includes(role)){
           const svg=el.matches('button')?el.querySelector('svg'):el;
           results[role]=[...geometry,r.width,Number(r.height.toFixed(2)),svg.innerHTML,getComputedStyle(svg).color];
-        }else results[role]=[...geometry,el.textContent,s.fontFamily,s.fontSize,s.fontWeight,s.color];
+        }else results[role]=[...geometry,...(role==='folder'?[]:[el.textContent]),s.fontFamily,s.fontSize,...(role==='folder'?[]:[s.fontWeight]),s.color];
       }
       return results;
     });
@@ -91,6 +181,8 @@ test('Repository and Plan retain their shared list presentation',async t=>{
   await page.goto(base+'/plans');await measure('Plan',page.locator('#plan-case-list table'));
   await menu('choose-import-source');
   await page.locator('#import-source-list table').waitFor();
+  assert.equal(await page.locator('#import-source-list [data-import-root] strong').textContent(),'BMC');
+  assert.equal(await page.locator('#import-cases-title + p strong').textContent(),planName);
   const other=await page.request.post('/api/create_plan',{data:{project:'Palette',plan_name:'Other Plan'}});
   assert.ok(other.ok(),await other.text());
   const {plan_id:otherId}=await other.json();
@@ -100,20 +192,25 @@ test('Repository and Plan retain their shared list presentation',async t=>{
   await page.reload();await menu('choose-import-source');
   await page.locator('#import-workspace-source').selectOption('plan:'+otherId);
   await page.locator('#import-source-list [data-import-root][data-import-id=""]').waitFor();
+  const sourceRoot=page.locator('#import-source-list [data-import-root] .repository-folder-name');
+  const otherPlan=(await (await page.request.get('/api/projects')).json()).projects.flatMap(p=>p.plans).find(p=>p.id===otherId);
+  assert.equal(await sourceRoot.getAttribute('title'),otherPlan.name);
+  assert.equal(await sourceRoot.locator('strong').textContent(),otherPlan.name);
   await page.locator('#import-source-list table .plan-list-code').waitFor();
   await action('close-import-source');
   await page.goto('/#/tasks/list');
   await page.locator('a[href="#/tasks/info/'+task.id+'"]').first().click();
   await page.locator('dialog.task-info-drawer').getByRole('link',{name:'Scope',exact:true}).click();
-  await page.locator('.scope-picker').waitFor();
+  assert.equal(await page.locator('.scope-picker .repository-folder-name strong').first().textContent(),planName);
   await page.locator('[data-drawer-close]').click();
   await page.goto('/#/execution');
   const executionTask=page.locator('#execution-task-select');
   await executionTask.waitFor();
   if(await executionTask.inputValue()!==task.id)await executionTask.selectOption(task.id);
   await page.locator('.execution-case-table [data-execution-select]').first().waitFor();
+  assert.equal(await page.locator('.execution-case-table .execution-folder-name strong').first().textContent(),planName);
   await page.getByRole('button',{name:'Settings',exact:true}).click();await action('execution-scope');
-  await page.locator('.execution-scope-tree.scope-picker').waitFor();
+  assert.equal(await page.locator('.execution-scope-tree.scope-picker .execution-folder-name strong').first().textContent(),planName);
   for(const [name,sample] of Object.entries(samples))assert.deepEqual(sample,samples.Repository,name);
 });
 
@@ -121,7 +218,7 @@ test('Plan creation, editing, folder and Case command palettes',async t=>{
   const {page,base,modal,action,menu,inspect,tc,folder}=await fixture(t);
   await page.goto(base+'/plans');
   for(const name of ['new-plan','edit-plan']){
-    await action(name);await inspect([P,S]);await action('cancel-create-plan');
+    await menu(name);await inspect([P,S]);await action('cancel-create-plan');
   }
   await menu('new-plan-folder');await modal.locator('input').fill('New');await inspect([P,S]);await action('repo-close');
   await page.locator('[data-plan-folder="'+folder.id+'"]').click();
@@ -130,10 +227,10 @@ test('Plan creation, editing, folder and Case command palettes',async t=>{
   for(const name of ['edit-case-note','duplicate-case-config']){
     await menu(name);await modal.locator('input').fill('New note');await inspect([P,S]);await action('repo-close');
   }
-  await action('plan-case-parameters');await modal.locator('[type=submit]').waitFor();
+  await menu('plan-case-parameters');await modal.locator('[type=submit]').waitFor();
   await inspect([P,S]);await action('repo-close');
   await menu('plan-selection-delete');await inspect([D,S]);await modal.locator('[data-delete-reason]').fill('test');await inspect([D,S]);await action('repo-close');
-  await action('plan-history');await inspect([S]);
+  await menu('plan-history');await inspect([S]);
 });
 
 test('Repository folder, replacement, history and deletion palettes',async t=>{
@@ -181,7 +278,7 @@ test('Task Info Scope uses Plan rows and a compact All/Clear control',async t=>{
   const rowStyle=tree=>tree.evaluate(table=>['.repository-folder-name strong','.repository-folder-name svg',
     '.repository-folder-count','.automation-tag','.plan-case-caption'].map(selector=>{
     const el=table.querySelector(selector), rect=el.getBoundingClientRect(), css=getComputedStyle(el);
-    return [rect.height,css.fontWeight,css.fontSize,css.color];
+    return [Number(rect.height.toFixed(3)),css.fontWeight,css.fontSize,css.color];
   }));
   const planStyle=await rowStyle(planTree);
   await page.goto('/#/tasks/list');
@@ -497,7 +594,7 @@ test('name-only updates, same-version conflict and page style isolation',async t
   await workspace.locator('#plan-import-submit').click();
   await inspect([D,S,S],page.locator('#import-conflict-dialog'));await action('cancel-import-conflicts');
   await action('close-import-source');
-  for(const [route,selector] of [[base+'/plans','[data-action=edit-plan]'],['/#/repository','.repository-tools summary'],['/#/dashboard','[data-action=new-project]']]){
+  for(const [route,selector] of [[base+'/plans','#plan-command-bar summary'],['/#/repository','.repository-tools summary'],['/#/dashboard','[data-action=new-project]']]){
     await page.goto(route);
     const btn=page.locator(selector).first();await btn.waitFor();
     const sheet=page.locator('link[href="/dialog_buttons.css"]');

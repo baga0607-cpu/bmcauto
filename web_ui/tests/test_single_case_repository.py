@@ -177,8 +177,8 @@ class SingleCaseRepositoryTest(unittest.TestCase):
         conflict=self.client.post('/api/plans/b/import-cases',json=payload).get_json()['conflicts'][0]
         self.assertTrue(conflict['same_version'])
         target=conflict['targets'][0]
-        self.assertEqual((conflict['source_scope'], conflict['source_path']), ('Plan A', 'BMC/Custom/Service entry'))
-        self.assertEqual((conflict['target_scope'], target['path']), ('Plan B', 'BMC/Service entry'))
+        self.assertEqual((conflict['source_scope'], conflict['source_path']), ('Plan A', 'Plan A/Custom/Service entry'))
+        self.assertEqual((conflict['target_scope'], target['path']), ('Plan B', 'Plan B/Service entry'))
         decision={'action':'overwrite','target_id':target['id'],'target_token':target['token']}
         suite=self.client.post('/api/plans/b/folders',json={'name':'Suite'}).json['id']
         moved=self.client.post('/api/plans/b/testcases/move',json={'testcase_ids':[copied['id']],'folder_id':suite})
@@ -186,7 +186,7 @@ class SingleCaseRepositoryTest(unittest.TestCase):
         stale=self.client.post('/api/plans/b/import-cases',json={**payload,'decisions':{source['id']:decision}})
         self.assertEqual(stale.status_code,409,stale.json)
         target=stale.json['conflicts'][0]['targets'][0]
-        self.assertEqual(target['path'],'BMC/Suite/Service entry')
+        self.assertEqual(target['path'],'Plan B/Suite/Service entry')
         self.assertNotEqual(target['token'],decision['target_token'])
         decision['target_token']=target['token']
         result=self.client.post('/api/plans/b/import-cases',json={**payload,'decisions':{source['id']:decision}})
@@ -243,7 +243,7 @@ class SingleCaseRepositoryTest(unittest.TestCase):
         conflict=response.get_json()['conflicts'][0];target=conflict['targets'][0]
         self.assertTrue(target['id'].startswith('incoming:'))
         self.assertEqual((conflict['source_scope'],conflict['source_path']),('Repository','BMC/Versions/Service entry'))
-        self.assertEqual(target['path'],'BMC/Versions/Service entry')
+        self.assertEqual(target['path'],'Plan B/Versions/Service entry')
         self.assertTrue(target['source_modified_at'])
         self.assertEqual(self.client.get('/api/plans/b/folders').get_json(),[])
         result=self.client.post('/api/plans/b/import-cases',json={**payload,'decisions':{conflict['id']:{'action':'coexist','target_id':target['id'],'target_token':target['token']}}})

@@ -1,5 +1,25 @@
 # BMCAgent 最新交接
 
+2026-12-11 Plan Toolbar 四組均分等寬欄位，標題與按鈕文字左對齊。[驗證紀錄](docs/status/2026-12-11-plan-toolbar.md)與[設計書 v0.23](https://github.com/baga0607-cpu/bmcagent-design/commit/49a3464c703bd0f582662aeecfbbb584e947b4ac)。
+
+2026-12-11 Plan Toolbar 四組固定排成一列，選單維持測項樹全寬。[驗證紀錄](docs/status/2026-12-11-plan-toolbar.md)與[設計書 v0.22](https://github.com/baga0607-cpu/bmcagent-design/commit/ff9fe139d5320c9ee61c7583d43fe5efb6377c26)。
+
+2026-12-11 Plan 資料夾名稱恢復粗體，Toolbar 改為四組，Delete 移至 Organize 的 Sort 下方。[驗證紀錄](docs/status/2026-12-11-plan-toolbar.md)與[設計書 v0.21](https://github.com/baga0607-cpu/bmcagent-design/commit/9513e6b7084208812f9a9a9315605e7faf2b25bd)。
+
+2026-12-11 Toolbar 按鈕位於搜尋框右側，展開選單與左側測項樹同寬。[驗證紀錄](docs/status/2026-12-11-plan-toolbar.md)與[設計書 v0.20](https://github.com/baga0607-cpu/bmcagent-design/commit/a5e2bbcd8a299194bbcb5d0a0fb6652cef90ecb0)。
+
+2026-12-11 Toolbar 移至 Plan 搜尋框右側，資料夾名稱改成一般字重。[驗證紀錄](docs/status/2026-12-11-plan-toolbar.md)與[設計書 v0.19](https://github.com/baga0607-cpu/bmcagent-design/commit/f753b8942d2303976041844e2301f74bd96e2dec)。
+
+2026-12-11 Plan 搜尋列已移除外框，輸入框靠左並縮至列內可用寬度的三分之二。[驗證紀錄](docs/status/2026-12-11-plan-toolbar.md)與[設計書 v0.18](https://github.com/baga0607-cpu/bmcagent-design/commit/d44a11f06c3559950c8484270a4b02d6430c05c3)。
+
+2026-12-11 正式 Plan 頁採用 B 版 Toolbar 與白底固定搜尋欄。[驗證紀錄](docs/status/2026-12-11-plan-toolbar.md)及[私有設計書 v0.17](https://github.com/baga0607-cpu/bmcagent-design/commit/e44a9ca4512d50239416b3c02f42a6d159e556a3)。
+
+2026-12-11 Plan 頁首顯示 Toolbar，各群組與命令靠左對齊。詳見[頁首交接](docs/status/2026-12-11-plan-toolbar.md)與[私有設計書 v0.16](https://github.com/baga0607-cpu/bmcagent-design/commit/bea929a7c1b11ddd9fa1321f92037e71e173c54e)。
+
+2026-12-11 Repository 的根目錄為 BMC，Plan 測項樹顯示所屬 Plan 名稱。匯入路徑與改名歷程的驗證見[交接紀錄](docs/status/2026-12-11-plan-toolbar.md)。[私有設計書 v0.15](https://github.com/baga0607-cpu/bmcagent-design/commit/d312cff9e56ac6cbd6fab761bb99273e905d3335)。
+
+2026-12-11 Plan 頁首、滑入工具列及 Edit Name Suffix 的實作與驗證見[本次交接](docs/status/2026-12-11-plan-toolbar.md)。對應[私有設計書 v0.14](https://github.com/baga0607-cpu/bmcagent-design/commit/480b2668b7de9bb0d668fa25b9e897e2b1a1ba25)。
+
 2026-12-10 平台實作與設計書發佈連結、驗證結果及限制見[當日發佈紀錄](docs/status/2026-12-10-publication.md)。[平台 commit a923be4](https://github.com/baga0607-cpu/bmcauto/commit/a923be4c4b4043f924e562594fb97248e6a39fba)，[私有設計書 v0.13](https://github.com/baga0607-cpu/bmcagent-design/commit/e364bd1d13b7935fce67ac7bc36caedf959d49af)。
 
 Execution 主頁已採用與兩個 Scope 相同的挑選式列表，並驗證勾選範圍、Run、預覽、結果操作及執行鎖。[操作與驗證紀錄](docs/status/2026-12-10-execution-picker.md)，[設計書 v0.13 commit](https://github.com/baga0607-cpu/bmcagent-design/commit/e364bd1d13b7935fce67ac7bc36caedf959d49af)。

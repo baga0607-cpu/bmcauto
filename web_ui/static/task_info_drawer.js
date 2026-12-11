@@ -22,7 +22,7 @@ window.TaskInfoDrawer = (() => {
       f => folderRow(f.id,f.name,ancestors,children(f.id,[...ancestors,f.id])),
       c => `<tr ${rowAttrs(ancestors)}><td><div class="scope-pick-line"><input type="checkbox" name="case" value="${escape(c.id)}" aria-label="Include ${escape(c.tc_name)}" ${included.has(c.id) ? 'checked' : ''} ${c.script_kind !== 'single' ? 'data-retired disabled' : ''}><span class="scope-pick-indent"></span><span class="folder-collapse-spacer"></span><span class="execution-case-name">${services.planCaseLabel(c)}</span></div></td></tr>`);
     const rows = children(null,['']);
-    return `<div class="scope-tree-scroll"><table class="scope-picker scope-list case-list-tree scope-tree repository-hierarchy" aria-label="Plan folders and Test Cases"><tbody>${folderRow('','BMC',[],rows,plan.testcases.length)}${rows ? '' : '<tr><td>No Test Cases</td></tr>'}</tbody></table></div>`;
+    return `<div class="scope-tree-scroll"><table class="scope-picker scope-list case-list-tree scope-tree repository-hierarchy" aria-label="Plan folders and Test Cases"><tbody>${folderRow('',plan.name,[],rows,plan.testcases.length)}${rows ? '' : '<tr><td>No Test Cases</td></tr>'}</tbody></table></div>`;
   }
 
   function folderCases(id) {

@@ -41,7 +41,7 @@ def operation_targets(args, data):
     return targets
 
 
-def snapshot(session, plan_id):
+def snapshot(session, plan_id, *, plan_only=False):
     items = {}
     name = session.query(ProjectPlan.name).filter_by(id=plan_id).scalar()
     if name is None:
@@ -50,9 +50,11 @@ def snapshot(session, plan_id):
     sku = session.get(PlanSKU, plan_id)
     if sku:
         items['Plan', plan_id]['SKU'] = sku.sku_id
+    if plan_only:
+        return items
     folders = {f.id: f for f in session.query(PlanFolder.id, PlanFolder.parent_id,
                PlanFolder.name, PlanFolder.position).filter_by(plan_id=plan_id)}
-    paths = {None: 'BMC'}
+    paths = {None: name}
 
     def path(identity):
         if identity not in paths:
@@ -171,7 +173,9 @@ def watch(session, plan_id, operation):
     watched.add(plan_id)
     data = request.get_json(silent=True) or {}
     folder_move = operation == 'Update folder' and ('relative_to' in data or 'parent_id' in data) and 'name' not in data
-    before = snapshot(session, plan_id)
+    # Renaming a Plan changes its display root without moving its contents.
+    plan_only = request.endpoint == 'patch_plan'
+    before = snapshot(session, plan_id, plan_only=plan_only)
     operator = request.environ.get('REMOTE_USER')
     targets = operation_targets(request.view_args or {}, data)
     batch_update = request.endpoint == 'batch_update_from_repository'
@@ -183,7 +187,7 @@ def watch(session, plan_id, operation):
     @event.listens_for(session, 'before_commit', once=True)
     def record(transaction):
         transaction.flush()
-        after = snapshot(transaction, plan_id)
+        after = snapshot(transaction, plan_id, plan_only=plan_only)
         overwrites = transaction.info.get('plan_import_overwrites', {})
         at = datetime.now(timezone.utc).isoformat()
         if batch_update:
@@ -202,7 +206,7 @@ def watch(session, plan_id, operation):
         if changes:
             if operation == 'Sort Test Cases':
                 key = ('Folder', data.get('folder_id'))
-                changes[0]['action_items'] = [dict(item=after.get(key, {}).get('path', 'BMC'), kind='Folder')]
+                changes[0]['action_items'] = [dict(item=after.get(key, {}).get('path', after['Plan', plan_id]['name']), kind='Folder')]
             else:
                 imports = transaction.info.get('plan_import_items', [])
                 imported_keys = set()

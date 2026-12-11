@@ -1023,10 +1023,10 @@ def register(app, runtime):
         decisions=data.get('decisions') or {}
         if not isinstance(decisions,dict): raise ps.StateError('Invalid conflict decisions')
         incoming=[]
-        def plan_folder_path(folder):
-            return 'BMC/'+folder.path if folder else 'BMC'
+        def plan_folder_path(plan, folder):
+            return plan.name+'/'+folder.path if folder else plan.name
 
-        target_path = plan_folder_path(target)
+        target_path = plan_folder_path(destination, target)
         folder_paths = {}
 
         def read_item(row, destination_folder_path):
@@ -1041,7 +1041,7 @@ def register(app, runtime):
                 definition_data=definition(runtime['MAIN_PROGRAM_DIR'],row);meta=definition_data['metadata']
                 item=dict(id=row.system_id,name=row.display_name,note=row.case_note,source=script_file(runtime['MAIN_PROGRAM_DIR'],row).read_bytes().decode('utf-8'),version=row.modified_at,
                           settings=validate_settings(meta,definition_data['settings']),repository_id=row.repository_id)
-                item['source_path'] = plan_folder_path(row.folder_obj)+'/'+row.configured_name
+                item['source_path'] = plan_folder_path(origin_plan, row.folder_obj)+'/'+row.configured_name
             item['destination_folder_path'] = destination_folder_path
             item.update(source_dates(meta))
             item['canonical']=meta['name'].strip().casefold();incoming.append(item);return item
@@ -1104,7 +1104,7 @@ def register(app, runtime):
         keys=ordered_import_selection(s,source_scope,selection_parents) if selection_parents and len(selection)>1 else selection
         if any(key.startswith('folder:') for key in selection):
             for folder in s.query(ps.PlanFolder).filter_by(plan_id=plan_id):
-                path = plan_folder_path(folder)
+                path = plan_folder_path(destination, folder)
                 folder_paths[path.casefold()] = path
         if picked:
             root = None if source_type == 'plan' else rt.ROOT
@@ -1141,7 +1141,7 @@ def register(app, runtime):
         for tc in s.query(TestCase).filter_by(plan_id=plan_id).order_by(TestCase.system_id):
             try: source=script_file(runtime['MAIN_PROGRAM_DIR'],tc).read_text(encoding='utf-8');canonical=metadata(source)['name'].strip().casefold()
             except (OSError,UnicodeError,SyntaxError,ps.StateError): source='';canonical=tc.normalized_name
-            folder_path = plan_folder_path(tc.folder_obj)
+            folder_path = plan_folder_path(destination, tc.folder_obj)
             path = folder_path+'/'+tc.configured_name
             existing.append(dict(id=tc.system_id,name=tc.display_name,note=tc.case_note,canonical=canonical,modified_at=tc.modified_at,**source_dates_for_case(runtime['MAIN_PROGRAM_DIR'],tc),
                                  folder_path=folder_path,path=path,token=fingerprint(source,json.loads(tc.settings_json or '{}'),tc.modified_at,tc.case_note,path)))

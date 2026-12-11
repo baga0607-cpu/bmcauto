@@ -3,7 +3,7 @@
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const icons = {replace:'M3 8h16l-4-4m6 12H5l4 4',history:'M3 11a9 9 0 1 1 2 7M3 4v7h7 M12 7v5l4 2',edit:'M4 16l12-12 4 4L8 20H4z',settings:'M4 7h16M4 17h16M8 4v6M16 14v6',sort:'M4 4v16m-3-3 3 3 3-3M10 5h4M10 11h7M10 17h10',folderPlus:'M3 7h7l2 2h9v11H3z M3 7V4h7l2 3 M12 12v6 M9 15h6',eye:'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',plus:'M12 5v14M5 12h14',folder:'M3 7h7l2 2h9v11H3z M3 7V4h7l2 3',plan:'M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h7',task:'M8 4h12v17H4V4h4 M8 2h8v4H8z M8 11l2 2 5-5',trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',menu:'M4 6h16M4 12h16M4 18h16',sun:'M12 3v2M12 19v2M3 12h2M19 12h2M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0'};
+const icons = {search:'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0 M15.5 15.5l4.5 4.5',replace:'M3 8h16l-4-4m6 12H5l4 4',history:'M3 11a9 9 0 1 1 2 7M3 4v7h7 M12 7v5l4 2',edit:'M4 16l12-12 4 4L8 20H4z',settings:'M4 7h16M4 17h16M8 4v6M16 14v6',sort:'M4 4v16m-3-3 3 3 3-3M10 5h4M10 11h7M10 17h10',folderPlus:'M3 7h7l2 2h9v11H3z M3 7V4h7l2 3 M12 12v6 M9 15h6',eye:'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',plus:'M12 5v14M5 12h14',folder:'M3 7h7l2 2h9v11H3z M3 7V4h7l2 3',plan:'M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h7',task:'M8 4h12v17H4V4h4 M8 2h8v4H8z M8 11l2 2 5-5',trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',menu:'M4 6h16M4 12h16M4 18h16',sun:'M12 3v2M12 19v2M3 12h2M19 12h2M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0'};
 const sharedIcons = new Set(["checkAll","clearSelection","confirm","chevron","close","planFolder"]);
 icons.activityList='M8 6h13 M8 12h13 M8 18h13 M3 6h1 M3 12h1 M3 18h1';
 const icon = name => sharedIcons.has(name) ? `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#${name}"/></svg>` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name] || icons.plan}"/></svg>`;
@@ -88,6 +88,9 @@ function projectEntryRoute() {
   // A removed Plan should return to the surviving Project's Plan list.
   return savedRoute?.startsWith(base+'/plan/')?base+'/plans':base;
 }
+function projectPicker(selected) {
+  return `<div class="project-heading-picker"><label for="project-search">Project</label><div class="project-picker"><input id="project-search" type="text" role="combobox" aria-expanded="false" aria-controls="project-options" aria-autocomplete="list" value="${escape(selected.name)}" data-selected-name="${escape(selected.name)}" placeholder="Search Projects" aria-label="Search Projects" autocomplete="off"><div class="project-picker-menu" hidden><div id="project-options" class="project-options" role="listbox">${state.projects.map(p=>button(escape(p.name),'choose-project','',`data-project-id="${escape(p.id)}" data-project-name="${escape(p.name.toLowerCase())}" data-no-translate role="option" aria-selected="${p.id===selected.id}"`)).join('')}</div><p id="project-search-empty" class="help" hidden>No matching Projects</p></div></div></div>`;
+}
 function drawTree() {
   const {project,plan,task}=context();
   if(project){
@@ -98,7 +101,7 @@ function drawTree() {
   const section=state.route[2]==='execution'?'execution':task?'execution':plan||state.route[2]==='test-plans'?'plans':state.route[2]||'info';
   const navigationIcons={"Dashboard":"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z","Schedule":"M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3 M14 17h3","Task":"M8 4h12v17H4V4h4 M8 2h8v4H8z M8 12l2 2 5-5","Project:":"M3 7h7l2 2h9v11H3z M3 7V4h7l2 3 M7 13h4 M7 16h8","Plan":"M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h5","Execution":"M6 3v18l14-9z","Report":"M4 3h16v18H4z M8 17v-4 M12 17V9 M16 17v-7","bug":"M8 8h8v8a4 4 0 0 1-8 0z M9 8V5h6v3 M4 10h4 M16 10h4 M3 15h5 M16 15h5 M5 21l4-3 M19 21l-4-3","Repository":"M2 8l10-5 10 5v13H2z M6 21V10h12v11 M6 14h12 M6 17.5h12"};
   const navLink=(href,label,current=false)=>`<a href="${href}" aria-label="${escape(label)}" title="${escape(label)}" ${current?'aria-current="page"':''}><span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${navigationIcons[label]}"/></svg></span><span class="sidebar-label">${label}</span></a>`;
-  const projectLinks=selected?`<div class="sidebar-project-heading">${navLink(path(selected)+'/info','Project:',Boolean(project&&section==='info'))}<div class="project-picker"><input id="project-search" type="text" role="combobox" aria-expanded="false" aria-controls="project-options" aria-autocomplete="list" value="${escape(selected.name)}" data-selected-name="${escape(selected.name)}" placeholder="Search Projects" aria-label="Search Projects" autocomplete="off"><div class="project-picker-menu" hidden><div id="project-options" class="project-options" role="listbox">${state.projects.map(p=>button(escape(p.name),'choose-project','',`data-project-id="${escape(p.id)}" data-project-name="${escape(p.name.toLowerCase())}" data-no-translate role="option" aria-selected="${p.id===selected.id}"`)).join('')}</div><p id="project-search-empty" class="help" hidden>No matching Projects</p></div></div></div>${[['plans','Plan'],['execution','Execution'],['reports','Report'],['bugs','bug']].map(([id,label])=>navLink(id==='execution'?'#/execution':path(selected)+'/'+id,label,Boolean(id==='execution'?state.route[0]==='execution':project&&section===id))).join('')}`:'<p class="help">Create a Project to get started.</p>';
+  const projectLinks=selected?`<div class="sidebar-project-heading">${navLink(path(selected)+'/info','Project:',Boolean(project&&section==='info'))}</div>${[['plans','Plan'],['execution','Execution'],['reports','Report'],['bugs','bug']].map(([id,label])=>navLink(id==='execution'?'#/execution':path(selected)+'/'+id,label,Boolean(id==='execution'?state.route[0]==='execution':project&&section===id))).join('')}`:'<p class="help">Create a Project to get started.</p>';
   $('#navigation-content').innerHTML=`<nav class="sidebar-navigation" aria-label="Workspace navigation">${navLink('#/dashboard','Dashboard',state.route[0]==='dashboard')}${navLink('#/tasks','Schedule',state.route[0]==='tasks'&&['schedule','my-schedule'].includes(state.managerTab))}${navLink('#/tasks/list','Task',state.route[0]==='tasks'&&['list','my-task','info'].includes(state.managerTab))}${projectLinks}${navLink('#/repository','Repository',state.route[0]==='repository')}</nav>`;
 }
 function openProjectPicker() {
@@ -114,7 +117,7 @@ function closeProjectPicker() {
 // Pointer position controls the rail; navigation clicks retain its current state.
 let sidebarKeyboard=false,sidebarPointerInside=false;
 function collapseSidebar(){
- $('#navigator').classList.remove('sidebar-open');closeProjectPicker();
+ $('#navigator').classList.remove('sidebar-open');
  if($('#navigator').contains(document.activeElement))$('#workspace').focus({preventScroll:true});
 }
 document.addEventListener('keydown',event=>{if(event.key==='Tab')sidebarKeyboard=true;},true);
@@ -219,15 +222,77 @@ function activePlanFor(project){
  if(!ids.includes(selected)){selected=ids[0]||null;selectPlanFor(project,selected);}
  state.inlinePlanId=selected;return selected;
 }
+// The options endpoint resolves explicit SKU links and legacy Plan names.
+const skuOptionsByProjects=new WeakMap();
+async function showPlanSku(label,project,plan){
+  const projects=state.projects;
+  try {
+    if(!skuOptionsByProjects.has(projects))skuOptionsByProjects.set(projects,api('/api/tasks/options'));
+    const options=await skuOptionsByProjects.get(projects);
+    if(!label.isConnected)return;
+    const owner=options.projects?.find(item=>item.id===project.id);
+    const skuId=owner?.plans.find(item=>item.id===plan.id)?.sku_id;
+    const sku=owner?.skus.find(item=>item.id===skuId);
+    label.textContent='SKU · '+(sku?.name||sku?.full_name||'—');
+  }catch{
+    skuOptionsByProjects.delete(projects);
+    label.textContent='SKU unavailable';
+  }
+  label.hidden=false;
+}
+function planCommandBar(plan){
+  const dialog='aria-haspopup="dialog"';
+  const group=(name,items)=>`<div class="plan-command-group" role="group" aria-label="${name}"><strong>${name}</strong>${items.join('')}</div>`;
+  const planActions=group('Plan',[
+    button('Add Plan','new-plan','',dialog),
+    button('Edit Plan','edit-plan','',dialog+(!plan||plan.locked?' disabled':'')),
+    button('Activity Log','plan-history','',dialog+(plan?'':' disabled'))
+  ]);
+  const commands=plan?[
+    group('Organize',[button('New Folder','new-plan-folder','',dialog),button('Rename Folder','rename-plan-folder','',dialog),button('Sort','resort-plan-folder'),button('Delete','plan-selection-delete','danger',dialog+' disabled')]),
+    group('Test Case',[button('Import Case','choose-import-source','',dialog),button('Parameters','plan-case-parameters','',dialog+' hidden'),button('Copy Case','duplicate-case-config','',dialog+' data-configure-case disabled'),button('Check Version','plan-case-versions','',dialog)]),
+    group('Version &amp; view',[button('Case History','plan-case-history','',dialog+' disabled'),button('View Code','toggle-plan-code','','aria-controls="plan-step-preview" aria-pressed="false" disabled')])
+  ].join(''):'';
+  return `<details id="plan-command-bar" class="plan-manage plan-tools"><summary>${icon('menu')}Toolbar</summary><div class="plan-commands">${planActions}${commands}</div></details>`;
+}
+function bindPlanCommandBar(bar){
+  if(!bar)return;
+  const trigger=bar.querySelector('summary');
+  let timer;
+  function open(){clearTimeout(timer);bar.open=true;}
+  function scheduleClose(){
+    clearTimeout(timer);
+    timer=setTimeout(()=>{
+      if(!bar.matches(':hover')&&!bar.querySelector(':focus-visible'))bar.open=false;
+    },220);
+  }
+  trigger.addEventListener('pointermove',event=>{if(event.pointerType!=='touch'&&!bar.open)open();});
+  bar.addEventListener('pointerleave',scheduleClose);
+  trigger.addEventListener('focus',()=>{if(planToolbarTabbing)open();});
+  bar.addEventListener('focusout',scheduleClose);
+  trigger.addEventListener('click',event=>{event.preventDefault();open();});
+  bar.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){trigger.focus();bar.open=false;event.preventDefault();}
+  });
+  bar.addEventListener('click',event=>{
+    if(event.target.closest('button[data-action]')){trigger.focus({preventScroll:true});bar.open=false;}
+  });
+}
+let planToolbarTabbing=false;
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Tab')return;
+  planToolbarTabbing=true;
+  setTimeout(()=>{planToolbarTabbing=false;},0);
+},true);
 async function planEditorList(project,plan=project.plans.find(p=>p.id===activePlanFor(project))){
  const options=planTabIds(project).map(id=>{
    const item=project.plans.find(p=>p.id===id);
    return `<option value="${escape(id)}" ${plan?.id===id?'selected':''} data-no-translate>${escape(item.name)}</option>`;
  }).join('');
- const controls=`<div class="plan-controls"><div class="plan-current"><span id="plan-picker-label" data-no-translate>PLAN</span><select id="plan-picker" aria-labelledby="plan-picker-label" ${plan?'':'disabled'}>${options}</select></div>
- <div class="plan-header-actions">${button('Add Plan','new-plan','','aria-haspopup="dialog"')}${button('Edit Plan','edit-plan','','aria-haspopup="dialog" '+(!plan||plan.locked?'disabled':''))}
- ${button('Activity Log','plan-history','','aria-haspopup="dialog" '+(!plan?'disabled':''))}</div></div>`;
- return controls+'<section class="plan-inline-editor" aria-label="Plan workspace">'+(plan?await planPage(project,plan):empty('No Test Plans','Use Add Plan to create a Plan.'))+'</section>';
+ const controls=`<header class="plan-workspace-head"><div class="plan-identity">${projectPicker(project)}
+   <span class="plan-sku" data-plan-sku hidden></span></div>
+   <div class="plan-current"><label for="plan-picker">Plan</label><select id="plan-picker" ${plan?'':'disabled'}>${options}</select></div></header>`;
+ return controls+'<section class="plan-inline-editor" aria-label="Plan workspace">'+(plan?await planPage(project,plan):planCommandBar(plan)+empty('No Test Plans','Use Add Plan to create a Plan.'))+'</section>';
 }
 function reportPage(project){
   state.reportExpanded??=new Set();state.reportMatrices??=new Set();
@@ -496,8 +561,8 @@ async function refreshPlanSteps(plan,selected){
  for(const row of visible)row.classList.toggle('case-preview-current',row===target);
  const mode=state.planPreviewMode||'step';
  const toggle=document.querySelector('.plan-manage [data-action="toggle-plan-code"]');
- const historyButton=panel.querySelector('[data-action="plan-case-history"]');
- for(const control of document.querySelectorAll('.plan-manage [data-configure-case]')){
+ const historyButton=$('#plan-command-bar [data-action="plan-case-history"]');
+ for(const control of document.querySelectorAll('#plan-command-bar [data-configure-case], #plan-step-preview [data-configure-case]')){
    control.disabled=plan.locked||tc?.script_kind!=='single';
    control.dataset.id=id;
  }
@@ -514,7 +579,7 @@ async function refreshPlanSteps(plan,selected){
  panel.querySelector('h2').textContent=match?.[2]||name;
  const note=panel.querySelector('.plan-case-note');
  note.textContent=tc?.case_note?'_'+tc.case_note:'';
- note.hidden=!tc;
+ note.parentElement.hidden=!tc;
  const info=panel.querySelector('.plan-case-info');
  info.hidden=!tc;
  const showInfo=(modified,feature)=>{
@@ -525,7 +590,7 @@ async function refreshPlanSteps(plan,selected){
    featureId.title=featureId.textContent;
  };
  showInfo(tc?.source_modified_at,tc?.feature_id);
- const parameters=info.querySelector('[data-action="plan-case-parameters"]');
+ const parameters=$('#plan-command-bar [data-action="plan-case-parameters"]');
  parameters.hidden=!(tc?.parameter_count>0&&tc.script_kind==='single');
  parameters.dataset.id=id;
  parameters.title=parameters.hidden?'Parameters':`Parameters (${tc.parameter_count})`;
@@ -622,7 +687,9 @@ function refreshPlanSelection(){
  const selected=planSelection(),rows=planRows();
  highlightTreeSelection(rows,planRowKey,selected,folderSelectionContents(selected,plan.folders,plan.testcases));
  const {folder_ids,case_ids}=planSelectionData();
- updateSearchActions($('#plan-search'),selected);
+ const search=$('#plan-search');
+ const searchingWithoutSelection=!selected.size&&(search?.dataset.searchStarted==='true'||Boolean(search?.value));
+ $('#plan-case-list').classList.toggle('plan-multiselect',selected.size>1);
  refreshPlanSteps(plan,selected);
  const folder=folder_ids[0]||'',oneFolder=selected.size===1&&folder_ids.length===1;
  const parent=folder||plan.testcases.find(c=>c.id===case_ids[0])?.folder_id||'';
@@ -633,9 +700,10 @@ function refreshPlanSelection(){
    'resort-plan-folder':[selected.size>1||case_ids.length>0,folder],
    'plan-selection-delete':[state.importBusy||!canDeletePlanSelection(rows),'']
  };
- for(const control of $$('.plan-tools [data-action]')){
+ for(const control of $$('#plan-command-bar [data-action]')){
    const setting=actions[control.dataset.action];
-   if(setting){control.disabled=plan.locked||setting[0];control.dataset.id=setting[1];}
+   if(setting){control.disabled=plan.locked||searchingWithoutSelection||setting[0];control.dataset.id=setting[1];}
+   if(control.dataset.action==='plan-selection-delete')control.textContent=selected.size>1?`Delete (${selected.size})`:'Delete';
  }
 }
 function selectPlanRow(row,event){
@@ -722,7 +790,10 @@ function planCaseLabel(c){
   return automation(c.automation)+caseListCaption(c.tc_name);
 }
 function planFolderLabel(name,count){
-  return icon('planFolder')+'<strong>'+escape(name)+'</strong>'+(count===undefined?'':`<span class="repository-folder-count">(${count})</span>`);
+  return icon('planFolder')+'<strong data-no-translate>'+escape(name)+'</strong>'+(count===undefined?'':`<span class="repository-folder-count">(${count})</span>`);
+}
+function planFolderLocation(plan,folder){
+  return folder ? plan.name+' / '+(folder.folder_path||folder.name) : plan.name;
 }
 function planCaseTable(plan) {
 
@@ -749,8 +820,8 @@ function planCaseTable(plan) {
     if(query&&!descendants)return '';
     return `<tr tabindex="0" class="repository-folder-row" data-plan-folder="${escape(f.id)}" draggable="${!plan.locked}" style="--depth:${depth}"><td><div class="repository-folder-line">${disclosure(f.id,descendants)}<button class="repository-folder-name" data-action="select-plan-folder" data-id="${escape(f.id)}" aria-pressed="${state.planFolder===f.id}" title="${escape(path)}">${planFolderLabel(f.name)}</button></div></td></tr>${collapsed.has(f.id)?'':descendants}`;
   },c=>caseRow(c,depth),c=>KeywordSearch.matches(sourceSearchText(c),query));
-  const rows=children(null,1,'BMC');
-  const body=query&&!rows?noCaseSearchResults:`<tr tabindex="0" class="repository-folder-row" data-plan-folder=""><td><div class="repository-folder-line">${disclosure('',rows)}<button type="button" class="repository-folder-name" aria-pressed="${chosen.has('folder:')}" title="BMC">${planFolderLabel('BMC',plan.testcases.length)}</button></div></td></tr>${rows?(collapsed.has('')?'':rows):`<tr><td>No Test Cases</td></tr>`}`;
+  const rows=children(null,1,plan.name);
+  const body=query&&!rows?noCaseSearchResults:`<tr tabindex="0" class="repository-folder-row" data-plan-folder=""><td><div class="repository-folder-line">${disclosure('',rows)}<button type="button" class="repository-folder-name" aria-pressed="${chosen.has('folder:')}" title="${escape(plan.name)}">${planFolderLabel(plan.name,plan.testcases.length)}</button></div></td></tr>${rows?(collapsed.has('')?'':rows):`<tr><td>No Test Cases</td></tr>`}`;
   return `<div class="table-wrap repository-scroll"><table id="repository-table" class="case-list-tree repository-hierarchy case-list-columns" aria-label="Plan folders and Test Cases"><tbody>${body}</tbody></table></div>`;
 }
 function importPickChildren(source){
@@ -830,8 +901,8 @@ function importSourceTable(){
     const children=f.is_root&&!contents?emptyRow:open?contents:'';
     return `<tr ${f.is_root?'data-import-root':''} class="repository-folder-row" data-import-kind="folder" data-import-id="${escape(f.id)}" style="--depth:${depth}"><td><div class="import-pick-line">${checkbox(f.name)}${indent}${toggle}<span class="repository-folder-name import-pick-name" title="${escape(path)}">${planFolderLabel(f.name,f.is_root?source.cases.length:undefined)}</span></div></td></tr>${children}`;
   }
-  const planSource=source.type==='plan',contents=children(null,planSource?1:0,planSource?'BMC':'');
-  const rows=planSource?renderFolder({id:'',name:'BMC',is_root:true},0,'BMC',contents):contents;
+  const planSource=source.type==='plan',contents=children(null,planSource?1:0,planSource?source.label:'');
+  const rows=planSource?renderFolder({id:'',name:source.label,is_root:true},0,source.label,contents):contents;
   return `<div class="table-wrap repository-scroll"><table class="case-list-tree repository-hierarchy import-source-table" aria-label="Import source folders and Test Cases"><tbody>${rows||emptyRow}</tbody></table></div>`;
 }
 function importSourceOptions(){
@@ -872,24 +943,13 @@ async function planPage(project, plan) {
   let contents;
   if(state.panel==='add-repository'){
     state.repository=await api('/api/repository/testcases');state.repositoryFolders=await api('/api/repository/folders');
-    contents=`<div class="toolbar"><h2>Add from Repository</h2>${button('Back to Plan','close-panel')}</div>${repositoryWorkspace(true,plan)}`;
+    contents=`${planCommandBar(plan)}<div class="toolbar"><h2>Add from Repository</h2>${button('Back to Plan','close-panel')}</div>${repositoryWorkspace(true,plan)}`;
   }else{
-    contents=`<div class="repository-layout plan-step-layout"><div class="repository-page-controls actions plan-tools"><label><span class="sr-only">Find Test Case</span><input id="plan-search" type="search" placeholder="Find Test Case" value="${escape(state.planSearch||'')}"></label><details class="plan-manage"><summary>Action</summary><fieldset aria-label="Action">
-      ${button('Import Case','choose-import-source','','aria-haspopup="dialog"')}
-      ${button('Sort','resort-plan-folder')}
-      ${button('Edit Case Note','edit-case-note','','aria-haspopup="dialog" data-configure-case disabled')}
-      ${button('Copy Case','duplicate-case-config','','aria-haspopup="dialog" data-configure-case disabled')}
-      ${button('New Folder','new-plan-folder','','aria-haspopup="dialog"')}
-      ${button('Rename Folder','rename-plan-folder','','aria-haspopup="dialog"')}
-      ${button('Check Version','plan-case-versions','','aria-haspopup="dialog"')}
-      ${button('Delete','plan-selection-delete','danger','aria-haspopup="dialog" disabled')}
-      ${button('View Code','toggle-plan-code','','data-no-translate aria-pressed="false" aria-controls="plan-step-preview" disabled')}
-    </fieldset></details></div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div><section id="plan-step-preview" aria-label="Test Case preview"><div class="plan-step-heading">
+    contents=`<div class="repository-layout plan-step-layout"><div class="repository-page-controls actions plan-tools"><label class="plan-tree-search"><span class="sr-only">Find Test Case</span>${icon('search')}<input id="plan-search" type="search" placeholder="Search by case ID or name" value="${escape(state.planSearch||'')}"></label>${planCommandBar(plan)}</div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div><section id="plan-step-preview" aria-label="Test Case preview"><div class="plan-step-heading">
     <div class="plan-preview-topline"><small class="plan-case-code"></small><div class="plan-case-info" hidden>
-      ${button('Parameters','plan-case-parameters','','aria-haspopup="dialog" hidden')}
-      ${button('Case History','plan-case-history','','aria-haspopup="dialog" disabled')}
-    <time data-no-translate></time><span data-feature-id data-no-translate></span></div></div>
-    <h2></h2><div class="plan-case-note" data-no-translate hidden></div></div><div class="plan-step-scroll"></div></section></div>`;
+    <time title="Case Version" data-no-translate></time><span data-feature-id data-no-translate></span></div></div>
+    <h2></h2><div class="plan-suffix-row" hidden><span class="plan-case-note" data-no-translate></span>
+    ${button(icon('edit')+'<span>Edit Name Suffix</span>','edit-case-note','plan-suffix-edit','aria-haspopup="dialog" data-configure-case disabled')}</div></div><div class="plan-step-scroll"></div></section></div>`;
   }
   return (plan.locked?'<div class="notice info">A Task is running. Plan structure and Task scope are locked. Only the running Test Case’s Python file and parameters are locked.</div>':'')+contents;
 }
@@ -994,7 +1054,7 @@ function executionTree(task,plan){
    }
    return folder;
  }
- const root=branch('','BMC','BMC');
+ const root=branch('',plan.name,plan.name);
  return {root,groups};
 }
 function executionRows(task){
@@ -1224,7 +1284,7 @@ function bindExecutionScope(d,plan,task){
    d.el.querySelector('[type=submit]').disabled=d.saving||locked();
    d.dirty=selected.size!==initial.size||[...selected].some(id=>!initial.has(id));
  }
- function render(){body.innerHTML=branch('','BMC',0);initialized=true;update();}
+ function render(){body.innerHTML=branch('',plan.name,0);initialized=true;update();}
  body.addEventListener('click',event=>{
    const row=event.target.closest('tr');if(!row||!body.contains(row))return;
    const folder=row.dataset.folder,toggle=row.querySelector('[data-expand]');
@@ -1858,7 +1918,7 @@ function historyDetails(entry,caseNames,historyDirectory,automaticOrder){
  const deleted=entry.operation==='folder_modify'&&changes.some(c=>c.before?.folder_path&&!c.after);
  const operations={folder_create:'Create folder',folder_modify:deleted?'Delete folder':'Update folder',
    import:'Import Test Cases', remove:'Delete Test Case',replace:'Replace Test Case',move:'Move items',
-   delete:'Delete items',resort:'Sort','Sort Test Cases':'Sort',case_move:'Move Test Cases'};
+   delete:'Delete items',resort:'Sort','Sort Test Cases':'Sort',case_move:'Move Test Cases','Edit Case Note':'Edit Name Suffix'};
  const operation=operations[entry.operation]||entry.operation;
  function legacyItems(){
    const items=new Map();
@@ -2473,7 +2533,10 @@ async function draw() {
   const logOutput=oldPane?.querySelector('[data-execution-live]');
   const logTop=logOutput?.scrollTop,logLeft=logOutput?.scrollLeft;
   const paneFocus=oldPane?.contains(document.activeElement)?document.activeElement:null;
-  workspace.innerHTML=html;
+  workspace.innerHTML=section==='project' && project && ['info','reports','bugs'].includes(state.route[2]||'info') ? projectPicker(project)+html : html;
+  bindPlanCommandBar(workspace.querySelector('#plan-command-bar'));
+  const sku=workspace.querySelector('[data-plan-sku]');
+  if(sku&&plan)showPlanSku(sku,project,plan);
   const newPane=$('.execution-log-pane',workspace);
   if(newPane&&oldPane&&oldPane.dataset.executionTaskId===newPane.dataset.executionTaskId)newPane.replaceWith(oldPane);
   if(previousTask){
@@ -2686,8 +2749,8 @@ async function doAction(action, element) {
     const tc=plan.testcases.find(c=>c.id===element.dataset.id);
     if(!tc||plan.locked)return;
     const duplicate=action==='duplicate-case-config';
-    const body=`<p data-no-translate>${escape(tc.tc_name)}</p><label class="field"><span>Case Note</span><input maxlength="255" data-allow-empty value="${escape(tc.case_note||'')}"></label>`;
-    return planOperationDialog(duplicate?'Copy Case':'Edit Case Note',body,duplicate?'Copy':'Save',duplicate?'plan-create':'plan-edit',async note=>{
+    const body=`<p data-no-translate>${escape(tc.tc_name)}</p><label class="field"><span>Name Suffix</span><input maxlength="255" data-allow-empty value="${escape(tc.case_note||'')}"></label>`;
+    return planOperationDialog(duplicate?'Copy Case':'Edit Name Suffix',body,duplicate?'Copy':'Save',duplicate?'plan-create':'plan-edit',async note=>{
       const result=await api('/api/plans/'+encodeURIComponent(plan.id)+'/testcases/'+encodeURIComponent(tc.id)+'/configuration','POST',
         {case_note:note,duplicate,settings_revision:tc.settings_revision});
       state.planVersionCheck=null;
@@ -2860,7 +2923,7 @@ async function doAction(action, element) {
     if(plan.locked||selection.length!==1||!selection[0].startsWith('folder:')||!discard())return;
     state.importTargetId=selection[0].slice(7);
     const folder=plan.folders.find(f=>f.id===state.importTargetId);
-    state.importTargetPath=folder?'BMC / '+(folder.folder_path||folder.name):'BMC';
+    state.importTargetPath=planFolderLocation(plan,folder);
     state.dirty=false;element.disabled=true;
     state.importReturnScrollTop=$('#plan-case-list>.repository-scroll')?.scrollTop??0;
     renderImportWorkspace();
@@ -2885,7 +2948,7 @@ async function doAction(action, element) {
     if(!discard())return;state.dirty=false;
     const parent=element.dataset.id||null;
     const folder=plan.folders.find(f=>f.id===parent);
-    const location=folder?'BMC / '+(folder.folder_path||folder.name):'BMC';
+    const location=planFolderLocation(plan,folder);
     planOperationDialog('New folder',`<p>Location: ${escape(location)}</p><label class="field"><span>Folder name</span><input maxlength="100" required></label>`,
       'Create','plan-create',async name=>{
         const created=await api('/api/plans/'+plan.id+'/folders','POST',{name,parent_id:parent});
@@ -3396,7 +3459,7 @@ async function closeImportWorkspace(imported=false){
  dialog?.close();dialog?.remove();
  if(imported||committed)await draw();
  if(context().plan?.id!==planId||state.importSource)return;
- $('.plan-tools .plan-manage > summary')?.focus({preventScroll:true});
+ $('#plan-command-bar > summary')?.focus({preventScroll:true});
  const list=$('#plan-case-list>.repository-scroll');
  // The main list gets its final height in the next animation frame.
  if(list)requestAnimationFrame(()=>{if(imported)planRows().find(row=>row.dataset.planFolder===state.importTargetId)?.scrollIntoView({block:'start'});else list.scrollTop=scrollTop||0;});

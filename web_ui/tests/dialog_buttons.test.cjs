@@ -65,11 +65,12 @@ test('dialog commands keep page styles isolated and preserve safe keyboard order
   const repo = await post('/api/repository/testcases',{source});
   await post('/api/plans/'+plan_id+'/repository/testcases',{repository_id:repo.id});
   await page.goto('/#/project/'+project.id+'/plans');
-  await page.locator('.plan-tools summary').click();
+  await page.locator('[data-plan-folder=""] .repository-folder-name').click();
+  await page.locator('#plan-command-bar summary').hover();
   await page.locator('[data-action=choose-import-source]').click();
   const workspace = page.locator('#plan-import-workspace-dialog');
-  await workspace.locator('[data-import-kind=case]').first().dragTo(
-    workspace.locator('[data-plan-folder=""]').first(),{targetPosition:{x:80,y:14}});
+  await workspace.locator('[data-import-kind=case] input').first().check();
+  await workspace.locator('#plan-import-submit').click();
   const conflict = page.locator('#import-conflict-dialog');
   await conflict.waitFor();
   assert.deepEqual(await conflict.locator('button').allTextContents(),
@@ -77,7 +78,6 @@ test('dialog commands keep page styles isolated and preserve safe keyboard order
   assert.equal(await page.evaluate(() => document.activeElement.dataset.action), 'cancel-import-conflicts');
   await conflict.locator('[data-conflict-choice=skip]').click();
   await conflict.waitFor({state:'hidden'});
-  await workspace.locator('[data-action=close-import-source]').click();
   await workspace.waitFor({state:'hidden'});
 });
 
@@ -137,6 +137,7 @@ test('Check Version and Case History use the same neutral Close hover', async t 
   await page.locator('[data-action=plan-case-versions]').click();
   await inspect('Plan Check Version');
   await page.locator('[data-plan-case]').first().click();
+  await page.locator('#plan-command-bar summary').hover();
   await page.locator('[data-action=plan-case-history]').click();
   await inspect('Plan Case History');
   await page.goto('/#/repository');

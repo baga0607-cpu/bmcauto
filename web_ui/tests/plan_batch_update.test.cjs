@@ -65,6 +65,7 @@ test('Check Version previews selected Plan cases, updates them together and link
     dialog.locator('[data-version-confirm]').click()
   ]);
   assert.ok(response.ok(),await response.text());
+  await page.locator('#plan-command-bar summary').hover();
   await page.locator('[data-action=plan-history]').click();
   const rows = page.locator('dialog[open] tbody tr').filter({hasText:'Update Test Case'});
   await rows.first().waitFor();

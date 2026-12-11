@@ -79,10 +79,13 @@ class PlanHistoryTest(unittest.TestCase):
         paths = {root:'BMC/Service entry',nested:'BMC/Lab/Service entry'}
         first_id = nested if second['id'] == root else root
         expected = [dict(action=action,source_path=paths[identity],destination_plan='Plan A',
-                         destination_path='BMC/Suite/Service entry') for action,identity in
+                         destination_path='Plan A/Suite/Service entry') for action,identity in
                     [('add',first_id),('overwrite',second['id'])]]
         self.assertEqual(records(), expected)
         self.assertEqual(self.client.patch('/api/plans/a', json={'name':'Renamed Plan'}).status_code, 200)
+        renamed = self.history()[0]
+        self.assertEqual([item['kind'] for item in renamed['changed_items']], ['Plan'])
+        self.assertEqual([change['kind'] for change in renamed['changes']], ['Plan'])
         self.assertEqual(self.client.patch('/api/folders/'+suite, json={'name':'Renamed Suite'}).status_code, 200)
         self.assertEqual(records(), expected)
 
@@ -110,7 +113,7 @@ class PlanHistoryTest(unittest.TestCase):
         self.assertEqual(self.client.post('/api/plans/a/items/remove',json=payload).status_code,200)
         moved = [c for c in self.history()[0]['changes'] if c['kind']=='Test Case']
         self.assertEqual(len(moved),2)
-        self.assertTrue(all(c['before']['folder']=='BMC/Group' and c['after']['folder']=='BMC' for c in moved))
+        self.assertTrue(all(c['before']['folder']=='Plan A/Group' and c['after']['folder']=='Plan A' for c in moved))
         self.assertEqual(sorted(c['after']['position'] for c in moved),[1,2])
 
     def test_sort_records_displayed_order_only_when_changed(self):
