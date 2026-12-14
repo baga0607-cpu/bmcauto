@@ -1705,7 +1705,7 @@ async function openPlanCaseDialog(plan,id,source,executionOpener=null){
    dialog.classList.add('plan-parameters-dialog');
    body.innerHTML='<p class="help">Saved parameters belong to '+escape(plan.name)+' and apply to every Task using this Plan case.</p>'+(locked?'<p class="notice info">This Test Case is running. Parameters are locked until it finishes.</p>':'')+'<form id="plan-dialog-parameters"><fieldset><div class="fields">'+(parameterFields(def.metadata,def.settings,locked)||'<p>No editable parameters.</p>')+'</div></fieldset></form>';
    const form=body.querySelector('form');
-   dialog.querySelector('.plan-parameter-actions').insertAdjacentHTML('afterbegin','<button class="primary save-command" type="submit" form="plan-dialog-parameters">Save</button>');
+   dialog.querySelector('.plan-parameter-actions').insertAdjacentHTML('afterbegin','<button class="primary" type="submit" form="plan-dialog-parameters">Save</button>');
    const save=dialog.querySelector('[type=submit]'),cancel=dialog.querySelector('.plan-parameter-actions [type=button]');
    const fields=form.querySelector('fieldset');
    function syncLock(){
@@ -2750,7 +2750,7 @@ async function doAction(action, element) {
     if(!tc||plan.locked)return;
     const duplicate=action==='duplicate-case-config';
     const body=`<p data-no-translate>${escape(tc.tc_name)}</p><label class="field"><span>Name Suffix</span><input maxlength="255" data-allow-empty value="${escape(tc.case_note||'')}"></label>`;
-    return planOperationDialog(duplicate?'Copy Case':'Edit Name Suffix',body,duplicate?'Copy':'Save',duplicate?'plan-create':'plan-edit save-command',async note=>{
+    return planOperationDialog(duplicate?'Copy Case':'Edit Name Suffix',body,duplicate?'Copy':'Save',duplicate?'plan-create':'plan-edit',async note=>{
       const result=await api('/api/plans/'+encodeURIComponent(plan.id)+'/testcases/'+encodeURIComponent(tc.id)+'/configuration','POST',
         {case_note:note,duplicate,settings_revision:tc.settings_revision});
       state.planVersionCheck=null;
@@ -2841,7 +2841,6 @@ async function doAction(action, element) {
       $('#plan-create-title').textContent=editing?'Edit Plan':'Add Plan';
       const submit=form.querySelector('[type=submit]');
       submit.classList.toggle('plan-edit',editing);submit.classList.toggle('plan-create',!editing);
-      submit.classList.toggle('save-command',editing);
       submit.textContent=editing?'Save':'Create';
       const selector=$('#plan-create-sku'),name=$('#plan-create-name');
       selector.replaceChildren(new Option('Choose a SKU',''),...skus.map(sku=>{const option=new Option(sku.full_name,sku.id);option.setAttribute('data-no-translate','');return option;}));

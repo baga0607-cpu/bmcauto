@@ -42,8 +42,8 @@ test('dialog commands keep page styles isolated and preserve safe keyboard order
     assert.equal(resting[4], 36);
     await primary.hover();
     const hovering = await metrics();
-    assert.notEqual(hovering[0], resting[0]);
-    assert.deepEqual(hovering.slice(1), resting.slice(1));
+    assert.deepEqual(hovering.slice(0,2), [resting[1], resting[0]]);
+    assert.deepEqual(hovering.slice(2), resting.slice(2));
   }
   await create.evaluate(d => { d.style.width = '300px'; });
   const c = await cancel.boundingBox(), p = await primary.boundingBox();

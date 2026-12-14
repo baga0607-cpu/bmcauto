@@ -163,8 +163,7 @@ Compact labelled controls use separator borders and semibold type. Primary uses 
 
 | 用途 | 平常（底色／字色／框線） | 滑鼠移入或鍵盤聚焦 |
 |---|---|---|
-| 編輯 Plan、Name Suffix 與 Plan Case Parameters 的 Save（亮色） | 白底、深綠字 `#176341`、淡綠框 `#97C7A6` | 深綠底 `#176341`、白字 |
-| 其他確定與執行，如 Create、Preview、Download | 白／深綠 `#176341`／淡綠 `#97C7A6` | 淡綠底 `#EAF5ED`、深綠字 |
+| 確定／執行（桌面亮色） | 白底、深綠字與深綠框 `#176341` | 深綠框、深綠底 `#176341`、白字 |
 | 取消、關閉、略過、返回及本文輔助操作，如 Show Diff／Hide Diff | 白／藏青 `#456489`／藏青 | 藏青底、白字 |
 | 移除、刪除、覆寫或捨棄，如 Remove、Delete、Replace | 白／紅 `#B52C3C`／紅 | 紅底、白字 |
 

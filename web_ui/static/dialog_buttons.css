@@ -51,14 +51,15 @@ dialog .case-list-tree button:is(.folder-collapse,.repository-folder-name,[data-
   color: var(--command-ink) !important;
 }
 :is(dialog, .case-floating-window, .task-info-drawer) .dialog-commands > button:is(.primary, .plan-create, .plan-edit) {
-  --command-line: #97c7a6;
   --command-ink: #176341;
-  --command-hover: #eaf5ed;
-  --command-hover-ink: #176341;
-}
-:root:not([data-theme=dark]) :is(dialog, .case-floating-window) .dialog-commands > button.save-command {
-  --command-hover: #176341;
+  --command-line: var(--command-ink);
+  --command-hover: var(--command-ink);
   --command-hover-ink: white;
+}
+:root[data-theme=dark] :is(dialog, .case-floating-window, .task-info-drawer) .dialog-commands > button:is(.primary, .plan-create, .plan-edit) {
+  --command-line: #97c7a6;
+  --command-hover: #eaf5ed;
+  --command-hover-ink: var(--command-ink);
 }
 :is(dialog, .case-floating-window, .task-info-drawer) button:is(.danger, [value=discard], [data-drawer-discard], [data-fw-remove], [data-remove-port]) {
   --command-line: #b52c3c;
