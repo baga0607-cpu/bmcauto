@@ -45,7 +45,7 @@ model.el.dataset.caseId=model.ref.caseId;model.el.dataset.planId=model.ref.planI
  model.body.innerHTML=caption(model)+(readOnly?'<p class="notice info">Repository defaults are read-only. Add the Test Case to a Plan to edit parameters.</p>':'')+(locked?'<p class="notice info">This Test Case is running. Parameters are locked until it finishes.</p>':'')+'<form id="floating-parameter-form"><fieldset '+(readOnly||locked?'disabled':'')+'><div class="fields">'+options.renderFields(def.metadata,settings,readOnly||locked)+'</div></fieldset><p class="case-window-error" role="alert"></p>'+(readOnly?'<span class="help" data-parameter-state>Read-only</span>':'<span class="help" data-parameter-state>Saved</span>')+'</form>';
  if(!readOnly){
    close.textContent='Cancel';
-   close.insertAdjacentHTML('beforebegin','<button type="submit" form="floating-parameter-form" class="primary">Save</button>');
+   close.insertAdjacentHTML('beforebegin','<button type="submit" form="floating-parameter-form" class="primary save-command">Save</button>');
    footer.querySelector('[type=submit]').disabled=locked;
  }
 }

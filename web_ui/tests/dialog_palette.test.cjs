@@ -218,17 +218,17 @@ test('Plan creation, editing, folder and Case command palettes',async t=>{
   const {page,base,modal,action,menu,inspect,tc,folder}=await fixture(t);
   await page.goto(base+'/plans');
   for(const name of ['new-plan','edit-plan']){
-    await menu(name);await inspect([P,S]);await action('cancel-create-plan');
+    await menu(name);await inspect([name==='edit-plan'?'save':P,S]);await action('cancel-create-plan');
   }
   await menu('new-plan-folder');await modal.locator('input').fill('New');await inspect([P,S]);await action('repo-close');
   await page.locator('[data-plan-folder="'+folder.id+'"]').click();
   await menu('rename-plan-folder');await modal.locator('input').fill('Renamed');await inspect([P,S]);await action('repo-close');
   await page.locator('[data-plan-case="'+tc.id+'"]').click();
   for(const name of ['edit-case-note','duplicate-case-config']){
-    await menu(name);await modal.locator('input').fill('New note');await inspect([P,S]);await action('repo-close');
+    await menu(name);await modal.locator('input').fill('New note');await inspect([name==='edit-case-note'?'save':P,S]);await action('repo-close');
   }
   await menu('plan-case-parameters');await modal.locator('[type=submit]').waitFor();
-  await inspect([P,S]);await action('repo-close');
+  await inspect(['save',S]);await action('repo-close');
   await menu('plan-selection-delete');await inspect([D,S]);await modal.locator('[data-delete-reason]').fill('test');await inspect([D,S]);await action('repo-close');
   await menu('plan-history');await inspect([S]);
 });
@@ -499,7 +499,7 @@ test('Execution, reports, floating viewer and parameter editor palettes',async t
   await page.goto('/#/execution');
   await page.locator('#execution-task-select').selectOption(task.id);
   await page.locator('[data-execution-case]').first().focus();
-  for(const [name,roles] of [['execution-parameters',[P,S]],['execution-scope',[P,S]],['execution-report-preview',[S,S]]]){
+  for(const [name,roles] of [['execution-parameters',['save',S]],['execution-scope',[P,S]],['execution-report-preview',[S,S]]]){
     await page.getByRole('button',{name:'Settings',exact:true}).click();await action(name);
     await modal.locator('button').last().waitFor();
     if(name==='execution-parameters')await modal.locator('button[type=submit]').waitFor();
@@ -521,7 +521,7 @@ test('Execution, reports, floating viewer and parameter editor palettes',async t
   for(const [type,ref,roles] of [
     ['viewer',{kind:'repository',caseId:repo.id},[S]],
     ['parameters',{kind:'repository',caseId:repo.id},[S]],
-    ['parameters',{kind:'plan',planId:plan_id,caseId:tc.id},[P,S]]
+    ['parameters',{kind:'plan',planId:plan_id,caseId:tc.id},['save',S]]
   ]){
     await page.evaluate(([type,ref])=>CaseWindows.open(type,ref),[type,{...ref,name:'Palette case',contextLabel:project.name}]);
     const win=page.locator('[data-case-window="'+type+'"]');

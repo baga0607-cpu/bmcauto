@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const white = '#ffffff', navy = '#456489', red = '#b52c3c', green = '#176341';
 const palettes = {
   primary: [white,green,'#97c7a6','#eaf5ed',green],
+  save: [white,green,'#97c7a6',green,white],
   secondary: [white,navy,navy,navy,white],
   danger: [white,red,red,red,white]
 };

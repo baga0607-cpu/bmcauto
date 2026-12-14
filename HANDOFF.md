@@ -1,5 +1,7 @@
 # BMCAgent 最新交接
 
+2026-12-14 桌面亮色介面的 Plan、Name Suffix 與 Parameters 編輯視窗中，Save 滑入時顯示深綠底白字，移出後恢復白底深綠字。已驗證一般對話框、Execution 的參數入口與 Case 浮窗。[設計書 v0.24](https://github.com/baga0607-cpu/bmcagent-design/commit/91a0089f7e9802285506a8744c2e3234e393786d)。
+
 2026-12-11 Plan Toolbar 四組均分等寬欄位，標題與按鈕文字左對齊。[驗證紀錄](docs/status/2026-12-11-plan-toolbar.md)與[設計書 v0.23](https://github.com/baga0607-cpu/bmcagent-design/commit/49a3464c703bd0f582662aeecfbbb584e947b4ac)。
 
 2026-12-11 Plan Toolbar 四組固定排成一列，選單維持測項樹全寬。[驗證紀錄](docs/status/2026-12-11-plan-toolbar.md)與[設計書 v0.22](https://github.com/baga0607-cpu/bmcagent-design/commit/ff9fe139d5320c9ee61c7583d43fe5efb6377c26)。

@@ -56,6 +56,10 @@ dialog .case-list-tree button:is(.folder-collapse,.repository-folder-name,[data-
   --command-hover: #eaf5ed;
   --command-hover-ink: #176341;
 }
+:root:not([data-theme=dark]) :is(dialog, .case-floating-window) .dialog-commands > button.save-command {
+  --command-hover: #176341;
+  --command-hover-ink: white;
+}
 :is(dialog, .case-floating-window, .task-info-drawer) button:is(.danger, [value=discard], [data-drawer-discard], [data-fw-remove], [data-remove-port]) {
   --command-line: #b52c3c;
   --command-ink: #b52c3c;
