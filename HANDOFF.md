@@ -1,5 +1,9 @@
 # BMCAgent 最新交接
 
+本次發佈的版本、驗證及接續入口見 [2026-12-14 桌面亮色介面交接](docs/status/2026-12-14-dialog-buttons-handoff.md)。
+
+2026-12-14 對話框、Task Info 與 Case 浮窗的 31 個確定／執行按鈕已統一亮色配色。一般為深綠框、白底、深綠字，滑入與鍵盤聚焦為深綠框、深綠底、白字。[按鈕清單](docs/dialog-button-review.md)與[設計書 v0.25](https://github.com/baga0607-cpu/bmcagent-design/commit/008ecc28458bb40e358beb789d834f5d61c7bb96)。
+
 2026-12-14 桌面亮色介面的 Plan、Name Suffix 與 Parameters 編輯視窗中，Save 滑入時顯示深綠底白字，移出後恢復白底深綠字。已驗證一般對話框、Execution 的參數入口與 Case 浮窗。[設計書 v0.24](https://github.com/baga0607-cpu/bmcagent-design/commit/91a0089f7e9802285506a8744c2e3234e393786d)。
 
 2026-12-11 Plan Toolbar 四組均分等寬欄位，標題與按鈕文字左對齊。[驗證紀錄](docs/status/2026-12-11-plan-toolbar.md)與[設計書 v0.23](https://github.com/baga0607-cpu/bmcagent-design/commit/49a3464c703bd0f582662aeecfbbb584e947b4ac)。
