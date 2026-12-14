@@ -50,10 +50,13 @@ test('Replace previews every file and links each Activity Log row to its Case Hi
   }
   const before = await (await page.request.get('/api/repository/history')).json();
   assert.equal(before.filter(entry => entry.operation === 'replace').length,0);
+  const previousBar=await page.locator('#repository-command-bar').elementHandle();
   const [saved] = await Promise.all([
     page.waitForResponse(r => r.url().endsWith('/replacements/confirm')), confirm.click()
   ]);
   assert.equal(saved.status(),200,await saved.text());
+  await page.waitForFunction(bar=>!bar.isConnected,previousBar);
+  await page.locator('#repository-command-bar summary').hover();
   await page.locator('[data-action=repo-history]').click();
   const rows = page.locator('dialog[open] tbody tr').filter({hasText:'Replace Test Case'});
   await rows.first().waitFor();

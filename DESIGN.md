@@ -151,6 +151,26 @@ Controls, split panes, notices and overlays share the control radius. Status bad
 
 ## Components
 
+### Plan 與 Repository 工作區（2026-12-14）
+
+兩頁 Toolbar 右側與資料夾共用 16 × 16 px 的實心三角形。收合時朝右，展開時朝下。窄欄保留右側三角形。
+
+兩頁使用白底、搜尋框與 Toolbar。工具列命令不顯示滑鼠停留提示。浮動選單各組等寬，左緣對齊測項樹，最多 800 px，右側至少留 16 px。兩顆預覽按鈕名稱固定，重複點選維持該檢視。無可預覽測項時停用。Parameters 依目前預覽測項的參數顯示。
+
+| 群組 | Plan | Repository |
+| --- | --- | --- |
+| Plan | Add Plan、Edit Plan | 無此群組 |
+| Organize | New Folder、Rename Folder、Sort、Delete | New Folder、Rename Folder、Sort、Delete |
+| Test Case | Import Case、Parameters、Copy Case | Add Test Case、Replace Test Case、Parameters |
+| Version & View | Check Case Version、Show Python Code、Show Test Step | Show Python Code、Show Test Step |
+| History | Plan Activity Log、Case History | Repository Activity Log、Case History |
+
+Plan 和 Repository 共用可拖曳的分隔線。扣除 12 px 拖曳區後，左右欄預設為 42 比 58。聚焦分隔線後可用左右方向鍵每次調整 2 個百分點，右欄可調範圍為 25% 至 70%。切換頁面時各自保留比例，重新整理後恢復預設。Repository 保留原有資料夾連動反白。
+
+右側預覽窗和分隔線上緣對齊左側搜尋框及 Toolbar，下緣對齊測項樹。搜尋框最寬 360 px，與 120 px 的 Toolbar 按鈕相隔 8 px。空間不足時縮短搜尋框，窄於 220 px 時空欄只顯示放大鏡。兩頁工具列內容寬度不足 195 px 時，Toolbar 縮到 84 px。
+
+Plan 主頁點選資料夾只反白該列，保留 Ctrl 與 Shift 多選。預覽的名稱後綴為空時顯示鉛筆和 Edit Name Suffix，有值時只顯示鉛筆，按鈕保留提示與無障礙名稱。測項列的 Update 為無框線淺橘色膠囊，滑入時深淺色互換。更新確認視窗仍採用共用頁尾按鈕規格。
+
 ### Buttons
 
 Compact labelled controls use separator borders and semibold type. Primary uses accent and surface, with the dedicated dark foreground. Secondary hover uses layer; danger actions use bad text. Disabled controls have .55 opacity. Keyboard focus uses a two-pixel accent outline with three-pixel offset.

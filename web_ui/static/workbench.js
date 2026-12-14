@@ -240,22 +240,61 @@ async function showPlanSku(label,project,plan){
   }
   label.hidden=false;
 }
+// Keep each workspace's split across redraws and page switches, until reload.
+const previewWidths=new Map();
+const defaultPreviewWidth=58;
+function casePreviewLayout(layoutClass,panelId,left,preview){
+ const width=previewWidths.get(panelId)??defaultPreviewWidth;
+ return `<div class="repository-layout ${layoutClass}" style="--preview-ratio:${width/100}">
+   ${left}
+   <div class="repository-resizer" role="separator" tabindex="0" aria-label="Resize details panel"
+     aria-orientation="vertical" aria-controls="${panelId}" aria-valuemin="25" aria-valuemax="70" aria-valuenow="${Math.round(width)}"></div>
+   <section id="${panelId}" aria-label="Test Case preview">${preview}</section>
+ </div>`;
+}
+function caseSearch(id,value){
+ return `<label class="plan-tree-search"><span class="sr-only">Find Test Case</span>${icon('search')}<input id="${id}" type="search" placeholder="Search by case ID or name" value="${escape(value||'')}"></label>`;
+}
+function commandGroup(name,items){
+ return `<div class="plan-command-group" role="group" aria-label="${escape(name)}"><strong>${escape(name)}</strong>${items.join('')}</div>`;
+}
+function caseCommandBar(id,groups){
+ return `<details id="${id}" class="plan-manage case-command-bar"><summary>${icon('menu')}Toolbar${caseFolderTriangle}</summary><div class="plan-commands">${groups.join('')}</div></details>`;
+}
+function previewCommands(action,panel){
+ return [['Show Python Code','code'],['Show Test Step','step']].map(([name,mode])=>
+   button(name,action,'',`data-preview-mode="${mode}" aria-controls="${panel}" aria-pressed="false" disabled`));
+}
 function planCommandBar(plan){
   const dialog='aria-haspopup="dialog"';
-  const group=(name,items)=>`<div class="plan-command-group" role="group" aria-label="${name}"><strong>${name}</strong>${items.join('')}</div>`;
-  const planActions=group('Plan',[
+  const groups=[commandGroup('Plan',[
     button('Add Plan','new-plan','',dialog),
-    button('Edit Plan','edit-plan','',dialog+(!plan||plan.locked?' disabled':'')),
-    button('Activity Log','plan-history','',dialog+(plan?'':' disabled'))
-  ]);
-  const commands=plan?[
-    group('Organize',[button('New Folder','new-plan-folder','',dialog),button('Rename Folder','rename-plan-folder','',dialog),button('Sort','resort-plan-folder'),button('Delete','plan-selection-delete','danger',dialog+' disabled')]),
-    group('Test Case',[button('Import Case','choose-import-source','',dialog),button('Parameters','plan-case-parameters','',dialog+' hidden'),button('Copy Case','duplicate-case-config','',dialog+' data-configure-case disabled'),button('Check Version','plan-case-versions','',dialog)]),
-    group('Version &amp; view',[button('Case History','plan-case-history','',dialog+' disabled'),button('View Code','toggle-plan-code','','aria-controls="plan-step-preview" aria-pressed="false" disabled')])
-  ].join(''):'';
-  return `<details id="plan-command-bar" class="plan-manage plan-tools"><summary>${icon('menu')}Toolbar</summary><div class="plan-commands">${planActions}${commands}</div></details>`;
+    button('Edit Plan','edit-plan','',dialog+(!plan||plan.locked?' disabled':''))
+  ])];
+  if(plan)groups.push(
+    commandGroup('Organize',[
+      button('New Folder','new-plan-folder','',dialog),
+      button('Rename Folder','rename-plan-folder','',dialog),
+      button('Sort','resort-plan-folder'),
+      button('Delete','plan-selection-delete','danger',dialog+' disabled')
+    ]),
+    commandGroup('Test Case',[
+      button('Import Case','choose-import-source','',dialog),
+      button('Parameters','plan-case-parameters','',dialog+' hidden'),
+      button('Copy Case','duplicate-case-config','',dialog+' data-configure-case disabled')
+    ]),
+    commandGroup('Version & View',[
+      button('Check Case Version','plan-case-versions','',dialog),
+      ...previewCommands('show-plan-preview','plan-step-preview')
+    ]),
+    commandGroup('History',[
+      button('Plan Activity Log','plan-history','',dialog),
+      button('Case History','plan-case-history','',dialog+' disabled')
+    ])
+  );
+  return caseCommandBar('plan-command-bar',groups);
 }
-function bindPlanCommandBar(bar){
+function bindCaseCommandBar(bar){
   if(!bar)return;
   const trigger=bar.querySelector('summary');
   let timer;
@@ -268,7 +307,7 @@ function bindPlanCommandBar(bar){
   }
   trigger.addEventListener('pointermove',event=>{if(event.pointerType!=='touch'&&!bar.open)open();});
   bar.addEventListener('pointerleave',scheduleClose);
-  trigger.addEventListener('focus',()=>{if(planToolbarTabbing)open();});
+  trigger.addEventListener('focus',()=>{if(caseToolbarTabbing)open();});
   bar.addEventListener('focusout',scheduleClose);
   trigger.addEventListener('click',event=>{event.preventDefault();open();});
   bar.addEventListener('keydown',event=>{
@@ -278,11 +317,11 @@ function bindPlanCommandBar(bar){
     if(event.target.closest('button[data-action]')){trigger.focus({preventScroll:true});bar.open=false;}
   });
 }
-let planToolbarTabbing=false;
+let caseToolbarTabbing=false;
 document.addEventListener('keydown',event=>{
   if(event.key!=='Tab')return;
-  planToolbarTabbing=true;
-  setTimeout(()=>{planToolbarTabbing=false;},0);
+  caseToolbarTabbing=true;
+  setTimeout(()=>{caseToolbarTabbing=false;},0);
 },true);
 async function planEditorList(project,plan=project.plans.find(p=>p.id===activePlanFor(project))){
  const options=planTabIds(project).map(id=>{
@@ -545,10 +584,11 @@ function planMethodRows(methods){
  return rows;
 }
 const emptyCasePreviewTitle='Select a Test Case';
-function updatePreviewModeButton(toggle,showingCode){
- toggle.textContent=showingCode?'View Step':'View Code';
- toggle.title=showingCode?'Show test steps':'Show Python code';
- toggle.setAttribute('aria-pressed',String(showingCode));
+function syncPreviewCommands(bar,mode,available){
+ for(const control of $$('[data-preview-mode]',bar)){
+   control.disabled=!available;
+   control.setAttribute('aria-pressed',String(available&&control.dataset.previewMode===mode));
+ }
 }
 async function refreshPlanSteps(plan,selected){
  const panel=$('#plan-step-preview');
@@ -560,7 +600,6 @@ async function refreshPlanSteps(plan,selected){
  const id=tc?.id||'';
  for(const row of visible)row.classList.toggle('case-preview-current',row===target);
  const mode=state.planPreviewMode||'step';
- const toggle=document.querySelector('.plan-manage [data-action="toggle-plan-code"]');
  const historyButton=$('#plan-command-bar [data-action="plan-case-history"]');
  for(const control of document.querySelectorAll('#plan-command-bar [data-configure-case], #plan-step-preview [data-configure-case]')){
    control.disabled=plan.locked||tc?.script_kind!=='single';
@@ -568,8 +607,7 @@ async function refreshPlanSteps(plan,selected){
  }
  historyButton.disabled=!tc?.repository_id;
  historyButton.dataset.id=tc?.repository_id||'';
- toggle.disabled=tc?.script_kind!=='single';
- updatePreviewModeButton(toggle,mode==='code');
+ syncPreviewCommands($('#plan-command-bar'),mode,tc?.script_kind==='single');
  if(panel.dataset.caseId===id&&panel.dataset.mode===mode)return;
  panel.dataset.mode=mode;
  panel.dataset.caseId=id;
@@ -593,8 +631,7 @@ async function refreshPlanSteps(plan,selected){
  const parameters=$('#plan-command-bar [data-action="plan-case-parameters"]');
  parameters.hidden=!(tc?.parameter_count>0&&tc.script_kind==='single');
  parameters.dataset.id=id;
- parameters.title=parameters.hidden?'Parameters':`Parameters (${tc.parameter_count})`;
- parameters.setAttribute('aria-label',parameters.title);
+ parameters.setAttribute('aria-label',parameters.hidden?'Parameters':`Parameters (${tc.parameter_count})`);
 
  const body=panel.querySelector('.plan-step-scroll');
  const message=text=>{body.textContent=text;};
@@ -625,10 +662,6 @@ function selectionMatchesList(query,rows,selected,rowKey){
  if(!query?.trim())return true;
  return rows.filter(row=>!row.hidden&&selected.has(rowKey(row))).length===selected.size;
 }
-function updateSearchActions(field,selected){
- const menu=field?.closest('.actions')?.querySelector('.plan-manage > fieldset');
- if(menu)menu.disabled=!selected.size&&(field.dataset.searchStarted==='true'||Boolean(field.value.trim()));
-}
 function clearSelectionForSearch(event){
  const field=event.currentTarget;
  field.dataset.searchStarted='true';
@@ -652,7 +685,7 @@ function canDeletePlanSelection(rows=planRows()){
  const selected=planSelection();
  return selected.size>0&&!selected.has('folder:')&&selectionMatchesList(planListViewState().planSearch,rows,selected,planRowKey);
 }
-// Keep folder actions anchored to the selected folder while highlighting its entire subtree.
+// Repository replacement and highlighting include the selected folder's subtree.
 function folderSelectionContents(selected,folders,cases){
  const branches=new Set([...selected].filter(key=>key.startsWith('folder:')).map(key=>key.slice(7)));
  const included=new Set();
@@ -673,9 +706,8 @@ function folderSelectionContents(selected,folders,cases){
  return included;
 }
 function highlightTreeSelection(rows,rowKey,selected,included){
- for(const key of included)selected.delete(key);
  for(const row of rows){
-   const key=rowKey(row),active=selected.has(key)||included.has(key);
+   const key=rowKey(row),active=selected.has(key)||Boolean(included?.has(key));
    row.classList.toggle('repo-selected',active);
    row.setAttribute('aria-selected',String(active));
    row.querySelector('.repository-folder-name')?.setAttribute('aria-pressed',String(active));
@@ -685,7 +717,7 @@ function refreshPlanSelection(){
  const plan=context().plan;
  if(!plan)return;
  const selected=planSelection(),rows=planRows();
- highlightTreeSelection(rows,planRowKey,selected,folderSelectionContents(selected,plan.folders,plan.testcases));
+ highlightTreeSelection(rows,planRowKey,selected);
  const {folder_ids,case_ids}=planSelectionData();
  const search=$('#plan-search');
  const searchingWithoutSelection=!selected.size&&(search?.dataset.searchStarted==='true'||Boolean(search?.value));
@@ -945,11 +977,12 @@ async function planPage(project, plan) {
     state.repository=await api('/api/repository/testcases');state.repositoryFolders=await api('/api/repository/folders');
     contents=`${planCommandBar(plan)}<div class="toolbar"><h2>Add from Repository</h2>${button('Back to Plan','close-panel')}</div>${repositoryWorkspace(true,plan)}`;
   }else{
-    contents=`<div class="repository-layout plan-step-layout"><div class="repository-page-controls actions plan-tools"><label class="plan-tree-search"><span class="sr-only">Find Test Case</span>${icon('search')}<input id="plan-search" type="search" placeholder="Search by case ID or name" value="${escape(state.planSearch||'')}"></label>${planCommandBar(plan)}</div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div><section id="plan-step-preview" aria-label="Test Case preview"><div class="plan-step-heading">
+    const left=`<div class="repository-page-controls actions plan-tools">${caseSearch('plan-search',state.planSearch)}${planCommandBar(plan)}</div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div>`;
+    contents=casePreviewLayout('plan-step-layout','plan-step-preview',left,`<div class="plan-step-heading">
     <div class="plan-preview-topline"><small class="plan-case-code"></small><div class="plan-case-info" hidden>
     <time title="Case Version" data-no-translate></time><span data-feature-id data-no-translate></span></div></div>
     <h2></h2><div class="plan-suffix-row" hidden><span class="plan-case-note" data-no-translate></span>
-    ${button(icon('edit')+'<span>Edit Name Suffix</span>','edit-case-note','plan-suffix-edit','aria-haspopup="dialog" data-configure-case disabled')}</div></div><div class="plan-step-scroll"></div></section></div>`;
+    ${button(icon('edit')+'<span>Edit Name Suffix</span>','edit-case-note','plan-suffix-edit','aria-label="Edit Name Suffix" title="Edit Name Suffix" aria-haspopup="dialog" data-configure-case disabled')}</div></div><div class="plan-step-scroll"></div>`);
   }
   return (plan.locked?'<div class="notice info">A Task is running. Plan structure and Task scope are locked. Only the running Test Case’s Python file and parameters are locked.</div>':'')+contents;
 }
@@ -1588,16 +1621,26 @@ function repoIcon(label,action,glyph,extra=''){
  return executionIconButton(label,action,glyph,glyph==='trash'?'danger':'',extra);
 }
 function repositoryTools(){
- return `<div class="repository-page-controls actions repository-tools"><label><span class="sr-only">Find Test Case</span><input id="repository-search" type="search" placeholder="Find Test Case" value="${escape(state.repoSearch||'')}"></label>
- <details class="plan-manage"><summary>Action</summary><fieldset aria-label="Action">
- ${button('New Folder','repo-folder','','aria-haspopup="dialog"')}
- ${button('Add Test Case','repo-import')}
- ${button('Replace Test Case','repo-replace','','aria-haspopup="dialog"')}
- ${button('Rename Folder','repo-rename','','aria-haspopup="dialog"')}
- ${button('Sort','repo-sort')}
- ${button('Delete','repo-delete','danger','aria-haspopup="dialog"')}
- ${button('View Code','repo-toggle-code','','data-no-translate aria-controls="repository-preview" aria-pressed="false" disabled')}
- </fieldset></details></div>`;
+ const dialog='aria-haspopup="dialog"';
+ const bar=caseCommandBar('repository-command-bar',[
+   commandGroup('Organize',[
+     button('New Folder','repo-folder','',dialog),
+     button('Rename Folder','repo-rename','',dialog),
+     button('Sort','repo-sort'),
+     button('Delete','repo-delete','danger',dialog)
+   ]),
+   commandGroup('Test Case',[
+     button('Add Test Case','repo-import'),
+     button('Replace Test Case','repo-replace','',dialog),
+     button('Parameters','view-parameters','',dialog+' hidden')
+   ]),
+   commandGroup('Version & View',previewCommands('repo-show-preview','repository-preview')),
+   commandGroup('History',[
+     button('Repository Activity Log','repo-history','',dialog),
+     button('Case History','view-standard-history','',dialog+' disabled')
+   ])
+ ]);
+ return `<div class="repository-page-controls actions repository-tools">${caseSearch('repository-search',state.repoSearch)}${bar}</div>`;
 }
 function repoRows(){return Array.from(document.querySelectorAll('#repository-table tr[data-folder-node],#repository-table tr[data-repository-id]'));}
 function repoKey(row){return row.dataset.repositoryId?'case:'+row.dataset.repositoryId:'folder:'+row.dataset.folderNode;}
@@ -1608,19 +1651,21 @@ function canDeleteRepoSelection(rows=repoRows()){
 function refreshRepoSelection(){
  const selected=state.repositorySelection??=new Set(),rows=repoRows();
  const included=folderSelectionContents(selected,state.repositoryFolders,state.repository);
+ for(const key of included)selected.delete(key);
  highlightTreeSelection(rows,repoKey,selected,included);
  const {case_ids,folder_ids}=repositorySelectionData();
- updateSearchActions($('#repository-search'),selected);
+ const search=$('#repository-search');
+ const awaitingSelection=!selected.size&&(search?.dataset.searchStarted==='true'||Boolean(search?.value.trim()));
  const root=state.repositoryFolders.find(f=>f.is_root)?.id;
  for(const [action,disabled] of Object.entries({'repo-folder':selected.size>1,'repo-import':selected.size>1,'repo-delete':!canDeleteRepoSelection(rows),'repo-replace':!state.repository.length||(selected.size>0&&!case_ids.length&&![...included].some(key=>key.startsWith('case:'))),'repo-rename':folder_ids.length!==1||selected.size!==1||folder_ids.includes(root),'repo-sort':selected.size>1||case_ids.length>0})){
-  const control=document.querySelector(`[data-action="${action}"]`);if(control)control.disabled=disabled;
+  const control=document.querySelector(`[data-action="${action}"]`);if(control)control.disabled=awaitingSelection||disabled;
  }
  const pane=document.getElementById('repository-preview');
  if(pane){
   const visible=rows.filter(row=>row.dataset.repositoryId&&!row.hidden);
   const candidates=selected.size?visible.filter(row=>selected.has(repoKey(row))):visible;
   const target=(selected.size&&candidates.find(row=>row.dataset.repositoryId===state.repositoryPreviewId))||candidates[0];
-  refreshRepositoryPreview(pane,target?.dataset.repositoryId);
+  refreshRepositoryPreview(pane,target?.dataset.repositoryId,awaitingSelection);
  }
 }
 function selectRowRange(selected,key,keys,anchor,event){
@@ -2203,9 +2248,9 @@ function openRepositoryReplacement(){
    try{await draw();}catch(e){toast(e.message,true);}
  };
 }
-async function repositoryOperation(action){
- if(action==='repo-toggle-code'){
-  state.repositoryCodeView=!state.repositoryCodeView;
+async function repositoryOperation(action,element){
+ if(action==='repo-show-preview'){
+  state.repositoryCodeView=element.dataset.previewMode==='code';
   refreshRepoSelection();
   return;
  }
@@ -2305,14 +2350,24 @@ function repositoryTable(add=false,plan=null){
 function repositoryWorkspace(add=false,plan=null){
  const selected=selectedRepositoryFolder();state.repositoryFolder=selected.id;
  if(add)return `<div class="repository-layout"><div class="repository-list">${repositoryTable(true,plan)}</div></div>`;
- return `<div class="repository-layout has-preview">${repositoryTools()}<div class="repository-list">${repositoryTable()}</div><div class="repository-resizer" role="separator" tabindex="0" aria-label="Resize details panel" aria-orientation="vertical" aria-controls="repository-preview" aria-valuemin="25" aria-valuemax="70" aria-valuenow="${state.repositoryPreviewWidth||60}"></div><section id="repository-preview" aria-label="Test Case preview">${repositoryPreviewContent()}</section></div>`;
+ const left=`${repositoryTools()}<div class="repository-list">${repositoryTable()}</div>`;
+ return casePreviewLayout('has-preview','repository-preview',left,repositoryPreviewContent());
 }
-async function refreshRepositoryPreview(pane,id){
+async function refreshRepositoryPreview(pane,id,awaitingSelection){
  const code=Boolean(state.repositoryCodeView);
- const toggle=document.querySelector('[data-action="repo-toggle-code"]');
- toggle.disabled=!id;
- updatePreviewModeButton(toggle,code);
  const mode=code?'code':'step';
+ const bar=$('#repository-command-bar');
+ const record=state.repository.find(c=>c.id===id);
+ syncPreviewCommands(bar,mode,Boolean(record)&&!awaitingSelection);
+ const history=$('[data-action="view-standard-history"]',bar);
+ history.disabled=!record;
+ history.dataset.id=id||'';
+ history.dataset.through=record?.metadata?.modified_at??record?.source_modified_at??'';
+ const parameters=$('[data-action="view-parameters"]',bar);
+ const count=Object.keys(record?.metadata?.parameters||{}).length;
+ parameters.hidden=!count;
+ parameters.dataset.id=id||'';
+ parameters.setAttribute('aria-label',count?`Parameters (${count})`:'Parameters');
  if(pane.dataset.caseId===(id||'')&&pane.dataset.mode===mode)return;
  pane.dataset.caseId=id||'';
  pane.dataset.mode=mode;
@@ -2336,17 +2391,11 @@ function repositoryPreviewContent(id,code=false){
   <div class="plan-preview-topline"><small class="plan-case-code"></small></div>
   <h2>${emptyCasePreviewTitle}</h2>
  </div><div class="plan-step-scroll"></div>`;
- const attrs='data-id="'+escape(id)+'"';
  const time=record.source_modified_at||record.modified_at;
  const parts=/^([A-Za-z]+(?:-\d+)+)\s+(.+)$/.exec(record.name);
  const info=record.metadata;
- const parameterCount=Object.keys(info?.parameters||{}).length;
- const parameterLabel=`Parameters (${parameterCount})`;
- const parameterButton=parameterCount?button('Parameters','view-parameters','',
-  `${attrs} aria-haspopup="dialog" title="${parameterLabel}" aria-label="${parameterLabel}"`):'';
- const historyAttrs=attrs+' aria-haspopup="dialog" data-through="'+escape(info?.modified_at??record.source_modified_at??'')+'"';
  const feature=escape(String(info?.feature_id??info?.Feature_ID??record.feature_id??'').trim()||'—');
- return `<header class="plan-step-heading"><div class="plan-preview-topline"><small class="plan-case-code">${escape(parts?.[1]||'')}</small><div class="plan-case-info repository-preview-actions">${parameterButton}${button('Case History','view-standard-history','',historyAttrs)}<time data-no-translate>${time?escape(TaipeiTime.format(time)):''}</time><span data-feature-id data-no-translate title="${feature}">${feature}</span></div></div><h2>${escape(parts?.[2]||record.name)}</h2><div class="plan-case-note" aria-hidden="true"></div></header><div class="plan-step-scroll">${code?'Loading code…':caseStepsMarkup(info.test_method)}</div>`;
+ return `<header class="plan-step-heading"><div class="plan-preview-topline"><small class="plan-case-code">${escape(parts?.[1]||'')}</small><div class="plan-case-info"><time data-no-translate>${time?escape(TaipeiTime.format(time)):''}</time><span data-feature-id data-no-translate title="${feature}">${feature}</span></div></div><h2>${escape(parts?.[2]||record.name)}</h2><div class="plan-case-note" aria-hidden="true"></div></header><div class="plan-step-scroll">${code?'Loading code…':caseStepsMarkup(info.test_method)}</div>`;
 }
 async function loadRepositoryHistoryDirectory(){
  const directory=await api('/api/repository/case-histories');
@@ -2358,9 +2407,8 @@ async function repositoryPage() {
  if(state.repositorySelection)state.repositorySelection=new Set([...state.repositorySelection].filter(key=>key.startsWith('case:')?state.repository.some(c=>c.id===key.slice(5)):state.repositoryFolders.some(f=>f.id===key.slice(7))));
  const selected=selectedRepositoryFolder(),editing=state.panel==='edit-repository-folder';
  const folderForm=['new-repository-folder','edit-repository-folder'].includes(state.panel)?`<form id="repository-folder-form" class="inline-form" data-id="${editing?escape(selected.id):''}"><h2>${editing?'Edit folder':'New folder'}</h2><p class="help">${escape(editing?selected.folder_path:selected.folder_path+'/')}</p><label class="field"><span>Name</span><input name="name" value="${editing?escape(selected.name):''}" required maxlength="100"></label><div class="form-actions"><button class="primary">${editing?'Save':'Create folder'}</button>${button('Cancel','close-panel')}</div></form>`:'';
- const header=`<div class="plan-controls"><div class="plan-current"><span id="repository-label" data-no-translate>REPOSITORY</span></div>
- <div class="plan-header-actions">${button('Activity Log','repo-history','','aria-haspopup="dialog"')}</div></div>`;
- return header+`<div id="repository-panel" role="region" aria-labelledby="repository-label" style="--preview-width:${state.repositoryPreviewWidth||60}%">`+folderForm+(state.panel==='import-python'?`<form id="repository-form" class="inline-form"><h2>Add Test Case</h2><label class="field"><span>Python file</span><input type="file" name="file" accept=".py" required></label><label class="field"><span>Folder</span><select name="folder_id">${repositoryFolderOptions(selected.id)}</select></label><div class="form-actions"><button class="primary">Add to Repository</button>${button('Cancel','close-panel')}</div></form>`:'')+repositoryWorkspace()+'</div>';
+ const header=`<div class="plan-controls"><div class="plan-current"><span id="repository-label" data-no-translate>REPOSITORY</span></div></div>`;
+ return header+`<div id="repository-panel" role="region" aria-labelledby="repository-label">`+folderForm+(state.panel==='import-python'?`<form id="repository-form" class="inline-form"><h2>Add Test Case</h2><label class="field"><span>Python file</span><input type="file" name="file" accept=".py" required></label><label class="field"><span>Folder</span><select name="folder_id">${repositoryFolderOptions(selected.id)}</select></label><div class="form-actions"><button class="primary">Add to Repository</button>${button('Cancel','close-panel')}</div></form>`:'')+repositoryWorkspace()+'</div>';
 }
 const settingsGroups=[['BMC connection',[['host','BMC URL'],['username','Username'],['password','Password','password']]],['Console server (optional)',[['cs_host','Host'],['cs_port','Port','number'],['cs_protocol','Protocol'],['cs_username','Username'],['cs_password','Password','password']]],['DUT console commands (optional)',[['dut_connect_cmd','Connect command'],['dut_exit_cmd','Exit command'],['dut_force_connect_cmd','Force connect command']]],['DUT operating system (optional)',[['dut_os_type','OS type'],['dut_os_host_ip','Host IP'],['dut_os_username','Username'],['dut_os_password','Password','password'],['dut_os_prompt_regex','Prompt expression']]]];
 async function settingsPage(task, readOnly=false) {
@@ -2534,7 +2582,7 @@ async function draw() {
   const logTop=logOutput?.scrollTop,logLeft=logOutput?.scrollLeft;
   const paneFocus=oldPane?.contains(document.activeElement)?document.activeElement:null;
   workspace.innerHTML=section==='project' && project && ['info','reports','bugs'].includes(state.route[2]||'info') ? projectPicker(project)+html : html;
-  bindPlanCommandBar(workspace.querySelector('#plan-command-bar'));
+  bindCaseCommandBar(workspace.querySelector('.case-command-bar'));
   const sku=workspace.querySelector('[data-plan-sku]');
   if(sku&&plan)showPlanSku(sku,project,plan);
   const newPane=$('.execution-log-pane',workspace);
@@ -2616,7 +2664,7 @@ function planUpdatePreviewItem(item,index){
    (item.diff?diffButton(diffId)+'<pre class="case-source-code" id="'+diffId+'" data-no-translate hidden>'+escape(item.diff)+'</pre>':'<p>No source differences.</p>')+'</section>';
 }
 async function openPlanVersionCheck(plan){
- const dialog=repoDialog('Check Version · '+plan.name,'<p role="status">Checking…</p><div data-candidate></div>',
+ const dialog=repoDialog('Check Case Version · '+plan.name,'<p role="status">Checking…</p><div data-candidate></div>',
    '<button type="button" data-version-back hidden>Back</button><button type="button" class="primary" data-version-preview disabled>Preview</button>'+
    '<button type="button" class="primary" data-version-confirm hidden>Update</button>'+button('Close','repo-close'));
  const body=dialog.querySelector('[data-candidate]'),status=dialog.querySelector('[role=status]'),error=dialog.querySelector('[role=alert]');
@@ -2715,7 +2763,7 @@ async function openPlanVersionCheck(plan){
 }
 async function doAction(action, element) {
   if(action==='view-standard-history')return openCaseTimeline(element.dataset.id,element.dataset.through);
-  if(action.startsWith('repo-'))return repositoryOperation(action);
+  if(action.startsWith('repo-'))return repositoryOperation(action,element);
   const {project,plan,task}=taskFormContext();
   if(!executionElementMatches(element))return;
   const settingsMenu=element.closest('#execution-settings-menu');
@@ -2729,7 +2777,7 @@ async function doAction(action, element) {
     const history=await api('/api/plans/'+encodeURIComponent(plan.id)+'/testcases/'+encodeURIComponent(item.id)+'/history');
     const latest=history.entries.at(-1);
     if(history.case_note!==item.case_note||history.adopted!==item.plan_modified||latest?.modified_at!==item.repository_modified||latest.deleted_at){
-      throw Error('The versions changed. Run Check Version again.');
+      throw Error('The versions changed. Run Check Case Version again.');
     }
     const newName=latest.name+(item.case_note?'_'+item.case_note:'');
     const rename=item.name!==newName?`<p>Plan name: ${escape(item.name)} → ${escape(newName)}</p>`:'';
@@ -2912,8 +2960,8 @@ async function doAction(action, element) {
     if(!discard())return;state.dirty=false;
     state.planFolder=element.dataset.id;state.planRename=null;$('#plan-case-list').innerHTML=planCaseTable(plan);syncCaseSelections();
   }
-  else if(action==='toggle-plan-code'){
-    state.planPreviewMode=state.planPreviewMode==='code'?'step':'code';
+  else if(action==='show-plan-preview'){
+    state.planPreviewMode=element.dataset.previewMode;
     await refreshPlanSteps(plan,planSelection());
   }
   else if(['plan-case-parameters','plan-case-source'].includes(action)){await openPlanCaseDialog(plan,element.dataset.id,action==='plan-case-source');}
@@ -3362,28 +3410,38 @@ document.addEventListener('keydown',async event=>{
  catch(error){input.disabled=false;input.focus();toast(error.message,true);}
 });
 
-function resizeRepositoryPreview(handle, width){
+function resizeCasePreview(handle,width){
  const value=Math.max(25,Math.min(70,width));
- state.repositoryPreviewWidth=value;
- handle.closest('#repository-panel').style.setProperty('--preview-width',value+'%');
+ previewWidths.set(handle.getAttribute('aria-controls'),value);
+ handle.closest('.repository-layout').style.setProperty('--preview-ratio',value/100);
  handle.setAttribute('aria-valuenow',Math.round(value));
 }
 document.addEventListener('pointerdown',event=>{
- const handle=event.target.closest('.repository-resizer');if(!handle||event.button!==0)return;
- event.preventDefault();handle.focus();handle.setPointerCapture(event.pointerId);
- const layout=handle.closest('.repository-layout'),bounds=layout.getBoundingClientRect();
- const move=e=>resizeRepositoryPreview(handle,(bounds.right-e.clientX)/bounds.width*100);
- const finish=()=>{handle.removeEventListener('pointermove',move);handle.removeEventListener('lostpointercapture',finish);document.body.classList.remove('resizing-repository');};
- handle.addEventListener('pointermove',move);handle.addEventListener('lostpointercapture',finish);
+ const handle=event.target.closest('.repository-resizer');
+ if(!handle||event.button!==0||!event.isPrimary)return;
+ const bounds=handle.closest('.repository-layout').getBoundingClientRect();
+ const divider=handle.getBoundingClientRect(),available=bounds.width-divider.width;
+ if(available<=0)return;
+ event.preventDefault();handle.focus({preventScroll:true});handle.setPointerCapture(event.pointerId);
+ // Preserve the pointer's offset within the grip to avoid jumping on first movement.
+ const offset=divider.right-event.clientX;
+ const move=e=>{
+   if(e.pointerId===event.pointerId)resizeCasePreview(handle,(bounds.right-e.clientX-offset)/available*100);
+ };
+ const finish=()=>{
+   handle.removeEventListener('pointermove',move);
+   document.body.classList.remove('resizing-repository');
+ };
+ handle.addEventListener('pointermove',move);
+ handle.addEventListener('lostpointercapture',finish,{once:true});
  document.body.classList.add('resizing-repository');
 });
 document.addEventListener('keydown',event=>{
  const handle=event.target.closest('.repository-resizer');if(!handle)return;
- const width=state.repositoryPreviewWidth||60;
+ const width=previewWidths.get(handle.getAttribute('aria-controls'))??defaultPreviewWidth;
  const next={ArrowLeft:width+2,ArrowRight:width-2,Home:25,End:70}[event.key];
- if(next===undefined)return;event.preventDefault();resizeRepositoryPreview(handle,next);
+ if(next===undefined)return;event.preventDefault();resizeCasePreview(handle,next);
 });
-
 
 async function resolveImportConflicts(conflicts){
  const dialog=$('#import-conflict-dialog'),form=$('#import-conflict-form');

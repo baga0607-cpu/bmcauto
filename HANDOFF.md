@@ -1,5 +1,19 @@
 # BMCAgent 最新交接
 
+2026-12-14 [Plan 與 Repository 分隔線及預設欄寬](docs/status/2026-12-14-case-toolbars.md) · [設計書 v0.31](https://github.com/baga0607-cpu/bmcagent-design/commit/af7e52484604f89be22e0eefdfd8cfc89462a28d)。兩頁預設左 42%、右 58%，可各自調整。v0.26 至 v0.31 已在發佈目錄通過 94 項測試，本次一併提交至 `bmcauto/main`。
+
+## 先前各階段紀錄（發佈狀態以最上方為準）
+
+2026-12-14 [Plan 與 Repository 工具列三角形](docs/status/2026-12-14-case-toolbars.md) · [設計書 v0.30](https://github.com/baga0607-cpu/bmcagent-design/commit/2d85a79f79b0a66664579cbb33e7c06982817ba8)。已在日常目錄驗證，平台尚未發佈。
+
+2026-12-14 [Plan 與 Repository 工具列](docs/status/2026-12-14-case-toolbars.md) · [設計書 v0.29](https://github.com/baga0607-cpu/bmcagent-design/commit/488d1e092a5635094504129cd1c3cca57e2d3671)。Plan 五組、測項庫白底四組，已在日常目錄完成驗證，平台尚未發佈。
+
+2026-12-14 [Plan 預覽窗與工具列上緣對齊](docs/status/2026-12-14-plan-workspace.md) · [設計書 v0.28](https://github.com/baga0607-cpu/bmcagent-design/commit/aff1523c232286087f0604b32e8da15a882bd7ef)。日常目錄已驗證，平台尚未發佈。
+
+2026-12-14 [Plan Toolbar 預覽命令與驗證](docs/status/2026-12-14-plan-workspace.md) · [設計書 v0.27](https://github.com/baga0607-cpu/bmcagent-design/commit/bc4928b343a78815911e479be04f49c32fd5830f)。移除按鈕提示，拆分 Show Python Code 和 Show Test Step。平台變更仍在日常目錄。
+
+2026-12-14 Plan 主頁已在日常目錄完成獨立工具列、資料夾單列選取、名稱後綴與 Update 按鈕調整。[驗證與接續紀錄](docs/status/2026-12-14-plan-workspace.md) · [設計書 v0.26](https://github.com/baga0607-cpu/bmcagent-design/commit/cb5607fd4db40a7029e9c10dcaead0c425d80fae)。平台尚未發佈。
+
 本次發佈的版本、驗證及接續入口見 [2026-12-14 桌面亮色介面交接](docs/status/2026-12-14-dialog-buttons-handoff.md)。
 
 2026-12-14 對話框、Task Info 與 Case 浮窗的 31 個確定／執行按鈕已統一亮色配色。一般為深綠框、白底、深綠字，滑入與鍵盤聚焦為深綠框、深綠底、白字。[按鈕清單](docs/dialog-button-review.md)與[設計書 v0.25](https://github.com/baga0607-cpu/bmcagent-design/commit/008ecc28458bb40e358beb789d834f5d61c7bb96)。

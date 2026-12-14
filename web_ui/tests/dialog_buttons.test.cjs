@@ -142,6 +142,7 @@ test('Check Version and Case History use the same neutral Close hover', async t 
   await inspect('Plan Case History');
   await page.goto('/#/repository');
   await page.locator('[data-repository-id="'+repo.id+'"]').click();
+  await page.locator('#repository-command-bar summary').hover();
   await page.locator('[data-action=view-standard-history]').click();
   await inspect('Repository Case History');
   assert.deepEqual(actual,expected);

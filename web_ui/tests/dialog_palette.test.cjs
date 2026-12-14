@@ -4,7 +4,7 @@ const {isolatedBrowserPage}=require('./isolated_browser_page.cjs');
 const {checkCommands}=require('./dialog_palette.cjs');
 
 const S='secondary', P='primary', D='danger';
-async function fixture(t,caseName='Palette case',planName='Palette Plan'){
+async function fixture(t,caseName='Palette case',planName='Palette Plan',testMethod){
   const page=await isolatedBrowserPage(t);
   page.setDefaultTimeout(4000);
   async function post(url,data){
@@ -16,6 +16,7 @@ async function fixture(t,caseName='Palette case',planName='Palette Plan'){
   const {projects}=await (await page.request.get('/api/projects')).json();
   const project=projects.find(p=>p.name==='Palette');
   const definition={name:caseName,automation:'semi_automatic',modified_at:'2026-12-01T00:00:00+08:00',parameters:{value:{type:'string',label:'Value',default:'abc'}}};
+  if(testMethod)definition.test_method=testMethod;
   const source='TEST_CASE = '+JSON.stringify(definition)+'\ndef execute(client, context=None): pass\n';
   const repo=await post('/api/repository/testcases',{source});
   const tc=await post('/api/plans/'+plan_id+'/repository/testcases',{repository_id:repo.id});
@@ -36,6 +37,23 @@ async function fixture(t,caseName='Palette case',planName='Palette Plan'){
     await checkCommands(page,view,roles);
   }
   return {page,base,modal,action,menu,inspect,repo,tc,project,plan_id,folder,task};
+}
+
+async function checkToolbarTriangle(trigger,open){
+  const icon=trigger.locator('.plan-folder-toggle-icon');
+  const folder=trigger.page().locator('#repository-table .folder-collapse .plan-folder-toggle-icon').first();
+  assert.equal(await icon.evaluate(el=>el.outerHTML),await folder.evaluate(el=>el.outerHTML));
+  const box=await icon.boundingBox(),button=await trigger.boundingBox();
+  assert.ok(box&&box.width===16&&box.height===16);
+  assert.ok(box.x>button.x+button.width/2&&box.x+box.width<=button.x+button.width);
+  assert.ok(Math.abs(box.y+box.height/2-button.y-button.height/2)<1);
+  assert.equal(await icon.evaluate(el=>getComputedStyle(el).transform),open?'matrix(0, 1, -1, 0, 0, 0)':'none');
+}
+
+async function commandsByGroup(bar){
+  return bar.getByRole('group').evaluateAll(groups=>groups.map(group=>[
+    group.getAttribute('aria-label'),...Array.from(group.querySelectorAll('button'),button=>button.textContent)
+  ]));
 }
 
 test('Plan header switches Project and SKU, and its toolbar acts on the selected scope',async t=>{
@@ -65,17 +83,29 @@ test('Plan header switches Project and SKU, and its toolbar acts on the selected
   await row.click();
   const fieldBox=await search.boundingBox(),toolbarBox=await trigger.boundingBox(),previewBox=await page.locator('#plan-step-preview').boundingBox();
   assert.ok(toolbarBox.x>=fieldBox.x+fieldBox.width);
-  assert.ok(Math.abs(toolbarBox.x+toolbarBox.width-previewBox.x)<=1);
+  assert.ok(fieldBox.width>0&&fieldBox.width<=360);
+  assert.equal(toolbarBox.width,120);
+  assert.ok(toolbarBox.x+toolbarBox.width<previewBox.x);
+  assert.ok(Math.abs(toolbarBox.y-previewBox.y)<=1);
   assert.ok(Math.abs(toolbarBox.y+toolbarBox.height/2-fieldBox.y-fieldBox.height/2)<=1);
   const top=(await row.boundingBox()).y;
   await trigger.hover();
   assert.equal((await row.boundingBox()).y,top);
   const treeBox=await page.locator('#plan-case-list').boundingBox();
-  assert.equal(await bar.getByRole('group').count(),4);
+  assert.deepEqual(await commandsByGroup(bar),[
+    ['Plan','Add Plan','Edit Plan'],
+    ['Organize','New Folder','Rename Folder','Sort','Delete'],
+    ['Test Case','Import Case','Parameters','Copy Case'],
+    ['Version & View','Check Case Version','Show Python Code','Show Test Step'],
+    ['History','Plan Activity Log','Case History']
+  ]);
   assert.equal(await bar.getByRole('group',{name:'Organize'}).locator('[data-action="resort-plan-folder"] + [data-action="plan-selection-delete"]').count(),1);
   const menuBox=await bar.locator('.plan-commands').boundingBox();
   assert.ok(Math.abs(menuBox.x-treeBox.x)<=1);
-  assert.ok(Math.abs(menuBox.width-treeBox.width)<=1);
+  assert.ok(treeBox.y>=toolbarBox.y+toolbarBox.height);
+  assert.deepEqual(await page.locator('#plan-step-preview').boundingBox(),previewBox);
+  assert.equal(menuBox.width,800);
+  assert.ok(menuBox.width>treeBox.width&&menuBox.width<treeBox.width+previewBox.width);
   assert.ok(Math.abs(menuBox.y-toolbarBox.y-toolbarBox.height)<=1);
   const groupBoxes=await Promise.all((await bar.getByRole('group').all()).map(group=>group.boundingBox()));
   for(const [i,box] of groupBoxes.entries()){
@@ -96,18 +126,26 @@ test('Plan header switches Project and SKU, and its toolbar acts on the selected
     assert.ok(labels.every(left=>Math.abs(left-labels[0])<=1),'command labels align with their group heading');
   }
   assert.ok(await caseTools.getByRole('button',{name:'Import Case'}).isDisabled());
-  assert.ok(await caseTools.getByRole('button',{name:'Check Version'}).isEnabled());
+  assert.ok(await bar.getByRole('button',{name:'Check Case Version'}).isEnabled());
   await page.mouse.move(1,1);
   await page.waitForFunction(()=>!document.querySelector('#plan-command-bar').open);
   const suffix=page.getByRole('button',{name:'Edit Name Suffix'});
+  assert.ok(await suffix.locator('span').isVisible());
   await suffix.click();
   const dialog=page.getByRole('dialog').last();
   await dialog.getByLabel('Name Suffix').fill('Board B');
   await dialog.getByRole('button',{name:'Save'}).click();
   await page.locator('#plan-step-preview .plan-case-note').getByText('_Board B',{exact:true}).waitFor();
+  assert.ok(await suffix.locator('span').isHidden());
+  assert.ok(await suffix.locator('svg').isVisible());
   assert.equal(await page.locator('#plan-step-preview h2').innerText(),'Protocol Version');
   const nameBox=await page.locator('#plan-step-preview h2').boundingBox();
   assert.ok((await suffix.boundingBox()).y>=nameBox.y+nameBox.height-1);
+  await suffix.click();
+  await dialog.getByLabel('Name Suffix').fill('');
+  await dialog.getByRole('button',{name:'Save'}).click();
+  await suffix.locator('span').waitFor();
+  assert.equal(await page.locator('.plan-case-note').innerText(),'');
   await page.locator('[data-plan-folder=""] .repository-folder-name').click();
   await trigger.hover();
   assert.ok(await caseTools.getByRole('button',{name:'Import Case'}).isEnabled());
@@ -120,6 +158,102 @@ test('Plan header switches Project and SKU, and its toolbar acts on the selected
   await trigger.hover();
   assert.ok(await bar.getByRole('button',{name:'Add Plan'}).isEnabled());
   assert.ok(await bar.getByRole('button',{name:'Edit Plan'}).isDisabled());
+});
+
+test('Plan toolbar has no tooltips and offers independent code and step commands',async t=>{
+  const {page,base,tc,folder}=await fixture(t,'Preview case','Preview Plan',[{step_1:'Read the version'}]);
+  await page.goto(base+'/plans');
+  const bar=page.locator('#plan-command-bar'),trigger=bar.locator('summary');
+  const preview=page.locator('#plan-step-preview .plan-step-scroll');
+  const code=bar.getByRole('button',{name:'Show Python Code',exact:true});
+  const step=bar.getByRole('button',{name:'Show Test Step',exact:true});
+  const open=async()=>{
+    await trigger.click();
+    await code.waitFor();
+    assert.ok(await step.isVisible());
+    assert.equal(await bar.locator('[title],[data-tooltip],[role=tooltip]').count(),0);
+    assert.equal(await bar.getByRole('button',{name:/^View (Code|Step)$/}).count(),0);
+  };
+  await page.locator('[data-plan-case="'+tc.id+'"]').click();
+  await preview.getByText('Read the version',{exact:true}).waitFor();
+  await open();
+  assert.ok(await bar.getByRole('button',{name:'Parameters (1)'}).isVisible());
+  assert.equal(await step.getAttribute('aria-pressed'),'true');
+  for(let i=0;i<2;i++){
+    await code.click();
+    await preview.locator('pre').waitFor();
+    assert.match(await preview.innerText(),/def execute/);
+    await open();
+    assert.equal(await code.getAttribute('aria-pressed'),'true');
+    assert.equal(await step.getAttribute('aria-pressed'),'false');
+  }
+  for(let i=0;i<2;i++){
+    await step.press('Enter');
+    await preview.getByText('Read the version',{exact:true}).waitFor();
+    assert.equal(await preview.locator('pre').count(),0);
+    await open();
+    assert.equal(await step.getAttribute('aria-pressed'),'true');
+    assert.equal(await code.getAttribute('aria-pressed'),'false');
+  }
+  await trigger.press('Escape');
+  await page.locator('[data-plan-folder="'+folder.id+'"] .repository-folder-name').click();
+  await open();
+  assert.ok(await code.isDisabled());
+  assert.ok(await step.isDisabled());
+});
+
+test('Plan toolbar fits the workspace and folder selection only marks explicit rows',async t=>{
+  const {page,base,folder,plan_id,tc}=await fixture(t);
+  const plan='/api/plans/'+plan_id;
+  const child=await page.request.post(plan+'/folders',{data:{name:'Nested',parent_id:folder.id}});
+  assert.ok(child.ok(),await child.text());
+  const nested=(await child.json()).id;
+  const move=await page.request.post(plan+'/testcases/move',{data:{testcase_ids:[tc.id],folder_id:nested}});
+  assert.ok(move.ok(),await move.text());
+  await page.goto(base+'/plans');
+  const tree=page.locator('#plan-case-list'),preview=page.locator('#plan-step-preview');
+  const trigger=page.locator('#plan-command-bar summary');
+  for(const width of [668,1024,1440,1920]){
+    await page.setViewportSize({width,height:800});
+    await trigger.waitFor();
+    const field=await page.locator('#plan-search').boundingBox(),button=await trigger.boundingBox();
+    const list=await tree.boundingBox(),right=await preview.boundingBox();
+    assert.ok(Math.abs(field.y-right.y)<1&&Math.abs(button.y-right.y)<1);
+    assert.ok(field.width>0&&(width>=1440?field.width===360:field.width<360));
+    assert.equal(await page.locator('#plan-search').evaluate(el=>getComputedStyle(el,'::placeholder').opacity),width===668?'0':'1');
+    assert.ok(await page.locator('.plan-tree-search>svg').isVisible());
+    assert.equal(button.width,120);
+    assert.ok(field.x+field.width<button.x&&button.x+button.width<right.x);
+    assert.ok(list.y>=button.y+button.height);
+    assert.ok(Math.abs(list.width/(list.width+right.width)-0.42)<0.001);
+    assert.ok(Math.abs(list.y+list.height-right.y-right.height)<1);
+    await checkToolbarTriangle(trigger,false);
+    await trigger.hover();
+    await checkToolbarTriangle(trigger,true);
+    const box=await page.locator('.plan-commands').boundingBox();
+    assert.deepEqual(await preview.boundingBox(),right);
+    assert.deepEqual(await tree.boundingBox(),list);
+    assert.ok(Math.abs(box.y-button.y-button.height)<1);
+    assert.ok(Math.abs(box.width-Math.min(800,right.x+right.width-list.x-16))<=1);
+    assert.ok(box.x+box.width<width);
+    await trigger.press('Escape');
+    await page.mouse.move(width-2,1);
+  }
+  const folderRow=id=>tree.locator('[data-plan-folder="'+id+'"]');
+  await tree.locator('[data-plan-case="'+tc.id+'"]').waitFor();
+  const selected=tree.locator('tr[aria-selected=true]');
+  for(const id of ['',folder.id,nested]){
+    await folderRow(id).locator('.repository-folder-name').click();
+    assert.equal(await selected.count(),1);
+    assert.equal(await selected.getAttribute('data-plan-folder'),id);
+    assert.equal(await tree.locator('.repo-selected').count(),1);
+  }
+  await folderRow(folder.id).click({modifiers:['Control']});
+  assert.equal(await selected.count(),2);
+  await folderRow(folder.id).click();
+  await folderRow(nested).click({modifiers:['Shift']});
+  assert.equal(await selected.count(),2);
+  assert.equal(await tree.locator('[data-plan-case].repo-selected').count(),0);
 });
 
 test('Repository and Plan retain their shared list presentation',async t=>{
@@ -233,6 +367,142 @@ test('Plan creation, editing, folder and Case command palettes',async t=>{
   await menu('plan-history');await inspect([S]);
 });
 
+test('Plan and Repository start at 42:58 and keep independent preview widths until reload',async t=>{
+  const {page,base}=await fixture(t);
+  const plan=base+'/plans',repo='/#/repository';
+  const grip=page.getByRole('separator',{name:'Resize details panel'});
+  async function checkSplit(panel,percent){
+    await page.locator('#'+panel).waitFor();
+    const left=await page.locator('.repository-layout>.repository-list').boundingBox();
+    const right=await page.locator('#'+panel).boundingBox();
+    const divider=await grip.boundingBox();
+    assert.equal(await grip.getAttribute('aria-controls'),panel);
+    assert.equal(await grip.getAttribute('aria-valuenow'),String(percent));
+    assert.equal(divider.width,12);
+    assert.ok(Math.abs(left.x+left.width-divider.x)<1);
+    assert.ok(Math.abs(divider.x+divider.width-right.x)<1);
+    assert.equal(divider.y,right.y);
+    assert.equal(divider.height,right.height);
+    assert.ok(Math.abs(right.width/(left.width+right.width)-percent/100)<0.001);
+  }
+  async function dragTo(panel,percent){
+    const left=await page.locator('.repository-layout>.repository-list').boundingBox();
+    const right=await page.locator('#'+panel).boundingBox();
+    const divider=await grip.boundingBox();
+    const y=divider.y+80;
+    await page.mouse.move(divider.x+2,y);
+    await page.mouse.down();
+    await page.mouse.move(left.x+(left.width+right.width)*(1-percent/100)+2,y,{steps:6});
+    await page.mouse.up();
+    await checkSplit(panel,percent);
+    assert.equal(await page.locator('body.resizing-repository').count(),0);
+  }
+  await page.goto(plan);
+  await checkSplit('plan-step-preview',58);
+  await dragTo('plan-step-preview',48);
+  await grip.press('ArrowLeft');
+  await checkSplit('plan-step-preview',50);
+  await page.goto(repo);
+  await checkSplit('repository-preview',58);
+  await dragTo('repository-preview',62);
+  await grip.press('ArrowRight');
+  await checkSplit('repository-preview',60);
+  await page.goto(plan);
+  await checkSplit('plan-step-preview',50);
+  await page.setViewportSize({width:668,height:800});
+  await grip.press('End');
+  await checkSplit('plan-step-preview',70);
+  const trigger=page.locator('#plan-command-bar summary');
+  const button=await trigger.boundingBox();
+  assert.ok(button.x+button.width<=(await grip.boundingBox()).x);
+  await checkToolbarTriangle(trigger,false);
+  await trigger.hover();
+  await checkToolbarTriangle(trigger,true);
+  await trigger.press('Escape');
+  await grip.press('Home');
+  await checkSplit('plan-step-preview',25);
+  await page.goto(repo);
+  await checkSplit('repository-preview',60);
+  await page.reload();
+  await checkSplit('repository-preview',58);
+  await page.goto(plan);
+  await checkSplit('plan-step-preview',58);
+});
+
+test('Repository toolbar groups actions, follows the preview and fits a resized tree',async t=>{
+  const {page,repo}=await fixture(t,'RF-01-005 Protocol Version','Palette Plan',[{step_1:'Read the version'}]);
+  await page.goto('/#/repository');
+  const bar=page.locator('#repository-command-bar'),trigger=bar.locator('summary');
+  const preview=page.locator('#repository-preview'),tree=page.locator('#repository-panel .repository-list');
+  const row=tree.locator('[data-repository-id="'+repo.id+'"]');
+  const search=page.locator('#repository-search'),grip=page.locator('.repository-resizer');
+  const cmd=name=>bar.getByRole('button',{name,exact:true});
+  await row.click();
+  assert.equal(await trigger.innerText(),'Toolbar');
+  assert.equal(await page.locator('#workspace').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+  assert.equal(await page.locator('#repository-preview button,.plan-controls button').count(),0);
+  for(const width of [1440,1024,668,1920]){
+    await page.setViewportSize({width,height:800});
+    const before=await preview.boundingBox(),list=await tree.boundingBox();
+    assert.ok(Math.abs(list.width/(list.width+before.width)-0.42)<0.001);
+    const a=await search.boundingBox(),b=await trigger.boundingBox();
+    assert.equal(a.y,b.y);
+    assert.equal(a.y,before.y);
+    assert.ok(a.x+a.width<b.x&&b.x+b.width<before.x);
+    await checkToolbarTriangle(trigger,false);
+    await trigger.hover();
+    await checkToolbarTriangle(trigger,true);
+    const menu=await bar.locator('.plan-commands').boundingBox();
+    assert.equal(menu.x,list.x);
+    assert.ok(menu.width<=800&&menu.x+menu.width<width);
+    assert.deepEqual(before,await preview.boundingBox());
+    assert.deepEqual(list,await tree.boundingBox());
+    assert.equal(await bar.locator('[title],[data-tooltip]').count(),0);
+    assert.deepEqual(await commandsByGroup(bar),[
+      ['Organize','New Folder','Rename Folder','Sort','Delete'],
+      ['Test Case','Add Test Case','Replace Test Case','Parameters'],
+      ['Version & View','Show Python Code','Show Test Step'],
+      ['History','Repository Activity Log','Case History']
+    ]);
+    await trigger.press('Escape');
+    await page.mouse.move(width-2,1);
+  }
+  await page.setViewportSize({width:668,height:800});
+  await grip.press('End');
+  assert.equal(await grip.getAttribute('aria-valuenow'),'70');
+  const small=await trigger.boundingBox();
+  assert.ok(small.x+small.width<=(await grip.boundingBox()).x);
+  await checkToolbarTriangle(trigger,false);
+  await grip.press('Home');
+  assert.equal(await grip.getAttribute('aria-valuenow'),'25');
+  await trigger.hover();
+  await cmd('Show Python Code').click();
+  await preview.locator('pre').waitFor();
+  assert.match(await preview.innerText(),/def execute/);
+  await trigger.hover();
+  await cmd('Show Test Step').press('Enter');
+  await preview.getByText('Read the version',{exact:true}).waitFor();
+  await search.fill('RF-01-005');
+  assert.ok(await page.locator('.plan-tree-search>svg').isHidden());
+  await search.press('Tab');
+  await cmd('Add Test Case').waitFor();
+  assert.ok(await cmd('Add Test Case').isDisabled());
+  assert.ok(await cmd('Repository Activity Log').isEnabled());
+  await trigger.press('Escape');
+  await row.click();
+  await trigger.click();
+  assert.ok(await cmd('Add Test Case').isEnabled());
+  assert.equal(await cmd('Case History').getAttribute('data-id'),repo.id);
+  assert.equal(await cmd('Parameters (1)').getAttribute('data-id'),repo.id);
+  await trigger.press('Escape');
+  await search.fill('');
+  await tree.locator('[data-folder-node]').first().locator('.repository-folder-name').click();
+  await trigger.click();
+  assert.ok(await cmd('Show Python Code').isDisabled());
+  assert.ok(await cmd('Case History').isDisabled());
+  assert.ok(await bar.locator('[data-action=view-parameters]').isHidden());
+});
+
 test('Repository folder, replacement, history and deletion palettes',async t=>{
   const {page,modal,repo,menu,inspect,action}=await fixture(t);
   await page.goto('/#/repository');await menu('repo-folder');
@@ -247,9 +517,9 @@ test('Repository folder, replacement, history and deletion palettes',async t=>{
     buffer:Buffer.from('TEST_CASE = '+JSON.stringify(replacement)+'\ndef execute(client, context=None): pass\n')});
   await modal.locator('[data-action=repo-confirm]:enabled').waitFor();await inspect([D,S]);
   await checkCommands(page,modal,[S],'[data-toggle-diff]');await action('repo-close');
-  await action('view-parameters');await inspect([S]);await action('repo-close');
+  await menu('view-parameters');await inspect([S]);await action('repo-close');
   await menu('repo-delete');await inspect([D,S]);await modal.locator('[data-delete-reason]').fill('test');await inspect([D,S]);await action('repo-close');
-  await action('repo-history');await inspect([S]);
+  await menu('repo-history');await inspect([S]);
 });
 
 test('Task Info Scope uses Plan rows and a compact All/Clear control',async t=>{
@@ -575,7 +845,7 @@ test('Plan source import, conflict choices, static dialogs and Repository import
     const win=page.locator('#'+id);await win.evaluate(el=>el.showModal());await inspect(roles,win);await page.keyboard.press('Escape');
   }
   await page.goto('/#/repository');
-  await page.locator('[data-repository-id="'+repo.id+'"]').click();await action('view-standard-history');await inspect([S]);
+  await page.locator('[data-repository-id="'+repo.id+'"]').click();await menu('view-standard-history');await inspect([S]);
   await checkCommands(page,modal,[S],'[data-toggle-diff]');await action('repo-close');
   await page.locator('#repository-file-picker').setInputFiles({
     name:'palette.py',mimeType:'text/x-python',buffer:Buffer.from(next.replace('Palette case','Imported palette case'))
@@ -592,6 +862,11 @@ test('name-only updates, same-version conflict and page style isolation',async t
   await modal.locator('[data-version-select-all]').check();await modal.locator('[data-version-preview]').click();
   await modal.locator('[data-version-confirm]').waitFor();await inspect([S,P,S]);
   assert.equal(await modal.locator('[data-version-confirm]').innerText(),'Update · 1 Case');await action('repo-close');
+  const pill=page.locator('#plan-case-list .plan-version-update');
+  assert.ok(await pill.evaluate(el=>{
+    const style=getComputedStyle(el);
+    return style.borderWidth==='0px'&&parseFloat(style.borderRadius)>=el.offsetHeight/2;
+  }));
   await action('update-plan-case');await inspect([P,S]);assert.equal(await modal.locator('[data-action=repo-confirm]').innerText(),'Update');await action('repo-close');
   await menu('choose-import-source');
   const workspace=page.locator('#plan-import-workspace-dialog');
