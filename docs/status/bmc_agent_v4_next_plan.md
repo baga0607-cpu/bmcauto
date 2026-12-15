@@ -1,8 +1,48 @@
-Plan 與 Repository 桌面亮色介面最新進度見 [2026-12-14 分隔線與預設欄寬 v0.31](2026-12-14-case-toolbars.md)。v0.26 至 v0.31 於發佈目錄通過 94 項測試，本次一併提交至 `bmcauto/main`。
+2026-12-15 [Execution v0.50 完成，下一輪調整 Plan](2026-12-15-execution-to-plan.md)。v0.32 至 v0.50 已整合至 [bmcauto 平台程式 d1edfa7](https://github.com/baga0607-cpu/bmcauto/commit/d1edfa7447e0bd098a0d9b38d4afd3565ed426c9)，私有設計書已同步。下一步檢視 Plan 頁首選單、搜尋欄與 Toolbar，以及右側預覽上方留白。
+
+Execution 採用方案 2B，名稱後綴、時間與判定圖示維持單行，見 [2026-12-15 Execution 測項列與判定圖示 v0.50](2026-12-15-execution-judgement.md)。以下為各階段紀錄，發佈狀態以最新交接為準。
+
+全平台配色已統一，Execution 統計列標題縮為 Results，各判定預留四位數且不換行，見 [2026-12-15 全平台配色與 Results v0.49](2026-12-15-platform-colors-results.md)。
+
+前一版 Execution 白底篩選選單、淺藍統計列與白底數字見 [2026-12-15 Execution 統計列配色 v0.48](2026-12-15-execution-results-palette.md)。
+
+全平台字色與字重已定案並套用，Execution 統計列分隔線兩側等距，見 [2026-12-15 全平台字色與字重 v0.47](2026-12-15-platform-typography.md)。
+
+Execution 選單字重、測項篩選對齊與預覽標題見 [2026-12-15 Execution 選單與標題 v0.46](2026-12-15-execution-typography.md)。
+
+Execution 已修正儲存 Scope 後立即重開 Settings 的選單消失問題，見 [2026-12-15 Scope 儲存 v0.45](2026-12-15-execution-scope-save.md)。
+
+Execution 左側工具列的新排列、Settings 雙開關圖示及統計列見 [2026-12-15 Execution 工具列 v0.44](2026-12-15-execution-toolbar.md)。
+
+Import Test Cases 修改時間改為淡灰藍色並靠右對齊，見 [2026-12-15 匯入測項修改時間 v0.43](2026-12-15-import-modified-time.md)。
+
+Import Test Cases 也採用共用圖示，工作台各頁面與視窗同步使用 Execution 的勾選框，見 [2026-12-15 匯入圖示與勾選框 v0.42](2026-12-15-import-icons-checkboxes.md)。
+
+測項庫、Plan、Execution 及兩個 Scope 共用灰藍線條資料夾和 15px 自動化等級圖示，見 [2026-12-15 清單圖示 v0.41](2026-12-15-case-list-icons.md)。
+
+Execution 頁首、測項清單和 Test Log 樣式見 [2026-12-15 Execution 版面調整 v0.40](2026-12-15-execution-polish.md)。
+
+Execution 右側預覽採用 v0.37 的測項標題，白底且標題與 Test Log 說明列均無下框線，見 [2026-12-15 Execution 右側預覽 v0.39](2026-12-15-execution-preview.md)。
+
+Execution 左側工具列與左右欄對齊規則見 [2026-12-15 Execution 標題列 v0.38](2026-12-15-execution-header.md)。
+
+Execution Log 預覽統一紅橘提示色，調整 Step 與 Final Result，見 [2026-12-14 Log 提示色 v0.37](2026-12-14-execution-log-colors.md)。
+
+Execution 主頁及兩個 Scope 改為依可選測項顯示三態，Plan 匯入規則不變，見 [2026-12-14 資料夾三態勾選 v0.36](2026-12-14-folder-checkboxes.md)。
+
+Execution 預覽列僅用底色，放寬勾選區並縮小 Plan、Execution 頁首選單字級，見 [2026-12-14 勾選與頁首 v0.35](2026-12-14-execution-selection.md)。
+
+Execution 主頁的 Run 數量、Task Results 與 Log 規則見 [2026-12-14 Execution 工作區 v0.34](2026-12-14-execution-workspace.md)。
+
+Parameters 說明、作者指南 v1 與 RF-01-005 修訂見 [2026-12-14 參數說明 v0.33](2026-12-14-parameter-help.md)。設計書已提交。平台未發佈，正式測項庫和 Plan 尚未套用新版。
+
+三頁 Parameters 入口、Execution 的 Export 與調亮兩階的藏青色見 [2026-12-14 預覽窗按鈕 v0.32](2026-12-14-preview-parameters.md)。私有設計書已提交，平台變更在日常目錄，尚未發佈。
+
+Plan 與 Repository 前次進度見 [2026-12-14 分隔線與預設欄寬 v0.31](2026-12-14-case-toolbars.md)。v0.26 至 v0.31 於發佈目錄通過 94 項測試，已一併提交至 `bmcauto/main`。
 
 視窗按鈕實作與驗證見[2026-12-09 跳出視窗按鈕與表頭](2026-12-09-dialog-buttons.md)。
 
-最新接手入口為 [2026-12-08 Execution 交接](2026-12-08-execution-next-chat.md)，包含工具列、列表、預覽、匯出與測試入口。
+較早的 [2026-12-08 Execution 交接](2026-12-08-execution-next-chat.md) 包含工具列、列表、預覽、匯出與測試入口。
 
 2026-12-08 Execution 的兩欄事件預覽、Outcome／Header／Section 的時間、HTML 匯出工具列與異常定位見[Execution 即時事件與 Test log 匯出](2026-12-08-execution-log-export.md)。
 

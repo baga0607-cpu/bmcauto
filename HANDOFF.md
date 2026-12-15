@@ -1,5 +1,7 @@
 # BMCAgent 最新交接
 
+2026-12-15 [Execution v0.50 完成，下一輪調整 Plan](docs/status/2026-12-15-execution-to-plan.md)。v0.32 至 v0.50 已整合至 [bmcauto 平台程式 d1edfa7](https://github.com/baga0607-cpu/bmcauto/commit/d1edfa7447e0bd098a0d9b38d4afd3565ed426c9)，私有設計書已同步。下一步檢視 Plan 頁首選單、搜尋欄與 Toolbar，以及右側預覽上方留白。
+
 2026-12-14 [Plan 與 Repository 分隔線及預設欄寬](docs/status/2026-12-14-case-toolbars.md) · [設計書 v0.31](https://github.com/baga0607-cpu/bmcagent-design/commit/af7e52484604f89be22e0eefdfd8cfc89462a28d)。兩頁預設左 42%、右 58%，可各自調整。v0.26 至 v0.31 已在發佈目錄通過 94 項測試，本次一併提交至 `bmcauto/main`。
 
 ## 先前各階段紀錄（發佈狀態以最上方為準）
