@@ -36,10 +36,26 @@ test('live and saved Header, Section and Outcome keep their own event times', ()
   }
 });
 
+test('timestamped log levels survive streaming without becoming judgements', () => {
+  const raw = [section,'Step 1 | Action | Read','Time: '+stamp,
+    stamp+' - WARNING - Retry',stamp+' - ERROR - Timeout',
+    stamp+' - INFO - An ERROR example',section,'Final result','Time: '+stamp,dash,'Result: PASS'].join('\r\n');
+  const stream = createStream();
+  for(let i=0;i<raw.length;i+=7)stream.append(raw.slice(i,i+7));
+  const events = parse(raw);
+  assert.deepEqual(stream.recent(),events);
+  assert.deepEqual(events.map(e=>e.kind),['Step','Warning','Error','Info','Result']);
+  assert.deepEqual(events.map(e=>e.level||''),['','WARNING','ERROR','','']);
+  assert.deepEqual(events.map(e=>e.status),['','','','','PASS']);
+  assert.ok(events.every(e=>e.time===stamp));
+  assert.deepEqual(events.flatMap(e=>e.anomalies),[]);
+  assert.equal(events.map(e=>raw.slice(e.start,e.end)).join(''),raw);
+});
+
 test('HTTP body, free text and policy examples cannot supply judgements', () => {
   const raw = [dash,'HTTP evidence #1','Time: '+stamp,'Request: GET /x','Request headers:','{}',
     'Response status: 404','Response headers:','{}','Body (original text):',
-    'Judgement: FAIL',stamp+' - INFO - injected',section,'Final result','Result: Fail',
+    'Judgement: FAIL',stamp+' - INFO - injected',stamp+' - WARNING - injected',stamp+' - ERROR - injected',section,'Final result','Result: Fail',
     '  FAIL | header-like payload',dash,'',section,'Step 2 | Checkpoint A | Policy:',
     '- FAIL: bad value','Judgement: C-PASS','Time: '+stamp,dash,
     'Expected: "Judgement: FAIL"','Actual: {"status":"BLOCK"}','Judgement: PASS',

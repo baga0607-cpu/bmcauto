@@ -42,6 +42,10 @@ test('Check Version previews selected Plan cases, updates them together and link
   const item = dialog.locator('[data-version-case="'+pending[1].id+'"]');
   await item.uncheck();
   assert.equal(await all.evaluate(el=>el.indeterminate),true);
+  for(const box of [all,item])assert.deepEqual(await box.evaluate(el=>{
+    const css=getComputedStyle(el);
+    return [css.width,css.height,css.borderTopWidth,css.borderRadius];
+  }),['17px','17px','1px','4px']);
   await dialog.locator('[data-version-preview]').click();
   await dialog.locator('[data-version-preview-case]').first().waitFor();
   assert.equal(await dialog.locator('[data-version-preview-case]').count(),1);

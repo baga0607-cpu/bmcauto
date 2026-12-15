@@ -90,6 +90,11 @@ class AuthorCaseTest(unittest.TestCase):
         with patch("builtins.input", return_value="1.16.0") as prompt:
             self.run_case(5, {ROOT_URI: reply({"RedfishVersion": "1.16.0"})}, "Pass", version="")
         prompt.assert_called_once()
+        spec = metadata((ROOT / CASE_FILENAMES[5]).read_text(encoding='utf-8'), authoring=True)['parameters']['expected_redfish_version']
+        self.assertEqual(set(spec), {'type', 'default', 'description', 'reference'})
+        self.assertIn(spec['description'], prompt.call_args.args[0])
+        self.assertIn(spec['reference'], prompt.call_args.args[0])
+        self.assertIn('1BMC release note', spec['reference'])
 
     def test_conditional_acceptance(self):
         path = ROOT_URI + "openapi.yaml"

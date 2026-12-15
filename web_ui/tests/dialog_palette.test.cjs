@@ -4,7 +4,7 @@ const {isolatedBrowserPage}=require('./isolated_browser_page.cjs');
 const {checkCommands}=require('./dialog_palette.cjs');
 
 const S='secondary', P='primary', D='danger';
-async function fixture(t,caseName='Palette case',planName='Palette Plan',testMethod){
+async function fixture(t,caseName='Palette case',planName='Palette Plan',testMethod,parameters){
   const page=await isolatedBrowserPage(t);
   page.setDefaultTimeout(4000);
   async function post(url,data){
@@ -15,9 +15,10 @@ async function fixture(t,caseName='Palette case',planName='Palette Plan',testMet
   const {plan_id}=await post('/api/create_plan',{project:'Palette',plan_name:planName});
   const {projects}=await (await page.request.get('/api/projects')).json();
   const project=projects.find(p=>p.name==='Palette');
-  const definition={name:caseName,automation:'semi_automatic',modified_at:'2026-12-01T00:00:00+08:00',parameters:{value:{type:'string',label:'Value',default:'abc'}}};
+  const definition={name:caseName,automation:'semi_automatic',modified_at:'2026-12-01T00:00:00+08:00',parameters:{value:{type:'string',description:'The expected value.',reference:'Read the release note.',default:'abc'}}};
   if(testMethod)definition.test_method=testMethod;
-  const source='TEST_CASE = '+JSON.stringify(definition)+'\ndef execute(client, context=None): pass\n';
+  if(parameters)definition.parameters=parameters;
+  const source='TEST_CASE = '+JSON.stringify(definition).replace('"default":false','"default":False')+'\ndef execute(client, context=None): pass\n';
   const repo=await post('/api/repository/testcases',{source});
   const tc=await post('/api/plans/'+plan_id+'/repository/testcases',{repository_id:repo.id});
   const folder=await post('/api/plans/'+plan_id+'/folders',{name:'Folder'});
@@ -38,6 +39,70 @@ async function fixture(t,caseName='Palette case',planName='Palette Plan',testMet
   }
   return {page,base,modal,action,menu,inspect,repo,tc,project,plan_id,folder,task};
 }
+
+async function checkParameters(page,header){
+  const button=header.getByRole('button',{name:'Parameters',exact:true});
+  await button.waitFor();
+  assert.equal(await button.innerText(),'Parameters');
+  const colors=()=>button.evaluate(el=>{
+    const style=getComputedStyle(el);
+    return [style.backgroundColor,style.color,style.borderTopColor];
+  });
+  const white='rgb(255, 255, 255)',navy='rgb(69, 100, 137)';
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.mouse.move(page.viewportSize().width-2,1);
+  assert.deepEqual(await colors(),[white,navy,navy]);
+  await button.hover();
+  assert.deepEqual(await colors(),[navy,white,navy]);
+  await page.emulateMedia({reducedMotion:null});
+  return button;
+}
+
+test('Parameter dialogs show the name, description, value and reference in source order',async t=>{
+  const name='RF-01-005 Redfish Protocol Version';
+  const description='The Redfish protocol version expected for this firmware.';
+  const reference="In the 1BMC release note, find 'Redfish Specification <version> alignment'.";
+  const {page,base,modal,repo,tc,task,action}=await fixture(t,name,'Parameter Plan',null,{
+    expected_redfish_version:{type:'string',default:'',description,reference},
+    check_alias:{type:'boolean',default:false,description:'',reference:''},
+    retry_count:{type:'integer',default:0},
+    delay:{type:'number',default:1.5}
+  });
+  async function check(readOnly,version){
+    await modal.locator('input').first().waitFor();
+    assert.equal(await modal.locator('h2').innerText(),'Parameters · '+name);
+    assert.deepEqual(await modal.locator('.parameter-label').allTextContents(),
+      ['Expected Redfish Version','Check Alias','Retry Count','Delay']);
+    const fields=modal.locator('.parameter-field');
+    assert.deepEqual(await fields.first().locator(':scope > *').evaluateAll(els=>els.map(e=>e.tagName)),['LABEL','P','INPUT','P']);
+    assert.deepEqual(await modal.locator('.parameter-description').allTextContents(),[description]);
+    assert.deepEqual(await modal.locator('.parameter-reference').allTextContents(),[reference]);
+    assert.doesNotMatch(await modal.innerText(),/expected_redfish_version|· string|· boolean/);
+    const input=modal.getByLabel('Expected Redfish Version',{exact:true});
+    assert.equal(await input.isDisabled(),readOnly);
+    assert.equal(await input.inputValue(),version);
+    assert.equal(await modal.locator('button[type=submit]').count(),readOnly?0:1);
+    return input;
+  }
+  await page.goto('/#/repository');
+  await page.locator('[data-repository-id="'+repo.id+'"]').click();
+  await action('view-parameters');await check(true,'');await action('repo-close');
+  await page.goto(base+'/plans');
+  await page.locator('[data-plan-case="'+tc.id+'"]').click();
+  await action('plan-case-parameters');
+  await (await check(false,'')).fill('1.17.0');
+  await modal.getByLabel('Check Alias').check();
+  await modal.getByRole('button',{name:'Save'}).click();
+  await modal.waitFor({state:'hidden'});
+  await page.goto('/#/execution');
+  await page.locator('#execution-task-select').selectOption(task.id);
+  await page.locator('[data-execution-case]').first().focus();
+  await action('execution-parameters');await check(false,'1.17.0');
+  assert.ok(await modal.getByLabel('Check Alias').isChecked());
+  assert.equal(await modal.getByLabel('Retry Count').inputValue(),'0');
+  assert.equal(await modal.getByLabel('Delay').inputValue(),'1.5');
+  await page.keyboard.press('Escape');
+});
 
 async function checkToolbarTriangle(trigger,open){
   const icon=trigger.locator('.plan-folder-toggle-icon');
@@ -66,6 +131,8 @@ test('Plan header switches Project and SKU, and its toolbar acts on the selected
   assert.ok((await page.request.post('/api/create_project',{data:{project:'Empty project'}})).ok());
   await page.goto(base+'/plans');
   await page.getByText('SKU · Board B',{exact:true}).waitFor();
+  assert.equal(await page.locator('#plan-picker').evaluate(el=>getComputedStyle(el).fontSize),'15px');
+  assert.equal(await page.locator('#plan-picker option').first().evaluate(el=>getComputedStyle(el).fontSize),'14px');
   const bar=page.locator('#plan-command-bar'), trigger=bar.locator('summary');
   assert.equal(await trigger.innerText(),'Toolbar');
   const search=page.getByRole('searchbox',{name:'Find Test Case'});
@@ -95,7 +162,7 @@ test('Plan header switches Project and SKU, and its toolbar acts on the selected
   assert.deepEqual(await commandsByGroup(bar),[
     ['Plan','Add Plan','Edit Plan'],
     ['Organize','New Folder','Rename Folder','Sort','Delete'],
-    ['Test Case','Import Case','Parameters','Copy Case'],
+    ['Test Case','Import Case','Copy Case'],
     ['Version & View','Check Case Version','Show Python Code','Show Test Step'],
     ['History','Plan Activity Log','Case History']
   ]);
@@ -176,8 +243,9 @@ test('Plan toolbar has no tooltips and offers independent code and step commands
   };
   await page.locator('[data-plan-case="'+tc.id+'"]').click();
   await preview.getByText('Read the version',{exact:true}).waitFor();
+  await checkParameters(page,page.locator('#plan-step-preview .case-preview-title'));
   await open();
-  assert.ok(await bar.getByRole('button',{name:'Parameters (1)'}).isVisible());
+  assert.equal(await bar.locator('[data-action=plan-case-parameters]').count(),0);
   assert.equal(await step.getAttribute('aria-pressed'),'true');
   for(let i=0;i<2;i++){
     await code.click();
@@ -256,14 +324,18 @@ test('Plan toolbar fits the workspace and folder selection only marks explicit r
   assert.equal(await tree.locator('[data-plan-case].repo-selected').count(),0);
 });
 
-test('Repository and Plan retain their shared list presentation',async t=>{
+test('Repository, Plan, Execution, Import Test Cases and both Scope lists share folder and automation icons',async t=>{
   const {page,base,menu,action,repo,task,project,plan_id}=await fixture(t,'RF-01-001 Service Root','Settings');
   const samples={};
+  const icons=tree=>tree.evaluate(table=>['.repository-folder-name svg,.execution-folder-name svg','.automation-tag svg'].map(selector=>{
+    const svg=table.querySelector(selector),css=getComputedStyle(svg);
+    return [svg.innerHTML,css.stroke,css.fill,css.width,css.height,css.transform];
+  }));
   const planName=project.plans.find(plan=>plan.id===plan_id).name;
   async function measure(name,tree){
     const root=tree.locator('.repository-folder-name strong').first();
     assert.equal(await root.textContent(),name==='Repository'?'BMC':planName);
-    assert.equal(await root.evaluate(el=>getComputedStyle(el).fontWeight),'700');
+    assert.equal(await root.evaluate(el=>getComputedStyle(el).fontWeight),'600');
     if(name==='Plan')assert.equal(await root.locator('..').getAttribute('title'),planName);
     const code=tree.locator('.plan-list-code').first();
     await code.waitFor();
@@ -312,9 +384,27 @@ test('Repository and Plan retain their shared list presentation',async t=>{
     assert.equal(await toggle.getAttribute('aria-expanded'),'true',name+' keyboard disclosure');
   }
   await page.goto('/#/repository');await measure('Repository',page.locator('#repository-table'));
+  const repositoryIcons=await icons(page.locator('#repository-table'));
   await page.goto(base+'/plans');await measure('Plan',page.locator('#plan-case-list table'));
+  assert.deepEqual(await icons(page.locator('#plan-case-list table')),repositoryIcons);
   await menu('choose-import-source');
   await page.locator('#import-source-list table').waitFor();
+  const importTree=page.locator('#import-source-list table');
+  async function checkImportTime(){
+    const stamp=importTree.locator('.case-source-version').first();
+    const metrics=await stamp.evaluate(el=>{
+      const line=el.parentElement.getBoundingClientRect();
+      const name=el.previousElementSibling.getBoundingClientRect();
+      const time=el.firstElementChild.getBoundingClientRect();
+      return {right:line.right-time.right,gap:time.left-name.right,
+        lines:el.firstElementChild.getClientRects().length,color:getComputedStyle(el).color};
+    });
+    assert.ok(Math.abs(metrics.right)<1 && metrics.gap>=16);
+    assert.equal(metrics.lines,1);
+    assert.equal(metrics.color,'rgb(95, 114, 134)');
+  }
+  await checkImportTime();
+  assert.deepEqual(await icons(importTree),repositoryIcons);
   assert.equal(await page.locator('#import-source-list [data-import-root] strong').textContent(),'BMC');
   assert.equal(await page.locator('#import-cases-title + p strong').textContent(),planName);
   const other=await page.request.post('/api/create_plan',{data:{project:'Palette',plan_name:'Other Plan'}});
@@ -331,11 +421,14 @@ test('Repository and Plan retain their shared list presentation',async t=>{
   assert.equal(await sourceRoot.getAttribute('title'),otherPlan.name);
   assert.equal(await sourceRoot.locator('strong').textContent(),otherPlan.name);
   await page.locator('#import-source-list table .plan-list-code').waitFor();
+  await checkImportTime();
+  assert.deepEqual(await icons(importTree),repositoryIcons);
   await action('close-import-source');
   await page.goto('/#/tasks/list');
   await page.locator('a[href="#/tasks/info/'+task.id+'"]').first().click();
   await page.locator('dialog.task-info-drawer').getByRole('link',{name:'Scope',exact:true}).click();
   assert.equal(await page.locator('.scope-picker .repository-folder-name strong').first().textContent(),planName);
+  assert.deepEqual(await icons(page.locator('.scope-tree.scope-picker')),repositoryIcons);
   await page.locator('[data-drawer-close]').click();
   await page.goto('/#/execution');
   const executionTask=page.locator('#execution-task-select');
@@ -343,8 +436,10 @@ test('Repository and Plan retain their shared list presentation',async t=>{
   if(await executionTask.inputValue()!==task.id)await executionTask.selectOption(task.id);
   await page.locator('.execution-case-table [data-execution-select]').first().waitFor();
   assert.equal(await page.locator('.execution-case-table .execution-folder-name strong').first().textContent(),planName);
+  assert.deepEqual(await icons(page.locator('.execution-case-table')),repositoryIcons);
   await page.getByRole('button',{name:'Settings',exact:true}).click();await action('execution-scope');
   assert.equal(await page.locator('.execution-scope-tree.scope-picker .execution-folder-name strong').first().textContent(),planName);
+  assert.deepEqual(await icons(page.locator('.execution-scope-tree.scope-picker')),repositoryIcons);
   for(const [name,sample] of Object.entries(samples))assert.deepEqual(sample,samples.Repository,name);
 });
 
@@ -440,7 +535,8 @@ test('Repository toolbar groups actions, follows the preview and fits a resized 
   await row.click();
   assert.equal(await trigger.innerText(),'Toolbar');
   assert.equal(await page.locator('#workspace').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
-  assert.equal(await page.locator('#repository-preview button,.plan-controls button').count(),0);
+  assert.equal(await bar.locator('[data-action=view-parameters]').count(),0);
+  const parameters=await checkParameters(page,preview.locator('.case-preview-title'));
   for(const width of [1440,1024,668,1920]){
     await page.setViewportSize({width,height:800});
     const before=await preview.boundingBox(),list=await tree.boundingBox();
@@ -460,7 +556,7 @@ test('Repository toolbar groups actions, follows the preview and fits a resized 
     assert.equal(await bar.locator('[title],[data-tooltip]').count(),0);
     assert.deepEqual(await commandsByGroup(bar),[
       ['Organize','New Folder','Rename Folder','Sort','Delete'],
-      ['Test Case','Add Test Case','Replace Test Case','Parameters'],
+      ['Test Case','Add Test Case','Replace Test Case'],
       ['Version & View','Show Python Code','Show Test Step'],
       ['History','Repository Activity Log','Case History']
     ]);
@@ -493,14 +589,14 @@ test('Repository toolbar groups actions, follows the preview and fits a resized 
   await trigger.click();
   assert.ok(await cmd('Add Test Case').isEnabled());
   assert.equal(await cmd('Case History').getAttribute('data-id'),repo.id);
-  assert.equal(await cmd('Parameters (1)').getAttribute('data-id'),repo.id);
+  assert.equal(await parameters.getAttribute('data-id'),repo.id);
   await trigger.press('Escape');
   await search.fill('');
   await tree.locator('[data-folder-node]').first().locator('.repository-folder-name').click();
   await trigger.click();
   assert.ok(await cmd('Show Python Code').isDisabled());
   assert.ok(await cmd('Case History').isDisabled());
-  assert.ok(await bar.locator('[data-action=view-parameters]').isHidden());
+  assert.ok(await page.locator('#repository-preview [data-action=view-parameters]').isHidden());
 });
 
 test('Repository folder, replacement, history and deletion palettes',async t=>{
@@ -570,7 +666,11 @@ test('Task Info Scope uses Plan rows and a compact All/Clear control',async t=>{
   await toggle.waitFor();
   assert.equal(await tree.locator('thead').count(),0);
   assert.deepEqual(await captions(tree),planCaptions);
-  assert.deepEqual(await rowStyle(tree),planStyle);
+  // The Plan previews its first case. Scope has no preview, even for checked cases.
+  const scopeStyle=await rowStyle(tree);
+  assert.equal(planStyle.at(-1)[1],'600');
+  const [height,,size,color]=planStyle.at(-1);
+  assert.deepEqual(scopeStyle,[...planStyle.slice(0,-1),[height,'400',size,color]]);
   // Plan may wrap the long name in its split pane. Scope keeps one row per case.
   assert.deepEqual(await metrics(tree),planMetrics.map(([kind,height,indent])=>[kind,28,'6px']));
   assert.equal(await info.locator('.scope-tree-scroll').evaluate(el=>el.scrollWidth>el.clientWidth),true);
@@ -773,8 +873,15 @@ test('Execution, reports, floating viewer and parameter editor palettes',async t
   await page.goto('/#/execution');
   await page.locator('#execution-task-select').selectOption(task.id);
   await page.locator('[data-execution-case]').first().focus();
+  const header=page.locator('.execution-log-pane header');
+  const parameters=await checkParameters(page,header);
+  const upper=await parameters.boundingBox(),lower=await header.locator('[data-execution-export]').boundingBox();
+  assert.ok(upper.y+upper.height<=lower.y);
+  assert.equal(upper.x,lower.x);
+  assert.equal(upper.width,lower.width);
   for(const [name,roles] of [['execution-parameters',[P,S]],['execution-scope',[P,S]],['execution-report-preview',[S,S]]]){
-    await page.getByRole('button',{name:'Settings',exact:true}).click();await action(name);
+    if(name!=='execution-parameters')await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await action(name);
     await modal.locator('button').last().waitFor();
     if(name==='execution-parameters')await modal.locator('button[type=submit]').waitFor();
     await inspect(roles);await page.keyboard.press('Escape');
@@ -819,7 +926,7 @@ test('Plan source import, conflict choices, static dialogs and Repository import
     assert.deepEqual(await heading.evaluate(el=>{
       const style=getComputedStyle(el);
       return [style.backgroundColor,style.color];
-    }),['rgb(69, 100, 137)','rgb(255, 255, 255)']);
+    }),['rgb(233, 236, 241)','rgb(32, 52, 72)']);
   }
   await modal.locator('[data-version-select-all]').check();await inspect([P,S]);
   assert.equal(await modal.locator('[data-version-preview]').innerText(),'Preview');

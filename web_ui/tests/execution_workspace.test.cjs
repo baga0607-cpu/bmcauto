@@ -39,7 +39,7 @@ await page.context().route('http://workbench.test/**',async route=>{
  else if(path==='/api/tasks/foreign/summary')data=foreign;
  else if(path==='/api/tasks/options')data={projects:[{...project,skus:[]},{...emptyProject,skus:[]}],owners:['TBD']};
  else if(path==='/api/tasks/name-preview')data={name:'New Planning Task'};
- else if(path.endsWith('/definition'))data={source:'TEST_CASE = {}',metadata:{parameters:{timeout:{type:'integer',label:'Timeout',default:5}}},settings:{timeout:5},settings_revision:1,editing_locked:path.includes('locked-plan')};
+ else if(path.endsWith('/definition'))data={source:'TEST_CASE = {}',metadata:{parameters:{timeout:{type:'integer',description:'Seconds to wait.',reference:'',default:5}}},settings:{timeout:5},settings_revision:1,editing_locked:path.includes('locked-plan')};
  else if(path.startsWith('/api/task_testcases/'))data={};
  else if(path.startsWith('/api/'))throw Error('Unexpected API '+path);
  else{const file=staticDir+'/'+(path==='/'?'index.html':path.slice(1));await route.fulfill({body:fs.readFileSync(file),contentType:path.endsWith('.js')?'application/javascript':path.endsWith('.css')?'text/css':'text/html'});return;}

@@ -74,6 +74,36 @@ class SingleCaseRepositoryTest(unittest.TestCase):
     def update(self, tc, data, plan='a'):
         return self.client.put(f'/api/plans/{plan}/testcases/{tc["id"]}/definition', json=data)
 
+    def test_parameter_help_uses_authored_order_and_plain_text(self):
+        source = SOURCE.replace("'preset': {", "'preset': {'description':'A path.', 'reference':'See <path>',")
+        repo = self.client.post('/api/repository/testcases', json={'source': source})
+        self.assertEqual(repo.status_code, 201, repo.json)
+        self.repository = repo.json
+        for definition in (self.client.get('/api/repository/testcases/' + repo.json['id']).json,
+                           self.definition(self.add_case())):
+            specs = definition['metadata']['parameters']
+            self.assertEqual(list(specs), ['preset', 'expected'])
+            self.assertEqual(specs['preset']['reference'], 'See <path>')
+        for bad in ("'label':'Old'", "'description':2", "'reference':[]"):
+            invalid = SOURCE.replace("'preset': {", "'preset': {" + bad + ",")
+            for url in ('/api/repository/inspect', '/api/repository/testcases'):
+                with self.subTest(bad=bad, url=url):
+                    self.assertEqual(self.client.post(url, json={'source': invalid}).status_code, 400)
+
+    def test_stored_parameter_label_is_not_used_or_returned(self):
+        old = SOURCE.replace("'preset': {", "'preset': {'label':'Old',")
+        with self.Session() as session:
+            session.get(RepositoryCase, self.repository['id']).source_text = old
+            session.commit()
+        repo = self.client.get('/api/repository/testcases/' + self.repository['id']).json
+        self.assertNotIn('label', repo['metadata']['parameters']['preset'])
+        self.assertEqual(repo['source'], old)
+        tc = self.add_case()
+        self.assertNotIn('label', self.definition(tc)['metadata']['parameters']['preset'])
+        result = self.update(tc, dict(settings_revision=0, settings={'preset':'/new', 'expected':200}))
+        self.assertEqual(result.status_code, 200, result.json)
+        self.assertEqual(result.json['source'], old)
+
     def test_repository_import_root_move_and_restart(self):
         response=self.client.post('/api/plans/a/import-cases',json={
             'source_type':'repository','kind':'case','id':self.repository['id']})

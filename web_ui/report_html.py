@@ -267,7 +267,13 @@ def generate_html_report(db_path, reports, preview_case_id=None):
                 if manual:
                     notes.append('Manual result: '+display('C-PASS' if manual.get('status') == 'CP' else manual.get('status'))+' · '+display(manual.get('reason')))
                 fields = [('Task Name', source.get('name')), ('Tester', setup.get('owner')), ('Execution Time', execution_date(row['executed_at'])), ('FW Package', firmware(setup)), ('Configuration', None)]
-                info = ''.join(f'<div><dt>{escape(label)}</dt><dd>{escape('' if label == 'Configuration' else display(value))}</dd></div>' for label,value in fields)
+                info_fields = []
+                for label, value in fields:
+                    text = escape('' if label == 'Configuration' else display(value))
+                    if label == 'Execution Time':
+                        text = f'<time>{text}</time>'
+                    info_fields.append(f'<div><dt>{escape(label)}</dt><dd>{text}</dd></div>')
+                info = ''.join(info_fields)
                 folder_id, folder_names, visited = row['folder_id'], [], set()
                 while folder_id in folders and folder_id not in visited:
                     visited.add(folder_id)

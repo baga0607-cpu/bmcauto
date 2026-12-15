@@ -55,7 +55,7 @@ test('old Repository move with two swapped neighbours reports the recorded resul
   const before={folder:'BMC/Compliance_Redfish',order:['002','001','003']};
   const after={...before,order:['001','002','003']};
   const html=render({operation:'move',time:'2026-12-03 11:48:57',changes:[{item:'order:folder',before,after}]},new Map([['001','RF-01-001'],['002','RF-01-002']]));
-  assert.match(html,/<td>2026-12-03 11:48:57<\/td><td>—<\/td>/);
+  assert.match(html,/<td class="timestamp">2026-12-03 11:48:57<\/td><td>—<\/td>/);
   assertMove(html,'RF-01-001',before.folder,1,after.folder,0);
   assertMove(html,'RF-01-002',before.folder,0,after.folder,1);
   assert.doesNotMatch(html,/003/);
@@ -83,7 +83,7 @@ test('batch moves share one time, operator and heading and retain each path on a
   const subjects=['RF-01-001','RF-01-002'].map((item,i)=>({kind:'Test Case',item,move:{
     source:{path:'BMC/A',position:i},destination:{path:i?'BMC/B':'BMC/A',position:1-i}}}));
   const html=render({operation:'Move items',time:'2026-12-03 11:35:26',operator:'QA',changed_items:subjects},new Map());
-  assert.equal((html.match(/<tr><td>2026-12-03 11:35:26<\/td><td>QA<\/td>/g)||[]).length,1);
+  assert.equal((html.match(/<tr><td class="timestamp">2026-12-03 11:35:26<\/td><td>QA<\/td>/g)||[]).length,1);
   assert.equal((html.match(/class="history-change"/g)||[]).length,2);
   assert.equal((html.match(/<strong>Move Case<\/strong>/g)||[]).length,1);
   assertMove(html,'RF-01-001','BMC/A',0,'BMC/A',1);

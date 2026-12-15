@@ -1,6 +1,6 @@
 /* Prototype colors are scoped to application-owned windows. */
 :is(dialog, .case-floating-window, .task-info-drawer) {
-  --dialog-navy: #456489;
+  --dialog-navy: var(--navy);
   --command-ink: var(--dialog-navy);
   --command-line: var(--dialog-navy);
   --command-hover: var(--dialog-navy);
@@ -31,7 +31,7 @@
   height: var(--command-height, auto) !important;
   max-height: none !important;
   padding: var(--command-padding, 6px 14px) !important;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
   white-space: normal;
   box-shadow: none;
 }
@@ -83,8 +83,8 @@ dialog .case-list-tree button:is(.folder-collapse,.repository-folder-name,[data-
   outline-offset: 3px;
 }
 :is(dialog, .case-floating-window, .task-info-drawer) thead :is(th, td) {
-  background: var(--dialog-navy) !important;
-  color: white !important;
+  background: var(--info-bg) !important;
+  color: var(--ink) !important;
   /* A table cell's height is a minimum, so wrapped headings can still grow. */
   height: var(--dialog-heading-height, calc(40px * 2 / 3));
   padding-block: 0 !important;
@@ -163,10 +163,8 @@ dialog:is(.execution-dialog, .repo-view-dialog) > .dialog-commands { flex-shrink
   cursor: pointer;
 }
 #plan-import-workspace-dialog .import-pick-line input {
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
-  margin: 0 5px 0 0;
+  flex: 0 0 17px;
+  margin: 0 4px 0 0;
 }
 #plan-import-workspace-dialog .import-pick-indent {
   flex: 0 0 calc(var(--depth, 0) * 9px);
@@ -176,9 +174,20 @@ dialog:is(.execution-dialog, .repo-view-dialog) > .dialog-commands { flex-shrink
 #plan-import-workspace-dialog .import-pick-name {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
   gap: 6px;
   margin-left: 6px;
   cursor: pointer;
+}
+#plan-import-workspace-dialog #import-source-list .case-source-version {
+  flex: none;
+  margin: 0 0 0 auto;
+  padding-left: 16px;
+  color: var(--time-ink);
+  font-weight: var(--weight-regular);
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 #toast-popup[popover] {
   position: fixed;
@@ -207,12 +216,13 @@ dialog:is(.execution-dialog, .repo-view-dialog) > .dialog-commands { flex-shrink
 .scope-picker.scope-list .scope-pick-line {
   display:flex; align-items:center; min-height:28px; gap:0;
 }
-.scope-picker.scope-list .scope-pick-line > input {
+.scope-picker.scope-list .scope-pick-line > input,
+.scope-picker.scope-list .execution-case-check > input {
   flex:0 0 17px; width:17px; height:17px; margin:0;
 }
 .scope-picker.scope-list .scope-pick-indent { flex:0 0 calc(var(--depth,0) * 9px); align-self:stretch; }
 .scope-picker.scope-list .folder-collapse-spacer { display:inline-block; flex:0 0 16px; width:16px; }
-.scope-picker.scope-list .automation-tag { font-weight:700; }
+.scope-picker.scope-list .automation-tag { font-weight:var(--weight-semibold); }
 :is(#task-drawer-content,.execution-dialog[data-kind=scope]) .scope-picker.scope-list :is(.execution-case-name,.execution-folder-name,.repository-folder-name) {
   display:inline-flex; align-items:center; gap:6px; margin:0 0 0 6px; padding:0;
 }

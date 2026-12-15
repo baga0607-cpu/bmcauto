@@ -34,8 +34,9 @@ cases[0].status='Passed';cases[0].note='No verified advertised /redfish/v1/Schem
 await page.goto('http://controls.test/#/execution');await page.locator('.execution-case-row').first().waitFor();
 
 const row=page.locator('[data-execution-case=c0]');
-assert.equal(await row.locator('button.status').innerText(),'PASS');
-assert.equal(await row.locator('td').count(),6);
+assert.match(await row.locator('button.status').getAttribute('aria-label'),/^Result Annotation: PASS · /);
+assert.ok(await row.locator('button.status svg').isVisible());
+assert.equal(await row.locator('td').count(),3);
 assert.equal(await row.locator('.execution-result-note').count(),0);
 assert.ok(!(await row.innerText()).includes('Required=No'));
 assert.deepEqual(errors,[]);

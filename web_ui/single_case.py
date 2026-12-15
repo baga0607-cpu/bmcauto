@@ -24,7 +24,7 @@ from plan_history import action_item, import_case_values, operation_targets, rec
 from models import CaseHistoryEntry
 
 
-def metadata(source):
+def metadata(source, *, authoring=False):
     tree = ast.parse(source)
     declarations = [node for node in tree.body if isinstance(node, ast.Assign)
                     and any(isinstance(t, ast.Name) and t.id == 'TEST_CASE' for t in node.targets)]
@@ -59,10 +59,18 @@ def metadata(source):
     if not isinstance(parameters, dict):
         raise ps.StateError('TEST_CASE.parameters must be a dictionary')
     for key, spec in parameters.items():
-        if not isinstance(key, str) or not isinstance(spec, dict) or spec.get('type') not in ('string', 'integer', 'number', 'boolean'):
+        if not isinstance(key, str) or not key.strip('_ ') or not isinstance(spec, dict) or spec.get('type') not in ('string', 'integer', 'number', 'boolean'):
             raise ps.StateError('Each parameter needs a string key and a supported type')
-        if 'default' not in spec or not isinstance(spec.get('label', key), str):
-            raise ps.StateError(f'Parameter {key} needs a default value and text label')
+        if 'default' not in spec:
+            raise ps.StateError(f'Parameter {key} needs a default value')
+        if 'label' in spec:
+            if authoring:
+                raise ps.StateError(f'Parameter {key}: remove label and use description and reference.')
+            # Read stored sources without exposing retired display text or rewriting files.
+            del spec['label']
+        for field in ('description', 'reference'):
+            if field in spec and not isinstance(spec[field], str):
+                raise ps.StateError(f'Parameter {key}.{field} must be text')
     validate_settings(meta, {key: spec['default'] for key, spec in parameters.items()})
     functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'execute']
     if len(functions) != 1:
@@ -319,6 +327,10 @@ def preserve_import_order(session, source_plan, target_plan, folder_copies, new_
 
 
 def register(app, runtime):
+    def definition_response(payload):
+        # The parameter editor follows declaration order, not Flask's sorted JSON keys.
+        return app.response_class(app.json.dumps(payload, sort_keys=False), mimetype='application/json')
+
     def record_activity(session, operation, changes):
         session.add(RepositoryHistory(recorded_at=datetime.now(timezone.utc).isoformat(),
                     operator=request.environ.get('REMOTE_USER'), operation=operation,
@@ -416,7 +428,7 @@ def register(app, runtime):
         source = data.get('source')
         if not isinstance(source, str) or not source.strip():
             raise ps.StateError('Provide Python source from a .py file')
-        meta = metadata(source)
+        meta = metadata(source, authoring=True)
         folder = ps.require(s, RepositoryFolder, data.get('folder_id') or rt.ROOT)
         existing = (s.query(RepositoryCase).join(RepositoryFolderCase)
                     .filter(RepositoryFolderCase.folder_id == folder.id, RepositoryCase.source_text == source)
@@ -435,7 +447,7 @@ def register(app, runtime):
     @route('/api/repository/testcases/<repository_id>', ['GET'])
     def repository_read(s, data, repository_id):
         row=ps.require(s,RepositoryCase,repository_id)
-        return jsonify(**repository_info(row),source=row.source_text)
+        return definition_response(dict(**repository_info(row), source=row.source_text))
 
     @route('/api/repository/testcases/<repository_id>', ['DELETE'])
     def repository_remove(s, data, repository_id):
@@ -452,7 +464,7 @@ def register(app, runtime):
     def repository_inspect(s, data):
         if not isinstance(data.get('source'), str):
             raise ps.StateError('Provide Python source')
-        return jsonify(metadata=metadata(data['source']))
+        return definition_response(dict(metadata=metadata(data['source'], authoring=True)))
 
     @route('/api/repository/folders', ['GET'])
     def repository_folders(s,data):return jsonify(rt.records(s))
@@ -567,7 +579,7 @@ def register(app, runtime):
         if source == row.source_text:
             raise ps.StateError('Replacement rejected: the Python source is identical to the current Test Case.', 409)
         if meta is None:
-            meta = metadata(source)
+            meta = metadata(source, authoring=True)
         stamp = meta.get('modified_at')
         if not stamp or (row.modified_at and stamp <= row.modified_at):
             raise ps.StateError('Update TEST_CASE.modified_at to a later modification time.', 409)
@@ -598,7 +610,7 @@ def register(app, runtime):
                 source = file.get('source')
                 if not isinstance(source, str):
                     raise ps.StateError('Provide Python source from a .py file.')
-                meta = metadata(source)
+                meta = metadata(source, authoring=True)
                 item['metadata'] = meta
                 if len(files) == 1 and len(scope) == 1 and file.get('repository_id') == scope[0]:
                     row = ps.require(s, RepositoryCase, scope[0])
@@ -1279,7 +1291,7 @@ def register(app, runtime):
             raise ps.StateError('Single-file Plan Test Case not found', 404)
         result = definition(runtime['MAIN_PROGRAM_DIR'], tc)
         result['editing_locked'] = bool(s.query(TaskTestCase).filter_by(testcase_id=tc_id, status='Running').first())
-        return jsonify(result)
+        return definition_response(result)
 
     @route('/api/plans/<plan_id>/testcases/<tc_id>/definition', ['PUT'])
     def single_update(s, data, plan_id, tc_id):
@@ -1296,7 +1308,7 @@ def register(app, runtime):
         source = data.get('source', original)
         if not isinstance(source, str):
             raise ps.StateError('Python source must be text')
-        meta = metadata(source)
+        meta = metadata(source, authoring=source != original)
         original_meta = metadata(original)
         if meta.get('created_at') != original_meta.get('created_at'):
             raise ps.StateError('The original source creation time must be preserved.')
@@ -1326,4 +1338,4 @@ def register(app, runtime):
                 if source != original:
                     path.write_bytes(original_bytes)
                 raise
-        return jsonify(definition(runtime['MAIN_PROGRAM_DIR'], tc))
+        return definition_response(definition(runtime['MAIN_PROGRAM_DIR'], tc))

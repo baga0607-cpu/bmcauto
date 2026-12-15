@@ -8,7 +8,7 @@ const sharedIcons = new Set(["checkAll","clearSelection","confirm","chevron","cl
 icons.activityList='M8 6h13 M8 12h13 M8 18h13 M3 6h1 M3 12h1 M3 18h1';
 const icon = name => sharedIcons.has(name) ? `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/action-icons.svg#${name}"/></svg>` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name] || icons.plan}"/></svg>`;
 const state = {projects:[], repository:[], route:[], tab:'cases', panel:null, caseId:null, definition:null, dirty:false, scope:new Set(), activeTask:null, generation:0};
-TaskInfoDrawer.configure({api, projects:()=>state.projects, planTreeChildren, planCaseLabel, planFolderLabel, folderDisclosureHit, scopeToolsMarkup, updateScopeTools, folderTriangle:()=>caseFolderTriangle, toast, updated:async()=>{
+TaskInfoDrawer.configure({api, projects:()=>state.projects, planTreeChildren, planCaseLabel, planFolderLabel, folderDisclosureHit, scopeToolsMarkup, updateScopeTools, updateFolderCheck, folderTriangle:()=>caseFolderTriangle, toast, updated:async()=>{
   const scrolls = ['#workspace','.managed-tasks-wrap','.gantt-scroll'].map(selector => {
     const node = document.querySelector(selector);
     return {selector, top:node?.scrollTop || 0, left:node?.scrollLeft || 0};
@@ -23,6 +23,8 @@ let confirmationPending=false;
 let notificationTimer, previousHash = location.hash || '#/dashboard';
 const path = (p, plan, task) => `#/project/${encodeURIComponent(p.id)}${plan ? '/plan/'+encodeURIComponent(plan.id) : ''}${task ? '/task/'+encodeURIComponent(task.id) : ''}`;
 const button = (label, action, kind='', extra='') => `<button type="button" class="${kind}" data-action="${action}" ${extra}>${label}</button>`;
+const parameterButton = (action,id='') => button((action==='execution-parameters'?icon('tune'):'')+'Parameters',action,'case-parameters',
+  'aria-haspopup="dialog" '+(id?'data-id="'+escape(id)+'"':'hidden'));
 const status = value => `<span class="status ${escape(String(value).toLowerCase())}">${escape(value === 'TBD' ? 'Not run / pending' : value)}</span>`;
 const automation = value => {
  const label=({automatic:'Fully automatic — runs without operator intervention',semi_automatic:'Semi-automatic — parameters or operator answers required',manual:'Fully manual — workflow not yet defined'})[value]||'Unclassified';
@@ -32,7 +34,7 @@ const automation = value => {
 const latestSourceDate = c => c.source_modified_at || c.source_created_at;
 const sourceSearchText = c => [c.tc_name || c.name, ...[c.source_created_at,c.source_modified_at].filter(Boolean).flatMap(v=>[v,TaipeiTime.format(v)])].join(' ');
 const repositorySearchText = (c,names=[]) => [sourceSearchText(c),c.id,...names].join(' ');
-const sourceDateLabel = c => '<span data-no-translate title="'+escape('Created: '+TaipeiTime.format(c.source_created_at)+' / Modified: '+TaipeiTime.format(c.source_modified_at))+'">'+escape(TaipeiTime.format(latestSourceDate(c)))+'</span>';
+const sourceDateLabel = c => '<span class="timestamp" data-no-translate title="'+escape('Created: '+TaipeiTime.format(c.source_created_at)+' / Modified: '+TaipeiTime.format(c.source_modified_at))+'">'+escape(TaipeiTime.format(latestSourceDate(c)))+'</span>';
 function toast(message, error=false) {
  clearTimeout(notificationTimer);
  $('#toast-popup')?.remove();
@@ -280,7 +282,6 @@ function planCommandBar(plan){
     ]),
     commandGroup('Test Case',[
       button('Import Case','choose-import-source','',dialog),
-      button('Parameters','plan-case-parameters','',dialog+' hidden'),
       button('Copy Case','duplicate-case-config','',dialog+' data-configure-case disabled')
     ]),
     commandGroup('Version & View',[
@@ -628,10 +629,9 @@ async function refreshPlanSteps(plan,selected){
    featureId.title=featureId.textContent;
  };
  showInfo(tc?.source_modified_at,tc?.feature_id);
- const parameters=$('#plan-command-bar [data-action="plan-case-parameters"]');
+ const parameters=panel.querySelector('.case-parameters');
  parameters.hidden=!(tc?.parameter_count>0&&tc.script_kind==='single');
  parameters.dataset.id=id;
- parameters.setAttribute('aria-label',parameters.hidden?'Parameters':`Parameters (${tc.parameter_count})`);
 
  const body=panel.querySelector('.plan-step-scroll');
  const message=text=>{body.textContent=text;};
@@ -796,10 +796,13 @@ function caseStepsMarkup(method){
    }
    return groups.map(parts=>'<section class="plan-reading-step">'+parts.join('')+'</section>').join('');
 }
-function caseListCaption(name) {
+function caseListCaption(name, execution=null) {
     const parts=/^([A-Za-z]+(?:-\d+)+)\s+(.+)$/.exec(name);
-    const caption=parts?`<span class="plan-list-code" data-no-translate>${escape(parts[1])}</span>${escape(parts[2])}`:escape(name);
-    return `<span class="plan-case-caption"><span>${caption}</span></span>`;
+    const code=parts?`<span class="plan-list-code" data-no-translate>${escape(parts[1])}</span>`:'';
+    const title=escape(parts?parts[2]:name);
+    if(!execution)return `<span class="plan-case-caption"><span>${code}${title}</span></span>`;
+    const tail=execution.suffix?`<span class="execution-suffix"> - ${escape(execution.suffix)}</span>`:'';
+    return `<span class="plan-case-caption" title="${escape(execution.full)}"><span>${code}<span class="execution-title">${title}</span>${tail}</span></span>`;
 }
 function orderedTreeChildren(folders,cases,order){
   const rows=folders.map(folder=>({key:'folder:'+folder.id,folder}))
@@ -822,7 +825,7 @@ function planCaseLabel(c){
   return automation(c.automation)+caseListCaption(c.tc_name);
 }
 function planFolderLabel(name,count){
-  return icon('planFolder')+'<strong data-no-translate>'+escape(name)+'</strong>'+(count===undefined?'':`<span class="repository-folder-count">(${count})</span>`);
+  return icon('folderOutline')+'<strong data-no-translate>'+escape(name)+'</strong>'+(count===undefined?'':`<span class="repository-folder-count">(${count})</span>`);
 }
 function planFolderLocation(plan,folder){
   return folder ? plan.name+' / '+(folder.folder_path||folder.name) : plan.name;
@@ -981,7 +984,8 @@ async function planPage(project, plan) {
     contents=casePreviewLayout('plan-step-layout','plan-step-preview',left,`<div class="plan-step-heading">
     <div class="plan-preview-topline"><small class="plan-case-code"></small><div class="plan-case-info" hidden>
     <time title="Case Version" data-no-translate></time><span data-feature-id data-no-translate></span></div></div>
-    <h2></h2><div class="plan-suffix-row" hidden><span class="plan-case-note" data-no-translate></span>
+    <div class="case-preview-title"><h2></h2>${parameterButton('plan-case-parameters')}</div>
+    <div class="plan-suffix-row" hidden><span class="plan-case-note" data-no-translate></span>
     ${button(icon('edit')+'<span>Edit Name Suffix</span>','edit-case-note','plan-suffix-edit','aria-label="Edit Name Suffix" title="Edit Name Suffix" aria-haspopup="dialog" data-configure-case disabled')}</div></div><div class="plan-step-scroll"></div>`);
   }
   return (plan.locked?'<div class="notice info">A Task is running. Plan structure and Task scope are locked. Only the running Test Case’s Python file and parameters are locked.</div>':'')+contents;
@@ -991,10 +995,25 @@ function folderPage(plan) {
  return `<div class="toolbar"><p class="help">Organize Test Cases in root folders and one level of children.</p>${button('New folder','new-folder','',plan.locked?'disabled':'')}</div>${plan.folders.map(folder=>`<form class="folder-form inline-form" data-id="${escape(folder.id)}"><div class="fields"><label class="field"><span>Folder name</span><input name="name" value="${escape(folder.name)}" required ${plan.locked?'disabled':''}></label><label class="field"><span>Parent folder</span><select name="parent_id" ${plan.locked?'disabled':''}><option value="">Plan root</option>${plan.folders.filter(f=>f.id!==folder.id&&!f.folder_path.startsWith(folder.folder_path+'/')).map(f=>`<option value="${escape(f.id)}" ${folder.parent_id===f.id?'selected':''}>${escape(f.folder_path)}</option>`).join('')}</select></label></div><div class="form-actions"><button ${plan.locked?'disabled':''}>Save folder</button>${button('Delete folder','delete-folder','danger',`data-id="${escape(folder.id)}" ${plan.locked?'disabled':''}`)}<span class="help">${plan.testcases.filter(c=>c.folder_id===folder.id).length} direct Test Cases</span></div></form>`).join('')||empty('No folders yet','Create a folder to organize this Plan’s Test Cases.',button('New folder','new-folder','primary'))}`;
 }
 function caseRows(plan) { return plan.testcases.map(c=>`<button class="case-row" data-action="select-case" data-id="${escape(c.id)}" data-search="${escape(c.tc_name.toLowerCase())}" data-folder="${escape(c.folder_id||'')}" aria-pressed="${c.id===state.caseId}"><strong>${automation(c.automation)}${escape(c.tc_name)}</strong><span class="help">${escape(c.folder_path||'Unfiled')}${c.script_kind!=='single'?' · Retired':''}</span></button>`).join(''); }
-function parameterFields(metadata, settings, disabled=false) { return Object.entries(metadata.parameters||{}).map(([key,spec])=>{
-  const value=settings[key]; const field=spec.type==='boolean'?`<input type="checkbox" name="p:${escape(key)}" ${value?'checked':''} ${disabled?'disabled':''}>`:`<input name="p:${escape(key)}" type="${['integer','number'].includes(spec.type)?'number':'text'}" ${spec.type==='integer'?'step="1"':spec.type==='number'?'step="any"':''} value="${escape(value)}" ${disabled?'disabled':''} ${spec.type==='string'?'':'required'}>`;
-  return `<label class="field parameter-field"><span class="parameter-label">${escape(spec.label||key)}</span>${field}<span class="help">${escape(key)} · ${escape(spec.type)}</span></label>`;
-}).join(''); }
+let parameterFieldId=0;
+function parameterFields(metadata, settings, disabled=false) {
+  return Object.entries(metadata.parameters||{}).map(([key,spec])=>{
+    const id='case-parameter-'+(++parameterFieldId);
+    const name=key.replace(/_+/g,' ').trim().replace(/\b[a-z]/g,c=>c.toUpperCase());
+    const description=spec.description?.trim(),reference=spec.reference?.trim();
+    const hints=[description&&id+'-description',reference&&id+'-reference'].filter(Boolean).join(' ');
+    const value=settings[key];
+    const input=spec.type==='boolean' ? 'type="checkbox"'+(value?' checked':'')
+      : (spec.type==='string'?'type="text"':'type="number" required step="'+(spec.type==='integer'?'1':'any')+'"')+
+        ' value="'+escape(value)+'"';
+    return `<div class="field parameter-field">
+      <label class="parameter-label" for="${id}">${escape(name)}</label>
+      ${description?`<p class="parameter-description" id="${id}-description">${escape(description)}</p>`:''}
+      <input id="${id}" name="p:${escape(key)}" ${input} ${disabled?'disabled':''} ${hints?'aria-describedby="'+hints+'"':''}>
+      ${reference?`<p class="parameter-reference" id="${id}-reference">${escape(reference)}</p>`:''}
+    </div>`;
+  }).join('');
+}
 function planCaseReference(plan,id){
  const c=plan.testcases.find(item=>item.id===id);if(!c)throw Error('Test Case not found.');
  const project=state.projects.find(p=>p.plans.some(item=>item.id===plan.id));
@@ -1034,21 +1053,53 @@ function executionCases(task){const filter=executionView().filters?.[task.id]||'
 function executionIconButton(label,action,name,kind='',extra=''){
  return button(icon(name),action,'execution-icon-button '+kind,'title="'+escape(label)+'" aria-label="'+escape(label)+'" '+extra);
 }
-function executionRunButton(task){
- if(task.execution_active)return button('Stop','stop','danger');
- return button('Run','run','primary',executionBusy()||state.executionSelectionBusy?'disabled':'');
+function selectedExecutionIds(tree){
+ return tree.root.eligible.filter(c=>c.selected).map(c=>c.id);
+}
+function executionRunButton(task,tree){
+ if(task.execution_active)return button(icon('stop')+'Stop','stop','danger');
+ const count=selectedExecutionIds(tree).length;
+ return button(icon('play')+'Run <span class="execution-run-count">'+count+'</span>','run','primary',!count||executionBusy()||state.executionSelectionBusy?'disabled':'');
+}
+const executionStatuses={Passed:'PASS',Failed:'FAIL','C-PASS':'C-PASS',Block:'Block',TBD:'NR',Running:'Running'};
+const judgementPaths={
+ Passed:'M4.5 12.5l5 5L20 6.5',
+ Failed:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9 9l6 6m0-6-6 6',
+ 'C-PASS':'M10.4 4.1q1.6-2.8 3.2 0l8 14q1.2 2.4-1.7 2.4H4.1q-2.9 0-1.7-2.4z M12 9v4.5m0 3.5v.1',
+ Block:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M5.8 18.2 18.2 5.8',
+ TBD:'M6 12h12',
+ Running:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 6v6l4 2'
+};
+function executionCaseName(c){
+ const suffix=c.case_note||'';
+ const base=c.base_name||c.tc_name;
+ return {base,suffix,full:base+(suffix?' - '+suffix:'')};
+}
+function executionResults(task){
+ // The summary API counts running cases as TBD. Count each Task member once here.
+ const counts=new Map(Object.keys(executionStatuses).map(status=>[status,0]));
+ for(const c of task.testcases){
+   const status=counts.has(c.status)?c.status:'TBD';
+   counts.set(status,counts.get(status)+1);
+ }
+ return '<strong>Results</strong><div class="execution-result-counts">'+[...counts].map(([status,count])=>
+   status==='Running'&&!count?'':'<span class="'+status.toLowerCase()+'">'+executionStatuses[status]+' <b>'+count+'</b></span>'
+ ).join('')+'</div>';
 }
 Object.assign(icons,{reportPreview:'M4 3h11l4 4v6 M14 3v5h5 M8 11h5 M8 15h3 M4 3v18h7 M21 21l-3-3 M19 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0',log:'M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h7',play:'M7 4l14 8-14 8z',stop:'M5 5h14v14H5z',parameters:'M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6',scope:'M8 4h12v17H4V4h4 M8 2h8v4H8z M8 11l2 2 5-5 M8 17h8',connection:'M8 3v5 M16 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4'});
-const executionFolderSelections=new Map();
-function executionFolderSelection(task,root,groups){
- const key=task.id+':'+(executionView().filters?.[task.id]||'all');
- const members=root.eligible.map(c=>c.id).join(',');
- let value=executionFolderSelections.get(key);
- if(!value||value.members!==members){
-   value={members,selected:new Set([...groups].filter(([,node])=>node.eligible.length&&node.eligible.every(c=>c.selected)).map(([id])=>id))};
-   executionFolderSelections.set(key,value);
- }
- return value.selected;
+function folderCheckState(cases,isSelected){
+ if(!cases.some(isSelected))return 'false';
+ return cases.every(isSelected)?'true':'mixed';
+}
+function updateFolderCheck(box,cases,isSelected){
+ const state=folderCheckState(cases,isSelected);
+ box.checked=state==='true';
+ box.indeterminate=state==='mixed';
+ box.setAttribute('aria-checked',state);
+}
+function restoreMixedExecutionChecks(container){
+ // indeterminate is a DOM property and cannot be set in the row HTML.
+ for(const box of $$('[data-execution-select][aria-checked="mixed"]',container))box.indeterminate=true;
 }
 function collapsedExecutionFolders(task){
  return savedFolderCollapse('execution:'+task.id,context().plan.folders);
@@ -1059,7 +1110,7 @@ function formatExecutionTime(ms){
  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
 function executionDurationHeader(task){
- return '<span>Total Duration <strong data-execution-total>'+formatExecutionTime(task?executionTotal(task):null)+'</strong></span>';
+ return '<span class="execution-duration">'+icon('clock')+'Total Duration <strong data-execution-total>'+formatExecutionTime(task?executionTotal(task):null)+'</strong></span>';
 }
 function executionTree(task,plan){
  const members=new Map(executionCases(task).map(c=>[c.id,c]));
@@ -1090,15 +1141,15 @@ function executionTree(task,plan){
  const root=branch('',plan.name,plan.name);
  return {root,groups};
 }
-function executionRows(task){
- const {root,groups}=executionTree(task,context().plan),collapsed=collapsedExecutionFolders(task);
- const selectedFolders=executionFolderSelection(task,root,groups);
+function executionRows(task,{root}){
+ const collapsed=collapsedExecutionFolders(task);
 
  function branch(node,depth){
-   const open=!collapsed.has(node.id),selected=selectedFolders.has(node.id);
+   const check=folderCheckState(node.eligible,c=>c.selected);
+   const open=!collapsed.has(node.id),selected=check==='true';
    const toggle=node.children.length?button(caseFolderTriangle,'execution-folder','execution-disclosure','data-path="'+escape(node.id)+'" aria-label="Toggle '+escape(node.path)+'" aria-expanded="'+open+'"'):'<span class="execution-disclosure" aria-hidden="true"></span>';
    const name='<span class="execution-folder-name" title="'+escape(node.path)+'">'+planFolderLabel(node.name,node===root?task.testcases.length:undefined)+'</span>';
-   const box='<input type="checkbox" data-execution-select aria-label="Select folder '+escape(node.name)+'" '+(selected?'checked ':'')+(executionBusy()||!node.eligible.length?'disabled':'')+'>';
+   const box='<input type="checkbox" data-execution-select aria-checked="'+check+'" aria-label="Select folder '+escape(node.name)+'" '+(selected?'checked ':'')+(executionBusy()||!node.eligible.length?'disabled':'')+'>';
    const row='<tr tabindex="0" class="repository-folder-row" data-execution-folder="'+escape(node.id)+'" aria-selected="'+selected+'" style="--depth:'+depth+'"><td><div class="scope-pick-line">'+box+'<span class="scope-pick-indent"></span>'+toggle+name+'</div></td><td colspan="2"></td></tr>';
    return row+(open?node.children.map(child=>child.folder?branch(child.folder,depth+1):executionCaseRow(task,child.tc,depth+1)).join(''):'');
  }
@@ -1106,23 +1157,33 @@ function executionRows(task){
  return branch(root,0)+emptyRow;
 }
 function executionCaseRow(task,c,depth){
- const attrs='data-id="'+escape(c.id)+'"';
- const label=({TBD:'NR',Passed:'PASS','C-PASS':'C-PASS',Failed:'FAIL',Block:'Block',Running:'Running'})[c.status]||'NR';
- const result=button(label,'execution-annotation','status '+escape(String(c.status).toLowerCase()),attrs+(c.status==='Running'?' data-no-translate':'')+' aria-label="Result Annotation: '+label+' · '+escape(c.tc_name)+'"');
- const name=planCaseLabel(c);
+ const status=Object.hasOwn(executionStatuses,c.status)?c.status:'TBD';
+ const caption=executionCaseName(c);
+ const label='Result Annotation: '+executionStatuses[status]+' · '+escape(caption.full);
+ const glyph='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+judgementPaths[status]+'"/></svg>';
+ const result=button(glyph,'execution-annotation','status '+status.toLowerCase(),
+   'data-id="'+escape(c.id)+'" aria-haspopup="dialog" title="'+label+'" aria-label="'+label+'"');
+ const name=automation(c.automation)+caseListCaption(caption.base,caption);
+ const idle=status==='Running'?'<span class="execution-idle" data-no-translate></span>':'';
  const reason=escape(c.retest_message || 'Rerun needed');
  const reminder=c.needs_retest
    ? '<span class="retest-indicator" tabindex="0" role="img" aria-label="'+reason+'">&#8635;<span class="retest-tooltip" aria-hidden="true">'+reason+'</span></span>'
    : '';
- const box='<input type="checkbox" data-execution-select aria-label="Select '+escape(c.tc_name)+'" '+(c.selected?'checked ':'')+(executionBusy()||c.script_kind!=='single'?'disabled':'')+'>';
- return '<tr tabindex="0" class="execution-case-row" data-execution-case="'+escape(c.id)+'" aria-selected="'+Boolean(c.selected)+'" style="--depth:'+depth+'"><td><div class="scope-pick-line">'+box+'<span class="scope-pick-indent"></span><span class="folder-collapse-spacer"></span><span class="execution-case-name" data-no-translate>'+name+reminder+'</span></div></td><td data-execution-time title="Duration">'+formatExecutionTime(executionElapsed(task,c))+'</td><td>'+result+'</td></tr>';
+ const box='<label class="execution-case-check"><input type="checkbox" data-execution-select aria-label="Select '+escape(c.tc_name)+'" '+(c.selected?'checked ':'')+(executionBusy()||c.script_kind!=='single'?'disabled':'')+'></label>';
+ return '<tr tabindex="0" class="execution-case-row" data-execution-case="'+escape(c.id)+'" data-judgement="'+status+'" aria-selected="'+Boolean(c.selected)+'" style="--depth:'+depth+'"><td><div class="scope-pick-line">'+box+'<span class="scope-pick-indent"></span><span class="folder-collapse-spacer"></span><span class="execution-case-name" data-no-translate>'+name+reminder+idle+'</span></div></td><td data-execution-time title="Duration">'+formatExecutionTime(executionElapsed(task,c))+'</td><td>'+result+'</td></tr>';
 }
 function selectExecutionRow(event){
  const selector='[data-execution-case],[data-execution-folder]';
  const row=event.target.closest(selector);
  const disclosure=row?.querySelector('button.execution-disclosure');
  const onArrow=disclosure?.contains(event.target);
- if(!row||(!onArrow&&event.target.closest('button,.retest-indicator'))||!executionElementMatches(row))return;
+ if(!row||!executionElementMatches(row))return;
+ if(!onArrow&&event.target.closest('button,.retest-indicator')){
+   if(event.type==='click'&&row.dataset.executionCase)syncExecutionPreview(context().task,row.dataset.executionCase);
+   return;
+ }
+ // Let the label forward a click in its padding to the checkbox once.
+ if(event.target.matches('.execution-case-check'))return;
  if(event.type==='keydown'&&(event.target.matches('input')||!['Enter',' '].includes(event.key)))return;
  event.preventDefault();
  const {task,plan}=context();
@@ -1140,7 +1201,10 @@ function selectExecutionRow(event){
    current?.querySelector('.execution-disclosure')?.focus({preventScroll:true});
    return;
  }
- if(row.dataset.executionCase)syncExecutionPreview(task,row.dataset.executionCase);
+ if(row.dataset.executionCase){
+   syncExecutionPreview(task,row.dataset.executionCase);
+   if(!event.target.matches('[data-execution-select]'))return;
+ }
  if(!executionBusy())applyExecutionSelection(row,task,plan);
 }
 function applyExecutionSelection(row,task,plan){
@@ -1148,15 +1212,7 @@ function applyExecutionSelection(row,task,plan){
  const folder=row.dataset.executionFolder,caseId=row.dataset.executionCase;
  const target=caseId?eligible.filter(c=>c.id===caseId):groups.get(folder).eligible;
  if(!target.length)return;
- const folders=executionFolderSelection(task,root,groups);
- const checked=caseId?!target[0].selected:!folders.has(folder);
- if(folder!==undefined){
-   function selectFolder(node){
-     if(checked&&node.eligible.length)folders.add(node.id);else folders.delete(node.id);
-     for(const child of node.children)if(child.folder)selectFolder(child.folder);
-   }
-   selectFolder(groups.get(folder));
- }
+ const checked=!target.every(c=>c.selected);
  const changes=target.filter(c=>Boolean(c.selected)!==checked).map(c=>[c.id,checked]);
  if(changes.length)saveExecutionSelection(task,changes).catch(e=>toast(e.message,true));
  else syncExecutionControls();
@@ -1167,30 +1223,54 @@ document.addEventListener('keydown',selectExecutionRow,true);
 let restoringExecutionRowFocus=false;
 document.addEventListener('focusin',event=>{
  const row=event.target.closest('[data-execution-case]');
- if(!restoringExecutionRowFocus&&row&&executionElementMatches(row))syncExecutionPreview(context().task,row.dataset.executionCase);
+ // A wrapped title can move the checkbox between pointer down and up.
+ // Pointer gestures preview on click. Keyboard focus previews immediately.
+ if(!restoringExecutionRowFocus&&row&&!row.matches(':active')&&executionElementMatches(row))syncExecutionPreview(context().task,row.dataset.executionCase);
+});
+Object.assign(icons,{
+ clock:'M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+ folderOutline:'M2 7V6a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7ZM2 10h20',
+ clearChecks:'M10 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6M14 3l7 7m0-7-7 7',
+ toggles:'M6 3h12a3.5 3.5 0 0 1 0 7H6a3.5 3.5 0 0 1 0-7ZM6 14h12a3.5 3.5 0 0 1 0 7H6a3.5 3.5 0 0 1 0-7ZM17 6.5a.75.75 0 1 0 1.5 0 .75.75 0 1 0-1.5 0M5.5 17.5a.75.75 0 1 0 1.5 0 .75.75 0 1 0-1.5 0',
+ filter:'M3 5h18M6 12h12M10 19h4',
+ down:'M6 9l6 6 6-6',
+ tune:'M4 7h4m4 0h8M4 17h8m4 0h4M12.4 7a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 1 1 4.8 0M16.4 17a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 1 1 4.8 0',
+ download:'M12 3v12M7 10l5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
+ gear:'M10 3h4l.7 2.3 2 .95 2.3-.64 2 3.48-1.7 1.66v2.5L21 15l-2 3.45-2.3-.68-2 1L14 21h-4l-.7-2.23-2-1-2.3.68L3 15l1.7-1.75v-2.5L3 9l2-3.39 2.3.64 2-.95Z M15.3 12a3.3 3.3 0 1 1-6.6 0 3.3 3.3 0 1 1 6.6 0'
 });
 function executionControlsContent(project,plan,task,totalInHeader=false){
  const busy=executionBusy(),filter=executionView().filters?.[task.id]||'all';
+ const tree=executionTree(task,plan);
  const pane='<aside class="execution-log-pane" data-execution-task-id="'+escape(task.id)+'" aria-label="Test log">'+
-   '<header><div><h2 data-execution-log-case data-no-translate></h2><p class="execution-log-caption"><strong>Test Log</strong> <span data-execution-log-notice>Showing the latest '+previewEventLimit+' events. Export saves the complete test log.</span></p></div><button type="button" data-execution-export disabled>Export</button></header>'+
+   '<header><div class="execution-log-title"><h2 data-execution-log-case data-no-translate></h2>'+parameterButton('execution-parameters')+'</div>'+
+   '<div class="execution-log-summary"><p class="execution-log-caption"><strong>'+icon('log')+'Test Log</strong> <span data-execution-log-notice></span><span data-execution-verdict data-no-translate></span></p>'+
+   '<button type="button" data-execution-export disabled>'+icon('download')+'Export</button></div></header>'+
    '<div class="execution-log-body"><div class="execution-live-log" data-execution-live tabindex="0" aria-label="Test log events"><table aria-label="Time and event summary"><colgroup><col class="live-time"><col></colgroup><thead class="sr-only"><tr><th scope="col">Time</th><th scope="col">Event summary</th></tr></thead><tbody data-execution-events data-no-translate></tbody></table><p class="help" data-execution-live-empty></p></div>'+
    '<div data-execution-input></div><p class="execution-dialog-error" data-execution-log-error role="alert" hidden></p><button type="button" data-execution-log-retry hidden>Retry</button></div></aside>';
- return '<div class="execution-evidence-layout"><div class="execution-toolbar" role="toolbar" aria-label="Task controls"><label class="execution-filter"><span class="sr-only">Automation filter</span><select id="execution-filter" aria-label="Automation filter">'+[['all','All cases'],['automatic','Fully automatic'],['operator','Semi-automatic + Manual']].map(([v,l])=>'<option value="'+v+'" '+(filter===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
-   button('Clear','execution-select-none','',busy?'disabled':'')+
-   '<span data-execution-run-control>'+executionRunButton(task)+'</span>'+
+ return '<div class="execution-evidence-layout"><div class="execution-toolbar" role="toolbar" aria-label="Task controls">'+
+   '<div class="execution-commands"><label class="execution-filter">'+icon('filter')+'<select id="execution-filter" aria-label="Automation filter">'+[['all','All cases'],['automatic','Fully automatic'],['operator','Semi-automatic + Manual']].map(([v,l])=>'<option value="'+v+'" '+(filter===v?'selected':'')+'>'+l+'</option>').join('')+'</select>'+icon('down')+'</label>'+
+   button(icon('clearChecks')+'<span>Clear<span class="execution-clear-detail"> selection</span></span>','execution-select-none','','aria-label="Clear selection"'+(busy?' disabled':''))+
    (task.execution_active&&!state.activeTask?button('Resume monitoring','resume'):'')+
-   '<button type="button" popovertarget="execution-settings-menu">Settings</button>'+
+   '<div class="execution-actions"><button type="button" popovertarget="execution-settings-menu">'+icon('toggles')+'Settings'+icon('down')+'</button>'+
+   '<span data-execution-run-control>'+executionRunButton(task,tree)+'</span></div>'+
    '<div id="execution-settings-menu" popover="auto" role="group" aria-label="Settings">'+
-   button('Parameters','execution-parameters','','disabled aria-haspopup="dialog"')+
    button('Scope','execution-scope','',plan.locked?'disabled':'')+
    button('Connection','execution-connection')+
-   button('Report','execution-report-preview','','disabled aria-haspopup="dialog"')+'</div>'+
-   '</div><div class="execution-case-scroll" tabindex="0" aria-label="Test Cases"><table class="case-list-tree execution-case-table scope-picker scope-list" aria-label="Test Cases"><colgroup><col><col class="execution-time-column"><col class="execution-result-column"></colgroup><tbody>'+executionRows(task)+'</tbody>'+(totalInHeader?'':'<tfoot><tr><th>Total Duration</th><td data-execution-total>'+formatExecutionTime(executionTotal(task))+'</td><td></td></tr></tfoot>')+'</table></div>'+pane+'</div>';
+   button('Report','execution-report-preview','','disabled aria-haspopup="dialog"')+'</div></div>'+
+   '<div class="execution-results" role="status" aria-label="Task Results" aria-atomic="true">'+executionResults(task)+'</div>'+
+   '</div><div class="execution-case-scroll" tabindex="0" aria-label="Test Cases"><table class="case-list-tree execution-case-table scope-picker scope-list" aria-label="Test Cases"><colgroup><col><col class="execution-time-column"><col class="execution-result-column"></colgroup><tbody>'+executionRows(task,tree)+'</tbody>'+(totalInHeader?'':'<tfoot><tr><th>Total Duration</th><td data-execution-total>'+formatExecutionTime(executionTotal(task))+'</td><td></td></tr></tfoot>')+'</table></div>'+pane+'</div>';
 }
 function syncExecutionControls(){
  const task=context().task,body=$('.execution-case-table tbody');if(!task||!body)return;
  const focus=document.activeElement,caseId=focus?.closest('[data-execution-case]')?.dataset.executionCase,action=focus?.dataset.action,folder=focus?.dataset.path??focus?.closest('[data-execution-folder]')?.dataset.executionFolder;
- const markup=executionRows(task);if(body._executionMarkup!==markup){body.innerHTML=markup;body._executionMarkup=markup;}
+ const tree=executionTree(task,context().plan);
+ const markup=executionRows(task,tree);
+ if(body._executionMarkup!==markup){
+   body.innerHTML=markup;body._executionMarkup=markup;
+   restoreMixedExecutionChecks(body);
+ }
+ const results=$('.execution-results'),totals=executionResults(task);
+ if(results.innerHTML!==totals)results.innerHTML=totals;
  syncExecutionPreview(task);
  updateRunningLabel();
  if(!executionDialog&&caseId){
@@ -1201,9 +1281,11 @@ function syncExecutionControls(){
  }
  if(!executionDialog&&folder!==undefined){const row=$$('[data-execution-folder]',body).find(r=>r.dataset.executionFolder===folder);(focus?.matches('[data-execution-select]')?row?.querySelector('[data-execution-select]'):action?row?.querySelector('[data-action=execution-folder]'):row)?.focus({preventScroll:true});}
  planCaseDialog?.syncLock?.();
- const toolbar=$('.execution-toolbar'),resume=toolbar?.querySelector('[data-action=resume]');if(task.execution_active&&!state.activeTask&&!resume)toolbar?.insertAdjacentHTML('beforeend',button('Resume monitoring','resume'));else if(!task.execution_active||state.activeTask)resume?.remove();
- const runControl=$('[data-execution-run-control]');if(runControl){const markup=executionRunButton(task);if(runControl._markup!==markup){const focused=runControl.contains(document.activeElement);runControl.innerHTML=markup;runControl._markup=markup;if(focused&&!executionDialog)runControl.querySelector('button')?.focus({preventScroll:true});}}
- const busy=executionBusy();for(const b of $$('.execution-toolbar [data-action]')){if(['run','execution-select-none'].includes(b.dataset.action))b.disabled=busy||Boolean(state.executionSelectionBusy);if(b.dataset.action==='stop')b.disabled=!task.execution_active;}
+ const toolbar=$('.execution-commands'),resume=toolbar?.querySelector('[data-action=resume]');
+ if(task.execution_active&&!state.activeTask&&!resume)toolbar?.querySelector('.execution-actions').insertAdjacentHTML('beforebegin',button('Resume monitoring','resume'));
+ else if(!task.execution_active||state.activeTask)resume?.remove();
+ const runControl=$('[data-execution-run-control]');if(runControl){const markup=executionRunButton(task,tree);if(runControl._markup!==markup){const focused=runControl.contains(document.activeElement);runControl.innerHTML=markup;runControl._markup=markup;if(focused&&!executionDialog)runControl.querySelector('button')?.focus({preventScroll:true});}}
+ $('[data-action=execution-select-none]',toolbar).disabled=executionBusy()||Boolean(state.executionSelectionBusy);
 }
 let executionSelectionQueue=Promise.resolve(),selectionRevision=0;
 let batchSelectionSupported=true;
@@ -1244,7 +1326,6 @@ async function saveExecutionSelection(task,changes){
      }else{
        const saved=new Map(summary.testcases.map(c=>[c.id,c.selected]));
        for(const c of task.testcases)if(saved.has(c.id))c.selected=saved.get(c.id);
-       for(const key of executionFolderSelections.keys())if(key.startsWith(task.id+':'))executionFolderSelections.delete(key);
      }
      throw error;
    }
@@ -1283,11 +1364,10 @@ function updateScopeTools(tools,selectedCount,eligibleCount,allSelected,locked){
 function bindExecutionScope(d,plan,task){
  const body=d.el.querySelector('tbody'),initial=new Set(task.testcases.map(c=>c.id));
  body.closest('table').classList.add('scope-picker');
- const selected=d.included=new Set(initial),collapsed=new Set(),groups=new Map(),selectedFolders=new Set();
+ const selected=d.included=new Set(initial),collapsed=new Set(),groups=new Map();
  const tools=d.el.querySelector('.scope-selection-tools');
  const locked=()=>Boolean(plan.locked||task.execution_active);
  const indent='<span class="scope-pick-indent"></span>';
- let initialized=false;
  function branch(id,name,depth){
    const ids=[];
    const contents=planTreeChildren(plan,id||null,f=>{
@@ -1300,24 +1380,25 @@ function bindExecutionScope(d,plan,task){
      return '<tr data-case="'+escape(c.id)+'" aria-disabled="'+retired+'" style="--depth:'+(depth+1)+'"><td><div class="scope-pick-line"><input type="checkbox" aria-label="Include '+escape(c.tc_name)+'" '+(retired?'data-retired disabled':'')+'>'+indent+'<span class="folder-collapse-spacer"></span><span class="execution-case-name">'+planCaseLabel(c)+'</span></div></td></tr>';
    });
    groups.set(id,ids);
-   if(!initialized&&ids.length&&ids.every(caseId=>selected.has(caseId)))selectedFolders.add(id);
    const expanded=!collapsed.has(id);
    const toggle=contents?'<button type="button" data-expand aria-label="Toggle '+escape(name)+'" aria-expanded="'+expanded+'">'+caseFolderTriangle+'</button>':'<span class="folder-collapse-spacer"></span>';
    const label=planFolderLabel(name,id===''?plan.testcases.length:undefined);
    return '<tr data-folder="'+escape(id)+'" style="--depth:'+depth+'"><td><div class="scope-pick-line"><input type="checkbox" aria-label="Include folder '+escape(name)+'">'+indent+toggle+'<span class="execution-folder-name">'+label+'</span></div></td></tr>'+(expanded?contents:'');
  }
  function update(){
+   const readOnly=d.saving||d.scopeSaved||locked();
    for(const row of body.rows){
      const box=row.querySelector('input'),folder=row.dataset.folder;
-     box.checked=folder===undefined?selected.has(row.dataset.case):selectedFolders.has(folder);
-     box.disabled=d.saving||locked()||box.hasAttribute('data-retired')||(folder!==undefined&&!groups.get(folder).length);
+     if(folder===undefined)box.checked=selected.has(row.dataset.case);
+     else updateFolderCheck(box,groups.get(folder),id=>selected.has(id));
+     box.disabled=readOnly||box.hasAttribute('data-retired')||(folder!==undefined&&!groups.get(folder).length);
    }
    const eligible=groups.get('');
-   updateScopeTools(tools,selected.size,eligible.length,eligible.every(id=>selected.has(id)),d.saving||locked());
-   d.el.querySelector('[type=submit]').disabled=d.saving||locked();
-   d.dirty=selected.size!==initial.size||[...selected].some(id=>!initial.has(id));
+   updateScopeTools(tools,selected.size,eligible.length,eligible.every(id=>selected.has(id)),readOnly);
+   d.el.querySelector('[type=submit]').disabled=d.saving||(!d.scopeSaved&&locked());
+   d.dirty=!d.scopeSaved&&(selected.size!==initial.size||[...selected].some(id=>!initial.has(id)));
  }
- function render(){body.innerHTML=branch('',plan.name,0);initialized=true;update();}
+ function render(){body.innerHTML=branch('',plan.name,0);update();}
  body.addEventListener('click',event=>{
    const row=event.target.closest('tr');if(!row||!body.contains(row))return;
    const folder=row.dataset.folder,toggle=row.querySelector('[data-expand]');
@@ -1333,32 +1414,38 @@ function bindExecutionScope(d,plan,task){
    const checked=event.target===box?box.checked:!box.checked;
    const ids=folder===undefined?[row.dataset.case]:groups.get(folder);
    for(const id of ids)if(checked)selected.add(id);else selected.delete(id);
-   if(folder!==undefined){
-     const folders=[folder,...plan.folders.filter(f=>{
-       let parent=f.parent_id||'';
-       while(parent!==folder&&parent){parent=plan.folders.find(p=>p.id===parent)?.parent_id||'';}
-       return parent===folder;
-     }).map(f=>f.id)];
-     for(const id of folders)if(checked&&groups.get(id)?.length)selectedFolders.add(id);else selectedFolders.delete(id);
-   }
    update();
  });
  tools.querySelector('[data-scope-select]').onclick=()=>{
-   if(d.saving||locked())return;
+   if(d.saving||d.scopeSaved||locked())return;
    const all=tools.querySelector('[data-scope-select]').dataset.scopeSelect==='all';
    for(const id of groups.get(''))if(all)selected.add(id);else selected.delete(id);
-   selectedFolders.clear();
-   if(all)for(const [id,cases] of groups)if(cases.length)selectedFolders.add(id);
    update();
  };
  d.refreshScope=update;
  render();
 }
+async function saveExecutionScope(d){
+ const {plan,task}=context();
+ if(task?.id!==d.taskId)throw Error('The selected Task has changed.');
+ if(!d.scopeSaved){
+   if(plan.locked||task.execution_active)throw Error('Scope is locked during execution.');
+   const ids=plan.testcases.filter(c=>d.included.has(c.id)).map(c=>c.id);
+   if(task.testcases.some(c=>!ids.includes(c.id))&&!window.confirm('Remove these cases from the Task? Their current results and logs will be removed.'))return false;
+   await api('/api/tasks/'+d.taskId+'/testcases/import','POST',{testcases:ids});
+   d.scopeSaved=true;
+   d.dirty=false;
+ }
+ // Keep the modal and the original Settings trigger until the new scope is ready.
+ const snapshot=await readExecutionSnapshot(task);
+ if(executionDialog!==d||context().task?.id!==d.taskId)return false;
+ applyExecutionSnapshot(snapshot);
+ return true;
+}
 async function openExecutionDialog(kind,caseId,opener){
  if(!closeExecutionDialog())return;
  ReportPreview.close();
  const {project,plan,task}=context();if(!task)return;
- if(kind==='parameters'&&executionBusy())throw Error('Parameters are locked while testing is active.');
  const tc=task.testcases.find(c=>c.id===caseId);
  if(caseId&&!tc)throw Error('Test Case is no longer in this Task.');
  if(kind==='parameters')return openPlanCaseDialog(plan,caseId,false,opener);
@@ -1373,10 +1460,21 @@ async function openExecutionDialog(kind,caseId,opener){
  e.preventDefault();e.stopPropagation();if(d.saving)return;
  const form=e.target,values=Object.fromEntries(new FormData(form));d.saving=true;e.submitter?.setAttribute('aria-busy','true');el.querySelector('.execution-dialog-error').textContent='';el.querySelectorAll('button').forEach(b=>b.disabled=true);
  try{
- if(kind==='scope'){if(plan.locked||task.execution_active)throw Error('Scope is locked during execution.');const ids=plan.testcases.filter(c=>d.included.has(c.id)).map(c=>c.id);if(task.testcases.some(c=>!ids.includes(c.id))&&!window.confirm('Remove these cases from the Task? Their current results and logs will be removed.'))return;await api('/api/tasks/'+d.taskId+'/testcases/import','POST',{testcases:ids});}
+ if(kind==='scope'){
+   d.refreshScope();
+   if(!await saveExecutionScope(d))return;
+ }
  else if(kind==='annotation'){await api('/api/tasks/'+d.taskId+'/testcases/'+d.caseId+'/status','PATCH',{status:values.status,reason:values.reason});await api('/api/task_tc/annotate','POST',{task_id:d.taskId,testcase_id:d.caseId,bug_id:values.bug_id});}
- d.dirty=false;closeExecutionDialog(true);await refresh();toast('Saved.');
- }catch(error){el.querySelector('.execution-dialog-error').textContent=error.message;}
+ d.dirty=false;closeExecutionDialog(true);
+ if(kind!=='scope')await refresh();
+ toast('Saved.');
+ }catch(error){
+   if(d.scopeSaved){
+     el.querySelector('[type=submit]').textContent='Retry refresh';
+     el.querySelector('[data-execution-close]').textContent='Close';
+   }
+   el.querySelector('.execution-dialog-error').textContent=d.scopeSaved?'Scope saved. Unable to refresh the Task. '+error.message:error.message;
+ }
  finally{d.saving=false;e.submitter?.removeAttribute('aria-busy');if(el.isConnected){el.querySelectorAll('button').forEach(b=>b.disabled=false);d.refreshScope?.();}}
  });
  try{
@@ -1417,16 +1515,19 @@ function syncExecutionPreview(task,requested){
    if(tc)view.cases[task.id]=tc.id;
  }
  const caseId=tc?.id;
+ for(const row of rows){
+   if(row.dataset.executionCase===caseId)row.setAttribute('aria-current','true');
+   else row.removeAttribute('aria-current');
+ }
  const reveal=following&&caseId&&executionLogPreview?.runningId!==caseId;
  if(reveal)rows.find(row=>row.dataset.executionCase===caseId)?.scrollIntoView({block:'nearest',inline:'nearest'});
  const report=$('.execution-toolbar [data-action=execution-report-preview]');
  report.disabled=!tc;report.dataset.id=caseId||'';
  report.title=tc?'Report preview: '+tc.tc_name:'Select a Test Case to preview its report';
- const parameters=$('.execution-toolbar [data-action=execution-parameters]');
+ const parameters=pane.querySelector('.case-parameters');
+ const planCase=tc&&context().plan?.testcases.find(c=>c.id===caseId);
  parameters.dataset.id=caseId||'';
- parameters.disabled=!tc||tc.automation==='automatic'||tc.script_kind!=='single'||executionBusy()||Boolean(state.executionSelectionBusy);
- parameters.title=tc?'Parameters: '+tc.tc_name:'Select a Test Case to view its parameters';
- parameters.setAttribute('aria-label',parameters.title);
+ parameters.hidden=!(planCase?.script_kind==='single'&&planCase.parameter_count>0);
  if(executionLogPreview?.el!==pane||executionLogPreview.caseId!==caseId){
    executionLogPreview?.request?.abort();
    executionLogPreview?.observer?.source.close();
@@ -1440,8 +1541,20 @@ function syncExecutionPreview(task,requested){
    out.scrollTop=0;out.scrollLeft=0;
  }
  const name=pane.querySelector('[data-execution-log-case]');
+ const verdict=pane.querySelector('[data-execution-verdict]');
+ verdict.textContent=tc?(executionStatuses[tc.status]||'NR'):'';
+ verdict.dataset.executionVerdict=tc?.status||'';
  executionLogPreview.runningId=following?caseId:null;
- if(name.textContent!==(tc?.tc_name||''))name.textContent=tc?.tc_name||'';
+ const {base,suffix,full}=tc?executionCaseName(tc):{base:'',full:''};
+ if(name.textContent!==full){
+   name.textContent=base;
+   if(suffix){
+     const tail=document.createElement('span');
+     tail.className='execution-preview-suffix';
+     tail.textContent=' - '+suffix;
+     name.append(tail);
+   }
+ }
  updateExecutionLog();
 }
 async function loadExecutionLog(d,key){
@@ -1456,7 +1569,7 @@ async function loadExecutionLog(d,key){
    d.savedLog=newExecutionLog(data.log_text||'');
  }catch(e){
    if(request.signal.aborted||executionLogPreview!==d)return;
-   error.textContent=e.message;error.hidden=false;retry.hidden=false;
+   error.textContent='Could not load the test log. '+e.message;error.hidden=false;retry.hidden=false;
  }finally{
    if(executionLogPreview===d&&d.request===request){
      d.request=null;updateExecutionLog();
@@ -1512,11 +1625,17 @@ async function loadPreviewOrigin(pane,taskId){
    pane.previewOrigin=origin;updateExecutionLog();
  }
 }
-function renderExecutionEvents(d,log,placeholder,origin){
+function renderExecutionEvents(d,log,placeholder,origin,live){
  const panel=d.el.querySelector('[data-execution-live]');
- if(d.renderedLog===log&&d.renderedRevision===log?.revision&&d.placeholder===placeholder&&d.renderedOrigin===origin)return;
+ if(d.renderedLog===log&&d.renderedRevision===log?.revision&&d.placeholder===placeholder&&d.renderedOrigin===origin&&d.renderedLive===live)return;
  const atEnd=panel.scrollTop+panel.clientHeight>=panel.scrollHeight-30;
- const events=log?.events.recent(previewEventLimit,origin)||[];
+ const events=log?.events.recent(previewEventLimit+1,origin)||[];
+ const truncated=events.length>previewEventLimit;
+ if(truncated)events.shift();
+ const count=events.length;
+ const notice=truncated?'Latest '+previewEventLimit+' events':count?count+(count===1?' event':' events'):'';
+ d.el.querySelector('[data-execution-log-notice]').textContent=live?'Live':notice;
+ d.renderedLive=live;
  if(!d.el.previewOriginRequested&&events.some(event=>event.kind==='HTTP'))void loadPreviewOrigin(d.el,d.taskId);
  d.renderedOrigin=origin;
  d.renderedLog=log;d.renderedRevision=log?.revision;d.placeholder=placeholder;
@@ -1525,22 +1644,26 @@ function renderExecutionEvents(d,log,placeholder,origin){
    const clock=stamp==='—'?(time.match(/^\d{2}:\d{2}:\d{2}/)?.[0]||'—'):stamp.slice(-8);
    const message=String(event.message||'');
    const summary=message.length>512?message.slice(0,511)+'…':message;
-   const result=event.status?'<strong class="live-result">'+escape(event.status)+'</strong> ':'';
-   return '<tr data-result="'+escape(event.status)+'"><td title="'+escape(time)+'">'+clock+'</td><td>'+result+escape(summary)+'</td></tr>';
+   // Print output arrives as raw text live and as INFO in a saved log.
+   const marker=(event.kind==='Raw'||event.kind==='Info')&&/^(?:\[(WARNING|ERROR)\]|(WARNING|ERROR):)(?:\s|$)/.exec(message);
+   const level=event.level||marker?.[1]||marker?.[2]||'';
+   const label=event.status||event.level;
+   const prefix=label&&label!==summary?'<span class="live-result">'+escape(label)+'</span> ':'';
+   return '<tr data-kind="'+escape(event.kind)+'" data-result="'+escape(event.status)+'" data-level="'+escape(level)+'"><td title="'+escape(time)+'">'+clock+'</td><td>'+prefix+escape(summary)+'</td></tr>';
  });
  panel.querySelector('tbody').innerHTML=rows.join('');
  const empty=panel.querySelector('[data-execution-live-empty]');
- empty.hidden=rows.length>0;
+ empty.hidden=rows.length>0||!placeholder;
  if(!rows.length)empty.textContent=placeholder;
  if(atEnd)panel.scrollTop=panel.scrollHeight;
 }
 function updateExecutionLog(){
  if(executionLogUpdateTimer!==null){clearTimeout(executionLogUpdateTimer);executionLogUpdateTimer=null;}
- const toolbar=$('.execution-toolbar'),task=context().task;
+ const toolbar=$('.execution-commands'),task=context().task;
  if(toolbar){
    let response=toolbar.querySelector('[data-action="execution-response"]');
    if(state.prompt&&state.activeTask===task?.id){
-     if(!response){response=document.createElement('button');response.type='button';response.dataset.action='execution-response';response.textContent='Response required';response.className='primary';toolbar.append(response);}
+     if(!response){response=document.createElement('button');response.type='button';response.dataset.action='execution-response';response.textContent='Response required';response.className='primary';toolbar.querySelector('.execution-actions').before(response);}
    }else response?.remove();
  }
  const d=executionLogPreview;
@@ -1565,8 +1688,10 @@ function updateExecutionLog(){
  else if(live)placeholder='Waiting for test output…';
  else if(d.request)placeholder='Loading test log…';
  const origin=tc?.retest_reasons?.includes('Connection Modified')&&!live?null:d.el.previewOrigin||null;
- renderExecutionEvents(d,log,placeholder,origin);
+ if(!d.el.querySelector('[data-execution-log-error]').hidden)placeholder='';
+ renderExecutionEvents(d,log,placeholder,origin,live);
  const exportButton=d.el.querySelector('[data-execution-export]');
+ exportButton.title=live?'Export log so far':'Export full log';
  exportButton.disabled=!log?.raw||Boolean(d.request);
  exportButton.onclick=()=>{
    if(executionLogPreview!==d||!tc||!executionElementMatches(d.el))return;
@@ -1580,26 +1705,37 @@ function updateExecutionLog(){
  if(prompt&&slot.firstElementChild?.executionPrompt!==prompt){slot.innerHTML=inputForm(prompt.session,prompt.text);slot.firstElementChild.executionPrompt=prompt;}
  if(!prompt&&slot.firstChild)slot.replaceChildren();
 }
+async function readExecutionSnapshot(task){
+ const [summary,result,workspace]=await Promise.all([
+   api('/api/tasks/'+task.id+'/summary'),api('/api/tasks'),
+   task.execution_active?null:api('/api/projects')
+ ]);
+ if(summary.id!==task.id)throw Error('Task response does not match the selected Task.');
+ return {summary,available:result.tasks.filter(t=>t.task_type==='Test'),workspace};
+}
+function applyExecutionSnapshot({summary,available,workspace}){
+ if(workspace)state.projects=workspace.projects;
+ const view=executionView();
+ view.available=available;
+ if(state.route[4]==='task')Object.assign(context().task,summary);
+ else view.task=summary;
+ syncExecutionControls();
+}
 let executionPolling=false,executionPolledAt=0,executionPolledTask=null;
 setInterval(async()=>{
- if(executionPolling||!$('#execution-panel')||state.executionSelectionBusy||state.executionStarting)return;
+ if(executionPolling||!$('#execution-panel')||state.executionSelectionBusy||state.executionStarting||executionDialog?.saving)return;
  const task=context().task;if(!task)return;
  const interval=document.hidden?30000:executionBusy()?2000:15000;
  if(executionPolledTask===task.id&&Date.now()-executionPolledAt<interval)return;
  const revision=selectionRevision;
  executionPolling=true;executionPolledAt=Date.now();executionPolledTask=task.id;
  try{
-   const [summary,result,workspace]=await Promise.all([
-     api('/api/tasks/'+task.id+'/summary'),api('/api/tasks'),
-     task.execution_active?null:api('/api/projects')
-   ]);
-   if(context().task?.id!==task.id||revision!==selectionRevision||state.executionSelectionBusy||state.executionStarting)return;
-   if(workspace)state.projects=workspace.projects;
-   executionView().available=result.tasks.filter(t=>t.task_type==='Test');
-   executionView().task=summary;
-   syncExecutionControls();
+   const snapshot=await readExecutionSnapshot(task);
+   // A completed Scope save can replace this Task even when its ID stays the same.
+   if(context().task!==task||executionDialog?.saving||revision!==selectionRevision||state.executionSelectionBusy||state.executionStarting)return;
+   applyExecutionSnapshot(snapshot);
  }
- catch(error){if(executionDialog)executionDialog.el.querySelector('.execution-dialog-error').textContent=error.message;}
+ catch(error){if(executionDialog&&!executionDialog.saving&&context().task===task)executionDialog.el.querySelector('.execution-dialog-error').textContent=error.message;}
  finally{executionPolling=false;}
 },2000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)executionPolledAt=0;});
@@ -1631,8 +1767,7 @@ function repositoryTools(){
    ]),
    commandGroup('Test Case',[
      button('Add Test Case','repo-import'),
-     button('Replace Test Case','repo-replace','',dialog),
-     button('Parameters','view-parameters','',dialog+' hidden')
+     button('Replace Test Case','repo-replace','',dialog)
    ]),
    commandGroup('Version & View',previewCommands('repo-show-preview','repository-preview')),
    commandGroup('History',[
@@ -1665,6 +1800,7 @@ function refreshRepoSelection(){
   const visible=rows.filter(row=>row.dataset.repositoryId&&!row.hidden);
   const candidates=selected.size?visible.filter(row=>selected.has(repoKey(row))):visible;
   const target=(selected.size&&candidates.find(row=>row.dataset.repositoryId===state.repositoryPreviewId))||candidates[0];
+  for(const row of rows)row.classList.toggle('case-preview-current',row===target);
   refreshRepositoryPreview(pane,target?.dataset.repositoryId,awaitingSelection);
  }
 }
@@ -1747,15 +1883,18 @@ async function openPlanCaseDialog(plan,id,source,executionOpener=null){
    if(!dialog.open)return;
    if(source){body.innerHTML='<pre class="case-source-code" data-no-translate>'+escape(def.source)+'</pre>';return;}
    const locked=def.editing_locked;
-   dialog.classList.add('plan-parameters-dialog');
-   body.innerHTML='<p class="help">Saved parameters belong to '+escape(plan.name)+' and apply to every Task using this Plan case.</p>'+(locked?'<p class="notice info">This Test Case is running. Parameters are locked until it finishes.</p>':'')+'<form id="plan-dialog-parameters"><fieldset><div class="fields">'+(parameterFields(def.metadata,def.settings,locked)||'<p>No editable parameters.</p>')+'</div></fieldset></form>';
+   dialog.classList.add('plan-parameters-dialog','parameters-dialog');
+   body.innerHTML='<p class="notice info" hidden>Parameters are read-only while testing is active.</p><form id="plan-dialog-parameters"><fieldset><div class="fields">'+(parameterFields(def.metadata,def.settings,locked)||'<p>No editable parameters.</p>')+'</div></fieldset></form>';
    const form=body.querySelector('form');
    dialog.querySelector('.plan-parameter-actions').insertAdjacentHTML('afterbegin','<button class="primary" type="submit" form="plan-dialog-parameters">Save</button>');
    const save=dialog.querySelector('[type=submit]'),cancel=dialog.querySelector('.plan-parameter-actions [type=button]');
+   save.title='Applies to all Tasks using this case in '+plan.name;
    const fields=form.querySelector('fieldset');
    function syncLock(){
      save.setAttribute('aria-busy',String(saving));
-     save.disabled=fields.disabled=saving||Boolean(def.editing_locked)||(executionOpener!==null&&executionBusy());
+     const readOnly=Boolean(def.editing_locked||(executionOpener&&executionBusy()));
+     body.querySelector('.notice').hidden=!readOnly;
+     save.disabled=fields.disabled=saving||readOnly;
    }
    planCaseDialog.syncLock=syncLock;
    syncLock();cancel.onclick=requestClose;
@@ -1774,12 +1913,6 @@ async function openPlanCaseDialog(plan,id,source,executionOpener=null){
        dirty=false;
        finish();toast('Parameters saved.');
        await refresh(Boolean(executionOpener));
-       const updated=context().plan?.testcases.find(c=>c.id===id);
-       if(updated&&opener&&!executionOpener){
-         const incomplete=updated.parameters_complete===false;
-         for(const cls of ['primary','case-parameters-incomplete'])opener.classList.toggle(cls,incomplete);
-         opener.classList.toggle('case-parameters-complete',!incomplete);
-       }
      }catch(e){if(dialog.open)error.textContent=e.message;else toast(e.message,true);if(e.status===423)def.editing_locked=true;}
      finally{saving=false;close.disabled=cancel.disabled=false;syncLock();}
    };
@@ -2084,7 +2217,7 @@ function historyRows(entries,caseNames,historyDirectory,recovered){
  }
  return Array.from(groups.values(),({time,operator,action,items})=>{
    const details=items.length===1?' · '+items[0]:items.map(html=>'<div class="history-change">'+html+'</div>').join('');
-   return '<tr><td>'+escape(time)+'</td><td>'+escape(operator)+'</td><td><strong>'+escape(action)+'</strong>'+details+'</td></tr>';
+   return '<tr><td class="timestamp">'+escape(time)+'</td><td>'+escape(operator)+'</td><td><strong>'+escape(action)+'</strong>'+details+'</td></tr>';
  }).join('');
 }
 async function showCaseHistory(plan=null){
@@ -2129,7 +2262,7 @@ function renderCaseTimeline(body,identity,entries,plan=null,all=false){
    const diffId='case-history-diff-'+identity+'-'+index;
    const control=hasDiff?diffButton(diffId):'—';
    const detail=hasDiff?'<tr id="'+escape(diffId)+'" hidden><td colspan="3"><p>'+escape(entry.modify_from?TaipeiTime.format(entry.modify_from):'Unknown base')+' → '+version+'</p><pre class="case-source-code" data-no-translate>'+escape(entry.diff||'No textual differences.')+'</pre></td></tr>':'';
-   return '<tr><td>'+version+(adopted&&entry.modified_at===adopted?'<br><small>Adopted by Plan</small>':'')+'</td><td>'+summary+'</td><td>'+control+'</td></tr>'+detail;
+   return '<tr><td class="timestamp">'+version+(adopted&&entry.modified_at===adopted?'<br><small>Adopted by Plan</small>':'')+'</td><td>'+summary+'</td><td>'+control+'</td></tr>'+detail;
  }).join('');
  body.innerHTML=(plan?'':'<p class="case-history-identity"><strong>'+escape(latest.name)+'</strong><span>Repository ID</span><span>'+escape(identity)+'</span></p>')+
    (latest.deleted_at?'<p>Source deleted · '+escape(TaipeiTime.format(latest.deleted_at))+' · '+escape(latest.deletion_reason)+'</p>':'')+
@@ -2161,7 +2294,7 @@ function replacementPreviewItem(item,index){
  const diffId='replacement-diff-'+index;
  function version(label,value){
    const display=value?TaipeiTime.format(value):'—';
-   return '<div><dt>'+label+'</dt><dd title="'+escape(value)+'">'+escape(display)+'</dd></div>';
+   return '<div><dt>'+label+'</dt><dd class="timestamp" title="'+escape(value)+'">'+escape(display)+'</dd></div>';
  }
  const name=item.current_name;
  return '<section class="replacement-item"><h3 data-no-translate>'+escape(item.filename)+'</h3>'+
@@ -2312,7 +2445,7 @@ function repositoryMainTable(){
   const open=!collapsed.has(folder.id);
   const toggle=contents?button(caseFolderTriangle,'toggle-repository-folder','folder-collapse',`data-id="${escape(folder.id)}" aria-label="Toggle folder" aria-expanded="${open}"`):'<span class="folder-collapse-spacer" aria-hidden="true"></span>';
   const rename=state.repositoryRename===folder.id?`<input class="repository-rename" data-id="${escape(folder.id)}" aria-label="Folder name" value="${escape(folder.name)}" maxlength="100">`:'';
-  return `<tr tabindex="0" class="repository-folder-row" data-folder-node="${escape(folder.id)}" draggable="${!folder.is_root}" style="--depth:${depth}"><td><div class="repository-folder-line">${toggle}<button class="repository-folder-name" aria-pressed="false" title="${escape(folder.folder_path)}">${icon('planFolder')}<strong>${escape(folder.name)}</strong>${folder.is_root?`<span class="repository-folder-count">(${state.repository.length})</span>`:''}</button>${rename}</div></td></tr>${showEmptyRow?'<tr><td>No Test Cases</td></tr>':open?contents:''}`;
+  return `<tr tabindex="0" class="repository-folder-row" data-folder-node="${escape(folder.id)}" draggable="${!folder.is_root}" style="--depth:${depth}"><td><div class="repository-folder-line">${toggle}<button class="repository-folder-name" aria-pressed="false" title="${escape(folder.folder_path)}">${planFolderLabel(folder.name,folder.is_root?state.repository.length:undefined)}</button>${rename}</div></td></tr>${showEmptyRow?'<tr><td>No Test Cases</td></tr>':open?contents:''}`;
  }
  const rows=state.repositoryFolders.filter(f=>!f.parent_id).map(f=>folderRow(f,0)).join('');
  return `<div class="table-wrap repository-scroll"><table id="repository-table" class="case-list-tree repository-hierarchy case-list-columns" aria-label="Repository folders and Test Cases"><tbody>${query&&!rows?noCaseSearchResults:rows}</tbody></table></div>`;
@@ -2363,11 +2496,6 @@ async function refreshRepositoryPreview(pane,id,awaitingSelection){
  history.disabled=!record;
  history.dataset.id=id||'';
  history.dataset.through=record?.metadata?.modified_at??record?.source_modified_at??'';
- const parameters=$('[data-action="view-parameters"]',bar);
- const count=Object.keys(record?.metadata?.parameters||{}).length;
- parameters.hidden=!count;
- parameters.dataset.id=id||'';
- parameters.setAttribute('aria-label',count?`Parameters (${count})`:'Parameters');
  if(pane.dataset.caseId===(id||'')&&pane.dataset.mode===mode)return;
  pane.dataset.caseId=id||'';
  pane.dataset.mode=mode;
@@ -2395,7 +2523,10 @@ function repositoryPreviewContent(id,code=false){
  const parts=/^([A-Za-z]+(?:-\d+)+)\s+(.+)$/.exec(record.name);
  const info=record.metadata;
  const feature=escape(String(info?.feature_id??info?.Feature_ID??record.feature_id??'').trim()||'—');
- return `<header class="plan-step-heading"><div class="plan-preview-topline"><small class="plan-case-code">${escape(parts?.[1]||'')}</small><div class="plan-case-info"><time data-no-translate>${time?escape(TaipeiTime.format(time)):''}</time><span data-feature-id data-no-translate title="${feature}">${feature}</span></div></div><h2>${escape(parts?.[2]||record.name)}</h2><div class="plan-case-note" aria-hidden="true"></div></header><div class="plan-step-scroll">${code?'Loading code…':caseStepsMarkup(info.test_method)}</div>`;
+ const parameters=Object.keys(info?.parameters||{}).length?parameterButton('view-parameters',id):'';
+ return `<header class="plan-step-heading"><div class="plan-preview-topline"><small class="plan-case-code">${escape(parts?.[1]||'')}</small><div class="plan-case-info"><time data-no-translate>${time?escape(TaipeiTime.format(time)):''}</time><span data-feature-id data-no-translate title="${feature}">${feature}</span></div></div>
+   <div class="case-preview-title"><h2>${escape(parts?.[2]||record.name)}</h2>${parameters}</div>
+   <div class="plan-case-note" aria-hidden="true"></div></header><div class="plan-step-scroll">${code?'Loading code…':caseStepsMarkup(info.test_method)}</div>`;
 }
 async function loadRepositoryHistoryDirectory(){
  const directory=await api('/api/repository/case-histories');
@@ -2457,7 +2588,9 @@ async function executionPage(project){
    const choices=items.map(t=>'<option data-no-translate value="'+escape(t.id)+'" '+(t.id===view.active?'selected':'')+'>'+escape(t.name)+'</option>').join('');
    return '<optgroup label="'+escape(items[0].project_name)+'">'+choices+'</optgroup>';
  }).join('');
- const picker='<div class="execution-task-header"><div class="plan-current"><span data-no-translate>EXECUTION</span><select aria-label="Task" id="execution-task-select" '+(available.length?'':'disabled')+'>'+(options||'<option>No Test Tasks</option>')+'</select></div>'+executionDurationHeader(task)+'</div>';
+ const picker='<div class="execution-task-header"><div class="plan-current"><span data-no-translate>Execution</span><select aria-label="Task" id="execution-task-select" '+(available.length?'':'disabled')+'>'+
+   '<button type="button"><selectedcontent data-no-translate></selectedcontent></button>'+
+   (options||'<option>No Test Tasks</option>')+'</select></div>'+executionDurationHeader(task)+'</div>';
  return '<h1 class="sr-only">Execution</h1>'+picker+'<section id="execution-panel" aria-label="Execution" '+(task?'data-execution-task-id="'+escape(task.id)+'"':'')+'>'+(task?executionControlsContent(project,plan,task,true):empty('No Test Tasks','Create a Test Task to view its cases.'))+'</section>';
 }
 function executionElementMatches(element){
@@ -2594,6 +2727,7 @@ async function draw() {
       list.scrollLeft=listLeft;
     }
   }
+  restoreMixedExecutionChecks(workspace);
   syncExecutionPreview(context().task);
   if(logOutput?.isConnected&&oldPreview===executionLogPreview){logOutput.scrollTop=logTop;logOutput.scrollLeft=logLeft;if(paneFocus?.isConnected)paneFocus.focus({preventScroll:true});}
   sizePlanColumns(); workspace.setAttribute('aria-busy','false'); drawTree();
@@ -2655,7 +2789,7 @@ async function confirmDelete(title,message,itemName) {
 function download(name, content, type='text/plain') { const url=URL.createObjectURL(new Blob([content],{type})); const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000); }
 function currentSettings(form=$('#case-form'),metadata=state.definition.metadata) { return Object.fromEntries(Object.entries(metadata.parameters||{}).map(([key,spec])=>{const field=form.elements.namedItem('p:'+key);return [key,spec.type==='boolean'?field.checked:['integer','number'].includes(spec.type)?Number(field.value):field.value];})); }
 function planUpdatePreviewItem(item,index){
- const version=(label,stamp)=>'<div><dt>'+label+'</dt><dd title="'+escape(stamp)+'">'+escape(TaipeiTime.format(stamp))+'</dd></div>';
+ const version=(label,stamp)=>'<div><dt>'+label+'</dt><dd class="timestamp" title="'+escape(stamp)+'">'+escape(TaipeiTime.format(stamp))+'</dd></div>';
  const diffId='plan-update-diff-'+index;
  return '<section class="replacement-item" data-version-preview-case="'+escape(item.id)+'"><h3 data-no-translate>'+escape(item.name)+'</h3>'+
    (item.new_name!==item.name?'<p>New Plan name · <strong data-no-translate>'+escape(item.new_name)+'</strong></p>':'')+
@@ -2695,7 +2829,7 @@ async function openPlanVersionCheck(plan){
    const rows=cases.map(c=>{
      const input=updates.has(c.id)?'<input type="checkbox" data-version-case="'+escape(c.id)+'" aria-label="Select '+escape(c.name)+'">':'';
      const pending=c.status==='Repository update available'?(c.history_complete?' · '+c.pending_count+' pending':' · Earlier changes not fully recorded'):'';
-     return '<tr><td>'+input+'</td><td data-no-translate>'+escape(c.name)+'</td><td>'+escape(TaipeiTime.format(c.plan_modified))+'</td><td>'+escape(TaipeiTime.format(c.repository_modified))+'</td><td>'+escape(c.status+pending)+'</td></tr>';
+     return '<tr><td>'+input+'</td><td data-no-translate>'+escape(c.name)+'</td><td class="timestamp">'+escape(TaipeiTime.format(c.plan_modified))+'</td><td class="timestamp">'+escape(TaipeiTime.format(c.repository_modified))+'</td><td>'+escape(c.status+pending)+'</td></tr>';
    });
    body.innerHTML=rows.length?'<table class="plan-version-table"><thead><tr><th><label><input type="checkbox" data-version-select-all> Select all</label></th><th>Test Case</th><th>Plan modified</th><th>Repository modified</th><th>Status</th></tr></thead><tbody>'+rows.join('')+'</tbody></table>':'<p>This Plan has no Test Cases.</p>';
    body.scrollTop=0;sync();
@@ -2767,7 +2901,7 @@ async function doAction(action, element) {
   const {project,plan,task}=taskFormContext();
   if(!executionElementMatches(element))return;
   const settingsMenu=element.closest('#execution-settings-menu');
-  const opener=settingsMenu ? settingsMenu.previousElementSibling : element;
+  const opener=settingsMenu ? $('[popovertarget="execution-settings-menu"]') : element;
   if(settingsMenu){settingsMenu.hidePopover();opener.focus({preventScroll:true});}
   if(action==='plan-case-versions')return openPlanVersionCheck(plan);
   if(action==='update-plan-case'){
@@ -2782,7 +2916,7 @@ async function doAction(action, element) {
     const newName=latest.name+(item.case_note?'_'+item.case_note:'');
     const rename=item.name!==newName?`<p>Plan name: ${escape(item.name)} → ${escape(newName)}</p>`:'';
     const prompt=item.status==='Repository name update available'?'Update this Plan copy to the Repository name?':'Replace this Plan copy with the Repository version?';
-    const body=`<h3>${escape(item.name)}</h3><p>${prompt}</p>${rename}<p>Plan Version: ${escape(TaipeiTime.format(item.plan_modified))}<br>Rep. Version: ${escape(TaipeiTime.format(item.repository_modified))}</p><div data-update-history></div>`;
+    const body=`<h3>${escape(item.name)}</h3><p>${prompt}</p>${rename}<p class="timestamp">Plan Version: ${escape(TaipeiTime.format(item.plan_modified))}<br>Rep. Version: ${escape(TaipeiTime.format(item.repository_modified))}</p><div data-update-history></div>`;
     const dialog=planOperationDialog('Update Test Case',body,item.status==='Repository name update available'?'Update':'Replace',item.status==='Repository name update available'?'primary':'danger',async()=>{
       await api('/api/plans/'+encodeURIComponent(plan.id)+'/testcases/'+encodeURIComponent(item.id)+'/repository-update','POST',{
         confirm:true,repository_id:item.repository_id,case_note:item.case_note,plan_modified:item.plan_modified,repository_modified:item.repository_modified
@@ -3024,10 +3158,9 @@ async function doAction(action, element) {
   else if(action==='inspect-source'){const result=await api('/api/repository/inspect','POST',{source:$('#case-form').elements.source.value});const old=currentSettings();state.definition.metadata=result.metadata;const settings=Object.fromEntries(Object.entries(result.metadata.parameters||{}).map(([k,s])=>[k,k in old?old[k]:s.default]));$('#case-form .fields').innerHTML=parameterFields(result.metadata,settings);state.dirty=true;toast('Editable fields refreshed. Save to apply this adaptation.');}
   else if(action==='scope'){state.tab='scope';await draw();}
   else if(action==='scope-all'||action==='scope-none'){state.scope=new Set(action==='scope-all'?plan.testcases.filter(c=>c.script_kind==='single').map(c=>c.id):[]);state.dirty=true;await draw();}
-  else if(action==='run'){await startExecutionCases(task,executionTree(task,plan).root.eligible.filter(c=>c.selected).map(c=>c.id));}
+  else if(action==='run'){await startExecutionCases(task,selectedExecutionIds(executionTree(task,plan)));}
   else if(action==='execution-select-none'){
-    const {root,groups}=executionTree(task,plan);
-    executionFolderSelection(task,root,groups).clear();
+    const {root}=executionTree(task,plan);
     await saveExecutionSelection(task,root.eligible.map(c=>[c.id,false]));
     syncExecutionControls();
   }
@@ -3057,8 +3190,9 @@ async function doAction(action, element) {
       }else{
         const settings=Object.fromEntries(Object.entries(def.metadata.parameters||{}).map(([key,spec])=>[key,spec.default]));
         const fields=parameterFields(def.metadata,settings,true);
+        dialog.classList.add('parameters-dialog');
         body.innerHTML=fields
-          ? '<p class="help">Repository parameters are read-only.</p><fieldset disabled><div class="fields">'+fields+'</div></fieldset>'
+          ? '<fieldset disabled><div class="fields">'+fields+'</div></fieldset>'
           : '<p>No parameters declared.</p>';
       }
     }catch(error){
@@ -3212,16 +3346,17 @@ function updateRunningLabel(){
      if(c)row.querySelector('[data-execution-time]').textContent=formatExecutionTime(executionElapsed(current,c));
    }
  }
- const button = document.querySelector('.execution-case-table button.status.running');
- if(!button)return;
+ const idleNotice = document.querySelector('.execution-case-table .execution-idle');
+ if(!idleNotice)return;
+ const caseId=idleNotice.closest('[data-execution-case]').dataset.executionCase;
  const task = context().task;
  const observed = task?.activity;
- const live = streamActivity?.taskId===task?.id && streamActivity.caseId===button.dataset.id ? streamActivity : null;
- const snapshot = observed?.case_id===button.dataset.id && (!live || observed.session_id===live.session) ? observed.at_ms : 0;
+ const live = streamActivity?.taskId===task?.id && streamActivity.caseId===caseId ? streamActivity : null;
+ const snapshot = observed?.case_id===caseId && (!live || observed.session_id===live.session) ? observed.at_ms : 0;
  const last = Math.max(snapshot || 0, live?.at || 0);
  const idle = last ? Math.floor((Date.now()-last)/1000) : 0;
- const label = idle >= 3 ? 'IDLE: '+idle+'s' : 'Running';
- if(button.textContent!==label)button.textContent=label;
+ const label = idle >= 3 ? 'IDLE: '+idle+'s' : '';
+ if(idleNotice.textContent!==label)idleNotice.textContent=label;
 }
 setInterval(updateRunningLabel,1000);
 function stream(session,taskId,caseId) {

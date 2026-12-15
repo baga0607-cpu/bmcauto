@@ -29,7 +29,7 @@ const name=row.querySelector('.case-selection-label>strong,.import-case-choice>s
 const text=[...name.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(!text)return null;const range=document.createRange();range.selectNodeContents(text);return {name:range.getBoundingClientRect().x,date:date.getBoundingClientRect().x};}).filter(Boolean));
 assert.ok(timestamps.length>0);for(const row of timestamps)assert.ok(Math.abs(row.name-row.date)<1,JSON.stringify({type,timestamps}));
 const typography=await container.locator('.repository-folder-name strong,.case-selection-label>strong,.import-case-choice>strong').evaluateAll(names=>names.map(name=>({size:getComputedStyle(name).fontSize,weight:getComputedStyle(name).fontWeight})));
-assert.ok(typography.length>0);for(const name of typography)assert.deepEqual(name,{size:'14px',weight:'700'});
+assert.ok(typography.length>0);for(const name of typography)assert.deepEqual(name,{size:'14px',weight:'600'});
 const compactSlots=await container.locator('tbody tr').evaluateAll(rows=>rows.map(row=>{
 const checkbox=row.querySelector('input[type=checkbox]'),icon=row.querySelector('.repository-folder-name svg,.automation-tag svg'),disclosure=row.querySelector('.folder-collapse,.folder-collapse-spacer');if(!checkbox||!icon)return null;
 return {gap:icon.getBoundingClientRect().left-checkbox.getBoundingClientRect().right,disclosureBefore:!disclosure||disclosure.getBoundingClientRect().right<=checkbox.getBoundingClientRect().left};}).filter(Boolean));

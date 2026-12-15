@@ -33,7 +33,7 @@ await page.route('http://controls.test/**',async route=>{
 });
 await page.goto('http://controls.test/#/execution');await page.locator('.execution-case-row').first().waitFor();
 
-await Promise.all([page.waitForResponse(r=>r.url().endsWith('/selection')),page.locator('[data-execution-case=c0]').click()]);
+await Promise.all([page.waitForResponse(r=>r.url().endsWith('/selection')),page.locator('[data-execution-case=c0] [data-execution-select]').check()]);
 await page.locator('.execution-toolbar [data-action=run]').click();
 await page.waitForFunction(()=>window.streams.length===1);
 await page.locator('.execution-log-pane').waitFor();
@@ -46,7 +46,8 @@ await page.evaluate(text=>window.streams[0].onmessage({data:JSON.stringify({type
 await page.waitForFunction(()=>document.querySelector('[data-execution-events] tr')!==null);
 const liveNotice=page.locator('[data-execution-log-notice]');
 const noticeText=await liveNotice.innerText();
-assert.match(noticeText,/latest 100 events.*complete test log/i);
+assert.equal(noticeText,'Live');
+assert.equal(await page.locator('[data-execution-export]').getAttribute('title'),'Export log so far');
 assert.equal(await liveNotice.isVisible(),true);
 assert.equal(await page.locator('[data-execution-live-qualifier]').count(),0);
 const liveHeader=page.locator('[data-execution-live] thead');
@@ -54,13 +55,14 @@ if(await liveHeader.count()){
  const box=await liveHeader.boundingBox();
  assert.ok(!box||box.height<=1,'Live events have no visible column heading row');
 }
-async function assertLogFont(node){
+async function assertLogFont(node,expectedSize){
  const [size,height,family]=await node.evaluate(el=>{
   const css=getComputedStyle(el);return [css.fontSize,css.lineHeight,css.fontFamily];
  });
- assert.equal(size,'12px');assert.equal(height,'19px');assert.match(family,/monospace/i);
+ assert.equal(size,expectedSize);assert.equal(height,'20px');assert.match(family,/monospace/i);
 }
-await assertLogFont(page.locator('[data-execution-events] td').first());
+await assertLogFont(page.locator('[data-execution-events] td').first(),'12px');
+await assertLogFont(page.locator('[data-execution-events] td').nth(1),'13px');
 const result=await Promise.race([page.evaluate(async log=>{
  let beats=0,last=performance.now(),maxGap=0;
  const timer=setInterval(()=>{const now=performance.now();maxGap=Math.max(maxGap,now-last);last=now;beats++;},50),start=performance.now();
@@ -93,6 +95,8 @@ await page.waitForFunction(()=>document.querySelector('[data-execution-events] t
 await page.locator('[data-execution-case=c0]').focus();
 await page.waitForFunction(()=>document.querySelectorAll('[data-execution-events] tr').length===100);
 assert.deepEqual(await cellText(),liveTail);
+assert.equal(await liveNotice.innerText(),'Latest 100 events');
+assert.equal(await page.locator('[data-execution-export]').getAttribute('title'),'Export full log');
 assert.equal(await page.locator('[data-execution-log],[data-execution-log-previous],[data-execution-log-next]').count(),0);
 const [savedDownload]=await Promise.all([page.waitForEvent('download'),page.locator('[data-execution-export]').click()]);
 assert.equal(await exportedLogRaw(savedDownload),log+'\n');
@@ -100,8 +104,9 @@ await page.locator('[data-execution-case=c1]').focus();
 await page.waitForFunction(()=>document.querySelector('[data-execution-events] td:last-child')?.textContent==='Evidence 1');
 assert.deepEqual(await cellText(),[['—','Evidence 1']]);
 assert.equal(await liveNotice.isVisible(),true);
-assert.equal(await liveNotice.innerText(),noticeText);
-await assertLogFont(rows.first().locator('td').first());
+assert.equal(await liveNotice.innerText(),'1 event');
+await assertLogFont(rows.first().locator('td').first(),'12px');
+await assertLogFont(rows.first().locator('td').last(),'13px');
 assert.deepEqual(errors,[]);console.log('PASS: large live/saved logs, responsive heartbeat, full export, completion, preview switching',result);
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

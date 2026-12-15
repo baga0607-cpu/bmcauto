@@ -1,7 +1,7 @@
 TEST_CASE = {
-    "modified_at": "2026-12-07T14:15:13.109785+08:00",
-    "modify_from": "2026-12-07T09:48:52.703875+08:00",
-    "change_summary": ["Remove the estimated test duration from case metadata."],
+    "modified_at": "2026-12-14T16:45:31.004961+08:00",
+    "modify_from": "2026-12-07T14:15:13.109785+08:00",
+    "change_summary": ["Explain the expected Redfish version and its release note source in Parameters and the runtime prompt. Version matching is unchanged."],
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.6 (RedfishVersion format)."
@@ -68,7 +68,8 @@ TEST_CASE = {
         "expected_redfish_version": {
             "type": "string",
             "default": "",
-            "label": "- Expected RedfishVersion\n- Find RedfishVersion from 1BMC release note; the keyword is 'Redfish Specification <version> alignment'"
+            "description": "The Redfish protocol version expected for this firmware.",
+            "reference": "In the 1BMC release note, find 'Redfish Specification <version> alignment' and enter the version number."
         }
     },
     "command_routes": {
@@ -184,7 +185,8 @@ def _evaluate(flow):
     if expected is None or (isinstance(expected, str) and (not expected.strip())):
         source = 'interactive'
         try:
-            expected = input(TEST_CASE["parameters"]["expected_redfish_version"]["label"] + "\n")
+            parameter = TEST_CASE["parameters"]["expected_redfish_version"]
+            expected = input(f"Expected Redfish Version\n{parameter['description']}\n{parameter['reference']}\n")
         except EOFError:
             expected = ''
     observations['expected_version_source'] = source

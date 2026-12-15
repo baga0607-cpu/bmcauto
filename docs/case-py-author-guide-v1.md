@@ -1,6 +1,6 @@
 # BMCAgent · case.py 作者指南 v1
 
-2026-11-23｜適用於新版單檔 Case 設計
+2026-12-14｜適用於新版單檔 Case 設計
 
 每個 Case 交付一份 Python 測試程式。除非另有指定，檔名使用「案例編號＋測試名稱」，以小寫英文字母、數字與底線組成，副檔名為 `.py`。例如，RF-01-001 的 Version Discovery Endpoint 使用 `rf_01_001_version_discovery_endpoint.py`。檔案開頭的 `TEST_CASE` 讓審閱者在執行前讀完整個測試流程；BMCAgent 從字典外的 `run(ctx)` 開始執行。整份 Python 使用英文，包括名稱、註解、docstring、測試字串、觀察、Note 與例外訊息。Case ID 由平台建立。
 
@@ -63,14 +63,42 @@ def run(ctx):
 | 欄位 | 何時填寫 | 內容 |
 |---|---|---|
 | `name` | 必填 | 英文顯示名稱。 |
-| `parameters` | 有可調整參數時填寫 | 每個鍵描述用途（例如 `expected_redfish_version`），宣告 `type`、`default` 與顯示用的 `label`。Plan 保存各自的值，執行時由 `ctx.parameters` 讀取。 |
-| `automation` | 新建 Case 必填 | 依測試方法需要的人員參與程度，填 `automatic`、`semi_automatic` 或 `manual`。 |
+| `parameters` | 有可調整參數時填寫 | 以參數名稱為鍵，填寫 `type`、`default`、`description`、`reference`。Plan 保存各自的值，執行時由 `ctx.parameters` 讀取。 |
+| `automation` | 新建 Case 必填 | 依下方「如何選擇 automation」判定等級。 |
 | `description` | 必填 | 英文測試目的。報告會印出這段內容。 |
 | `created_at`、`modified_at` | 兩者必填 | 作者填寫台北時間，以含 `+08:00` 的 ISO 8601 字串保存。新建來源檔時兩者相同。直接編輯來源檔時，保留 `created_at` 並更新 `modified_at`。從 Repository 複製到 Plan 或在 Plan 之間複製時沿用來源時間。 |
 | `spec_ref` | 有文件化設計來源時必填 | 英文字串清單。列出規範或設計文件名稱／編號，可取得時附版本與章節；每個引用章節各列一項。來源屬於整個 Case，無須逐一對應 Checkpoint。 |
 | `environments` | 需要其他機器的 shell 時必填 | 宣告如何取得具名環境，例如從 BMCAgent 經 SSH 登入 Console Server。全程由本機發送時可省略。 |
 | `command_routes` | 任一執行分支會發送命令或請求時必填 | 每條路徑有唯一字典鍵，必填 `from`、`to`、`method`，其餘依介面決定。只在錯誤復原分支使用的路徑也要宣告。 |
 | `test_method` | 必填 | 有順序的清單，每項代表一個步驟，涵蓋驗證、操作和單純記錄資料的步驟。 |
+
+### 參數名稱、用途與取值來源
+
+每個參數使用有意義的英文小寫名稱，單字之間用底線分隔。平台把 `expected_redfish_version` 顯示成 **Expected Redfish Version**。程式和 Plan 儲存的設定仍以原鍵取值。沒有參數時可省略 `parameters` 或填空字典。
+
+RF-01-005 的 `TEST_CASE` 內含以下宣告。
+
+```python
+"parameters": {
+    "expected_redfish_version": {
+        "type": "string",
+        "default": "",
+        "description": "The Redfish protocol version expected for this firmware.",
+        "reference": "In the 1BMC release note, find 'Redfish Specification <version> alignment' and enter the version number."
+    }
+},
+```
+
+| 欄位 | 填寫方式 |
+|---|---|
+| `type` | 必填。使用 `string`、`integer`、`number` 或 `boolean`。 |
+| `default` | 必填。初始值須符合型別。空字串、`0` 和 `False` 都是實際設定值。 |
+| `description` | 用一句英文說明這個值代表什麼。這段文字顯示在輸入框上方，與測項本身的測試目的分開撰寫。 |
+| `reference` | 用英文說明到哪裡查、尋找哪個欄位或關鍵字。這段文字顯示在輸入框下方。無需提供查找方式時可留空。 |
+
+多個參數按宣告順序顯示。空白或省略的說明文字不佔版面。新版來源不接受參數欄位 `label`。修訂舊檔時，把用途和查找方式分別移到 `description`、`reference`，並同步修改執行中詢問操作者的程式碼。
+
+RF-01-005 透過 `ctx.parameters.get("expected_redfish_version", "")` 讀取預期版本。若留白，這支測項會在執行時顯示相同的說明與查找方式，請操作者輸入版本號碼。其他測項是否接受留白、是否詢問由各自的程式決定。
 
 ### Case History 與 Replace
 
@@ -108,13 +136,14 @@ BMCAgent 所有頁面、歷程與報告的時戳一律換算為台北時間（As
 
 ### 如何選擇 automation
 
-| 值 | 填寫條件 | 例子 |
-|---|---|---|
-| `automatic` | 共用 Task Connection 就緒後，程式可自行取得資料、執行及判定。 | RF-01-002 依已宣告的條件驗證 Service Root。測試者事先填 BMC IP 與帳密不影響此分類。 |
-| `semi_automatic` | 程式執行部分或大部分測試，方法還需要人員提供 Case 專用參數或預期值，或在執行中操作、觀察、回答問題。 | RF-01-005 由測試者提供預期 RedfishVersion，即使預先填好預期版本，仍為半自動。 |
-| `manual` | 人員負責操作、觀察並判定。 | 人員操作實體面板、查看燈號並自行判定。現行平台接受此分類，專屬手動工作流程尚未定義。 |
+| 自動化等級（由高至低） | 圖示 | 判定條件 | 例子 |
+|---|---|---|---|
+| Full-Auto（完全自動，`automatic`） | 實心齒輪 | 共用 Task Connection 就緒後，程式可自行取得資料、執行及判定。 | RF-01-002 依已宣告的條件驗證 Service Root。測試者事先填 BMC IP 與帳密不影響此分類。 |
+| Auto（自動） | 空心齒輪 | Case 提供可在 Plan 調整的 `parameters`，執行所需的參數都有可用的 `default`。共用 Task Connection 就緒後，直接沿用預設值即可完成測試與判定，全程無須填寫、操作或回答問題。 | 例如預期版本已有作者提供的預設值。專案規格改變時，只需在 Plan 修改預期版本，無須修改 `case.py`。 |
+| Semi-Auto（半自動，`semi_automatic`） | 實心扳手 | 程式執行部分或大部分測試，方法還需要人員提供 Case 專用參數或預期值，或在執行中操作、觀察、回答問題。 | RF-01-005 由測試者提供預期 RedfishVersion，因作者預設留白，即使測試者在 Plan 預先填好預期版本，仍為半自動。 |
+| Manual（手動，`manual`） | 實心人頭 | 人員負責操作、觀察並判定。 | 人員操作實體面板、查看燈號並自行判定。現行平台接受此分類，專屬手動工作流程尚未定義。 |
 
-自 2026-11-24 起，v1 作者規則正式啟用：每份新版 `TEST_CASE` 都必須明列上表三值之一。省略欄位、填空值或填 `unclassified` 均不符合 v1。現行匯入器對省略欄位仍會回退為 Unclassified，這是平台驗證與 v1 規則的差異。[現行分類定義](status/2026-10-29-case-floating-tools.md)
+自 2026-11-24 起，v1 作者規則正式啟用：每份新版 `TEST_CASE` 都必須明列 `automation`。既有欄位值 `automatic` 仍代表 Full-Auto。有可調整的測項參數且預設即可全程自動完成時，分類為 Auto。新增 Auto 的平台欄位值尚待定案。省略欄位、填空值或填 `unclassified` 均不符合 v1。現行匯入器對省略欄位仍會回退為 Unclassified，這是平台驗證與 v1 規則的差異。[既有平台分類紀錄](status/2026-10-29-case-floating-tools.md)
 
 ### 每一步怎麼寫
 

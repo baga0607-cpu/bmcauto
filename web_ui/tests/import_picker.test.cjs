@@ -57,6 +57,16 @@ test('Import picker copies checked structure and separates disclosure from selec
   }
   const firstCase = caseRow(cases[0].id);
   const bounds = await firstCase.boundingBox();
+  const checkbox = firstCase.locator('input');
+  assert.deepEqual(await checkbox.evaluate(el=>{
+    const css=getComputedStyle(el);
+    return [css.width,css.height,css.borderTopWidth,css.borderRadius];
+  }),['17px','17px','1px','4px']);
+  await checkbox.check();
+  assert.deepEqual(await checkbox.evaluate(el=>[
+    getComputedStyle(el).backgroundColor,getComputedStyle(el,'::after').borderLeftColor
+  ]),['rgb(69, 100, 137)','rgb(255, 255, 255)']);
+  await checkbox.uncheck();
   const nextBounds = await caseRow(cases[1].id).boundingBox();
   assert.ok(Math.abs(bounds.y + bounds.height - nextBounds.y) < 1, 'Case rows must meet without gaps');
   const caption = await firstCase.locator('.import-pick-name').boundingBox();

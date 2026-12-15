@@ -25,8 +25,22 @@ test('Execution checkbox picker preserves selection, preview and exact Run scope
   const table=page.locator('.execution-case-table');
   const a=table.getByRole('checkbox',{name:'Select A',exact:true}),b=table.getByRole('checkbox',{name:'Select B',exact:true});
   const group=table.getByRole('checkbox',{name:'Select folder Redfish',exact:true});
+  const root=table.getByRole('checkbox',{name:'Select folder Plan',exact:true});
+  async function expectFolders(state){
+    for(const box of [root,group]){
+      assert.deepEqual(await box.evaluate(el=>[el.checked,el.indeterminate,el.getAttribute('aria-checked')]),
+        [state==='true',state==='mixed',state]);
+    }
+  }
   const clear=page.locator('[data-action=execution-select-none]');
   await a.waitFor();await clear.click();
+  await root.check();await expectFolders('true');
+  await group.uncheck();await expectFolders('false');
+  const runCount=page.locator('[data-action=run] .execution-run-count');
+  assert.equal(await runCount.innerText(),'0');
+  await a.check();await expectFolders('mixed');
+  await group.press('Space');await expectFolders('true');
+  await clear.click();await expectFolders('false');
   const saved=async()=>((await (await page.request.get('/api/tasks/'+task.id+'/summary')).json()).testcases.filter(c=>c.selected).map(c=>c.id));
   await a.check();await b.check();await a.uncheck();
   await page.waitForFunction(()=>!document.querySelector('[data-action=run]').disabled);
@@ -37,7 +51,7 @@ test('Execution checkbox picker preserves selection, preview and exact Run scope
   const r=await row.boundingBox();
   await page.mouse.click(r.x+r.width-2,r.y+1);
   assert.equal(await a.isChecked(),true);assert.equal(await b.isChecked(),true);
-  await b.uncheck();assert.equal(await group.isChecked(),true);
+  await b.uncheck();await expectFolders('mixed');
   const g=await group.boundingBox();
   await page.mouse.click(g.x+g.width+1,r.y+1);
   assert.equal(await row.locator('.execution-disclosure').getAttribute('aria-expanded'),'false');
@@ -47,8 +61,40 @@ test('Execution checkbox picker preserves selection, preview and exact Run scope
   await b.press('Space');assert.equal(await b.isChecked(),false);
   await page.evaluate(()=>document.activeElement.blur());await page.mouse.move(page.viewportSize().width-2,4);
   const color=box=>box.locator('xpath=ancestor::td').evaluate(el=>getComputedStyle(el).backgroundColor);
-  assert.equal(await color(a),await color(b));
-  await b.hover();assert.notEqual(await color(a),await color(b));
+  const rowB=b.locator('xpath=ancestor::tr');
+  const rowA=a.locator('xpath=ancestor::tr');
+  const hit=await rowB.locator('.execution-case-check').boundingBox();
+  const square=await b.boundingBox();
+  assert.deepEqual([square.width,square.height,hit.width,hit.height],[17,17,32,28]);
+  assert.deepEqual(await b.evaluate(el=>{
+    const css=getComputedStyle(el);
+    return [css.borderTopWidth,css.borderRadius];
+  }),['1px','4px']);
+  assert.equal(hit.x,(await rowB.boundingBox()).x);
+  assert.ok(await rowB.locator('.execution-case-check').evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return [r.left+1,r.right-1].every(x=>[r.top+1,r.bottom-1].every(y=>el.contains(document.elementFromPoint(x,y))));
+  }));
+  await page.mouse.click(hit.x+1,hit.y+1);
+  assert.ok(await b.isChecked());
+  await page.mouse.click(hit.x+hit.width-1,hit.y+hit.height-1);
+  assert.ok(!await b.isChecked());
+  await page.mouse.click(hit.x+hit.width+1,hit.y+12);
+  assert.ok(!await b.isChecked());
+  assert.equal(await rowB.getAttribute('aria-current'),'true');
+  await rowA.locator('.execution-case-name').click();
+  assert.ok(await a.isChecked());
+  await rowB.locator('td').first().click({position:{x:320,y:10}});
+  await page.locator('#execution-filter').focus();
+  assert.equal(await rowB.getAttribute('aria-current'),'true');
+  assert.equal(await color(b),'rgb(232, 239, 252)');
+  const captionWeight=row=>row.locator('.plan-case-caption').evaluate(el=>getComputedStyle(el).fontWeight);
+  assert.equal(await captionWeight(rowB),'600');
+  assert.equal(await captionWeight(rowA),'400');
+  assert.equal(await rowB.locator('td').first().evaluate(el=>getComputedStyle(el).boxShadow),'none');
+  await a.hover();assert.notEqual(await color(a),await color(b));
+  assert.deepEqual(await saved(),[cases[0]]);
+  assert.equal(await runCount.innerText(),'1');
   await b.focus();
   await page.waitForFunction(()=>document.querySelector('[data-execution-log-case]')?.textContent==='B');
   assert.equal(await a.isChecked(),true);assert.equal(await b.isChecked(),false);
@@ -56,6 +102,28 @@ test('Execution checkbox picker preserves selection, preview and exact Run scope
   await page.locator('.execution-dialog:modal').waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await a.isChecked(),true);assert.equal(await b.isChecked(),false);
+  await rowB.locator('[data-action=execution-annotation]').press('Enter');
+  const dialog=page.locator('.execution-dialog:modal');
+  await dialog.locator('[name=status]').selectOption('Block');
+  await dialog.locator('[name=reason]').fill('Fixture unavailable');
+  await dialog.locator('[type=submit]').click();
+  await page.locator('.execution-results .block b').getByText('1',{exact:true}).waitFor();
+  assert.equal(await page.locator('.execution-results .tbd b').innerText(),'1');
+  assert.match(await rowB.locator('button.status.block').getAttribute('aria-label'),/^Result Annotation: Block · /);
+  assert.equal(await page.locator('[data-execution-verdict]').innerText(),'Block');
+  assert.equal(await runCount.innerText(),'1');
+  let failLog=true;
+  await page.route('**/testcases/'+cases[0]+'/logs?text_only=1',route=>failLog
+    ?route.fulfill({status:503,json:{error:'Log not available'}})
+    :route.fulfill({json:{log_text:Array.from({length:100},(_,i)=>'Record '+i).join('\n')}}));
+  await rowA.locator('.execution-case-name').click();
+  const retry=page.locator('[data-execution-log-retry]');
+  await retry.waitFor();
+  assert.ok(await page.locator('[data-execution-live-empty]').isHidden());
+  failLog=false;
+  await retry.click();
+  await page.locator('[data-execution-log-notice]').getByText('100 events',{exact:true}).waitFor();
+  assert.ok(await page.locator('[data-execution-log-error]').isHidden());
   let runIds;
   await page.route('**/api/tasks/'+task.id+'/execution/start',route=>{
     runIds=route.request().postDataJSON().testcase_ids;
@@ -65,6 +133,7 @@ test('Execution checkbox picker preserves selection, preview and exact Run scope
   await page.locator('#toast-popup [role=alert]').waitFor();
   assert.deepEqual(runIds,[cases[0]]);
   await page.reload();await a.waitFor();
+  await expectFolders('mixed');
   assert.equal(await a.isChecked(),true);assert.equal(await b.isChecked(),false);
   await page.route('**/api/tasks/'+task.id+'/summary',async route=>{
     const response=await route.fetch(),data=await response.json();data.execution_active=true;
@@ -72,5 +141,6 @@ test('Execution checkbox picker preserves selection, preview and exact Run scope
   });
   await page.reload();await a.waitFor();
   assert.equal(await a.isDisabled(),true);assert.equal(await b.isDisabled(),true);
+  await expectFolders('mixed');assert.ok(await root.isDisabled());
   assert.deepEqual(errors,[]);
 });

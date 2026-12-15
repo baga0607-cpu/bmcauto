@@ -3,9 +3,9 @@ import re
 from urllib.parse import urljoin, urlsplit
 
 TEST_CASE = {
-    "modified_at": "2026-12-04T17:09:37.039131+08:00",
-    "modify_from": "2026-11-26T05:00:54.277898+00:00",
-    "change_summary": ["Read the expected Redfish version from its named Plan parameter; keep prompting when blank."],
+    "modified_at": "2026-12-14T16:45:31.004961+08:00",
+    "modify_from": "2026-12-04T17:09:37.039131+08:00",
+    "change_summary": ["Explain the expected Redfish version and its release note source in Parameters and the runtime prompt. Version matching is unchanged."],
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.6 (RedfishVersion format)."
@@ -77,7 +77,8 @@ TEST_CASE = {
         "expected_redfish_version": {
             "type": "string",
             "default": "",
-            "label": "Expected RedfishVersion (blank: ask during execution)"
+            "description": "The Redfish protocol version expected for this firmware.",
+            "reference": "In the 1BMC release note, find 'Redfish Specification <version> alignment' and enter the version number."
         }
     },
     "command_routes": {
@@ -264,7 +265,8 @@ def execute(client, context=None):
         source = "interactive"
         # Keep platform interruption exceptions intact; the runner owns Stop handling.
         try:
-            expected = input("Expected RedfishVersion (major.minor.errata): ")
+            parameter = TEST_CASE["parameters"]["expected_redfish_version"]
+            expected = input(f"Expected Redfish Version\n{parameter['description']}\n{parameter['reference']}\n")
         except EOFError:
             expected = ""
     observations["expected_version_source"] = source

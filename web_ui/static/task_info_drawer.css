@@ -43,7 +43,7 @@ dialog.task-info-drawer::backdrop { background: rgba(10,24,44,.45); }
 #task-drawer-content:is([data-page=overview],[data-page=connection]) label.field > span:first-child:not(.sr-only)::after { content: ':'; }
 #task-drawer-content label.field > .help { grid-column:2; }
 #task-drawer-content .task-reference-fields legend,
-#task-drawer-content .task-fw-editor legend { margin:8px 0; font-weight:600; }
+#task-drawer-content .task-fw-editor legend { margin:8px 0; font-weight:var(--weight-semibold); }
 #task-drawer-content .fw-package-row { display:grid; grid-template-columns:var(--field-columns) auto; column-gap:var(--field-column-gap); }
 #task-drawer-content .fw-package-row label { display:block; }
 .task-info-drawer > footer { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:12px 16px; border-top:1px solid var(--line); }
@@ -93,9 +93,10 @@ dialog.task-info-drawer[open]:not(.task-connection-dialog), dialog.execution-dia
   display:flex; flex-direction:column; flex:1; min-height:0;
 }
 .scope-selection-tools { display:flex; flex:none; align-items:center; gap:8px; margin-bottom:6px; line-height:20px; }
+.scope-selection-tools [role=status]:not(:empty) { padding-inline:8px; border-radius:4px; background:var(--info-bg); color:var(--muted); }
 .scope-selection-tools [data-scope-select] {
   display:inline-grid; place-content:center; width:56px; height:20px; min-height:0;
-  padding:0; border:1px solid; border-radius:999px; font-size:inherit; font-weight:600; line-height:1;
+  padding:0; border:1px solid; border-radius:999px; font-size:inherit; font-weight:var(--weight-semibold); line-height:1;
 }
 .scope-tree-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
 :is(#task-drawer-content,.execution-dialog[data-kind=scope]) .scope-list {
@@ -112,12 +113,12 @@ dialog.task-info-drawer[open]:not(.task-connection-dialog), dialog.execution-dia
 }
 .scope-tree .case-selection-label > strong, .scope-tree .repository-folder-name {
   display:flex; grid-column:2; align-items:center; gap:6px; margin:0; padding:0; min-height:0;
-  font-size:1rem; font-weight:700; line-height:20px; color:inherit; cursor:pointer;
+  font-size:1rem; font-weight:var(--weight-semibold); line-height:20px; color:inherit; cursor:pointer;
 }
 .scope-tree .case-selection-label { cursor:pointer; }
 .scope-tree .case-selection-label > strong { justify-self:start; line-height:normal; }
 .scope-tree .repository-folder-name { min-height:22px; }
-.scope-tree .repository-folder-name strong { font-weight:700; }
+.scope-tree .repository-folder-name strong { font-weight:var(--weight-semibold); }
 .scope-tree .repository-folder-name svg { width:20px; flex:0 0 20px; }
 .scope-tree .folder-collapse {
   display:grid; place-items:center; width:16px; min-width:16px; height:22px; min-height:0; padding:0; line-height:18px;
@@ -137,13 +138,13 @@ dialog.task-info-drawer[open]:not(.task-connection-dialog), dialog.execution-dia
 #task-drawer-content [data-drawer-field]:enabled { cursor:pointer; }
 /* Connection groups retain form values while collapsed. */
 #task-drawer-content .connection-group { margin:0 0 16px; padding:0; border:0; background:transparent; }
-#task-drawer-content .connection-group > summary { cursor:pointer; font-size:15px; font-weight:600; padding:4px 0; border-bottom:1px solid var(--line); margin-bottom:8px; }
+#task-drawer-content .connection-group > summary { cursor:pointer; font-size:15px; font-weight:var(--weight-semibold); padding:4px 8px; background:var(--info-bg); border-bottom:1px solid var(--line); margin-bottom:8px; }
 #task-drawer-content .connection-group > summary:hover { color:var(--accent); }
 #task-drawer-content .connection-group > summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 
 #task-drawer-content .connection-ports{grid-column:1/-1;min-width:0;margin-top:6px}
 #task-drawer-content .connection-lan-row{display:grid;grid-template-columns:156px minmax(0,1fr) minmax(0,calc((100% - 174px)/2 - 36px)) 36px;column-gap:6px;align-items:center;margin-bottom:7.5px}
-#task-drawer-content .connection-lan-row>span{font-size:.9rem;font-weight:600}
+#task-drawer-content .connection-lan-row>span{font-size:.9rem;font-weight:var(--weight-semibold)}
 #task-drawer-content .connection-lan-row input{width:100%;min-width:0}
 #task-drawer-content .connection-lan-row button{width:36px;height:36px;padding:0;border:1px solid;border-radius:999px;font-size:18px}
 .task-info-drawer:not(.task-connection-dialog) #task-drawer-content .connection-ports { display:grid; gap:var(--item-row-gap); margin-top:0; }

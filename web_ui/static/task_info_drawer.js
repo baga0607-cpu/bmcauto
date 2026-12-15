@@ -38,11 +38,9 @@ window.TaskInfoDrawer = (() => {
       button.setAttribute('aria-expanded',String(expanded));
     });
     form()?.querySelectorAll('[data-scope-folder]').forEach(input => {
-      const cases = folderCases(input.dataset.scopeFolder), count = cases.filter(c => c.checked).length;
-      if(!input.dataset.initialized){input.checked = cases.length > 0 && count === cases.length;input.dataset.initialized='true';}
-      input.indeterminate = false;
+      const cases = folderCases(input.dataset.scopeFolder);
+      services.updateFolderCheck(input,cases,c => c.checked);
       input.disabled = !cases.length;
-      input.setAttribute('aria-checked',input.indeterminate ? 'mixed' : String(input.checked));
     });
   }
 
@@ -385,12 +383,6 @@ window.TaskInfoDrawer = (() => {
       if (event.target.hasAttribute('data-scope-folder')) {
         const id=event.target.dataset.scopeFolder;
         folderCases(id).forEach(input => input.checked = event.target.checked);
-        form().querySelectorAll('[data-scope-ancestors]').forEach(row=>{
-          if(JSON.parse(row.dataset.scopeAncestors).includes(id)){
-            const box=row.querySelector('[data-scope-folder]:not(:disabled)');
-            if(box)box.checked=event.target.checked;
-          }
-        });
       }
       updateCount();sync();
     });
@@ -459,7 +451,6 @@ window.TaskInfoDrawer = (() => {
     }
     if (button.dataset.scopeSelect) {
       form().querySelectorAll('[name=case]:not(:disabled)').forEach(input => input.checked = button.dataset.scopeSelect === 'all');
-      form().querySelectorAll('[data-scope-folder]:not(:disabled)').forEach(input => input.checked = button.dataset.scopeSelect === 'all');
       updateCount();sync();
     }
   }

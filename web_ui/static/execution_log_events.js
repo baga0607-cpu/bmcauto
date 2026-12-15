@@ -6,7 +6,7 @@ globalThis.ExecutionLogEvents = (() => {
   const sectionRule = '='.repeat(72), httpRule = '-'.repeat(72), headerRule = '='.repeat(40);
   const lineLimit = 768, messageLimit = 220, liveCapacity = 256;
   const timestamp = /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?$/;
-  const infoLine = /^(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?) - INFO - (.*)$/;
+  const logLine = /^(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?) - (INFO|WARNING|ERROR) - (.*)$/;
   const statuses = new Map(Object.entries({
     PASS:'PASS', PASSED:'PASS', FAIL:'FAIL', FAILED:'FAIL', 'C-PASS':'C-PASS', CP:'C-PASS',
     BLOCK:'BLOCK', BLOCKED:'BLOCK', ERROR:'ERROR', SKIP:'SKIP', SKIPPED:'SKIP', STOPPED:'STOPPED',
@@ -29,6 +29,8 @@ globalThis.ExecutionLogEvents = (() => {
     const tally = counts.map(([s,n])=>s+' '+n).join(', ');
     // Copy small display strings so slices cannot pin a large incoming chunk in V8.
     const event = {time:Array.from(b.time).join(''),kind:b.kind,status,anomalies,start:b.start,end};
+    // A log level can call for attention without changing the test judgement.
+    if (b.level) event.level = b.level;
     if (b.kind === 'HTTP') event.http = {title:b.title,request:b.detail,code:b.httpCode};
     else event.message = [b.title,b.detail,tally].filter(Boolean).join(' · ');
     return event;
@@ -111,10 +113,14 @@ globalThis.ExecutionLogEvents = (() => {
       begin(block('Section',text.slice(4,-4),start));
       return;
     }
-    const info = infoLine.exec(text);
-    if (info) {
-      const b = block('Info',info[2] || 'INFO',start);
-      b.time = compact(info[1]);
+    const line = logLine.exec(text);
+    if (line) {
+      const [,time,level,message] = line;
+      const kind = level === 'INFO' ? 'Info' : level === 'WARNING' ? 'Warning' : 'Error';
+      const b = block(kind,message || level,start);
+      b.time = compact(time);
+      if (level !== 'INFO') b.level = level;
+      b.phase = 'closed';
       begin(b);
       return;
     }
