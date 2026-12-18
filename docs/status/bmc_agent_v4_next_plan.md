@@ -1,3 +1,21 @@
+2026-12-18 [接續 Execution UI，再修正 DUT Config](2026-12-18-execution-ui-and-dut-config.md)。v0.51 至 v0.57 平台基準為 [dd58897](https://github.com/baga0607-cpu/bmcauto/commit/dd588979598d015f59cc8efe3a4043a8b2541fdb)。下一輪先看全寬進度列、Task 狀態與單一 Case 報告。Console Server 優先與 KCS 順序仍待確認。
+
+2026-12-18 [DUT Config 採集與歷史 v0.57](2026-12-18-dut-config.md)。已完成 Task Info 和 Execution 共用入口與隔離驗證。私有設計書已同步，本機 5000 已重啟，查詢 API 與原有資料驗證通過。尚未發佈或實機採集。多任務布局討論暫停。
+
+2026-12-16 [Execution 主頁配色與反色操作 v0.56](2026-12-16-execution-brand.md)。沿用 Plan 研華藍與移入規則，保留判定和 Log 提示色。已驗證並同步私有設計書，本機 5000 已提供新版樣式。平台程式尚未發佈。
+
+2026-12-16 [Plan 選單與全工作台內側焦點框 v0.55](2026-12-16-plan-pickers-focus.md)。已統一 Project、SKU 選單並保留搜尋。工作台及新匯出 HTML 的焦點框移至內側。已驗證並同步私有設計書，本機 5000 已提供新版靜態檔。平台程式尚未發佈。
+
+2026-12-16 [Plan 編輯後綴按鈕 v0.54](2026-12-16-plan-suffix-hover.md)。移除 Edit Name Suffix 滑鼠提示，保留無障礙名稱。已比對 Project 及 SKU 選單，尚未調整兩者。設計書已同步，平台程式尚未發佈。
+
+2026-12-16 [Plan 單列工具列與預覽按鈕 v0.53](2026-12-16-plan-commands.md)。Plan 依寬度切換圖文及純圖示，四顆預覽按鈕等高，區分匯入與匯出圖示。已驗證並同步私有設計書，本機 5000 已提供新版。平台程式尚未發佈。
+
+2026-12-16 [Plan 與 BMCAgent 主側欄 v0.52](2026-12-16-plan-brand.md)。主側欄與 Logo 共用，反色按鈕與橘色預覽頁籤先套用 Plan。已完成隔離驗證和私有設計書同步，本機 5000 已提供新版靜態檔。平台程式尚未發佈。
+
+2026-12-15 [Plan v0.51 已在本機實作及驗證](2026-12-15-plan-sku-workspace.md)。7 份 Plan 中 3 份已有有效 SKU，4 份保留 Unassigned，未改正式資料。私有設計書已同步。平台尚未發佈。
+
+2026-12-15 [Plan 頁面設計決議與交接](2026-12-15-plan-design-decisions.md)。每個 SKU 最多一份 Plan。頁首採 Project、SKU 連動選單，Toolbar 拆成七個保留文字的按鈕，右側採方案 B。已完成排版預覽，平台尚未實作。
+
 2026-12-15 [Execution v0.50 完成，下一輪調整 Plan](2026-12-15-execution-to-plan.md)。v0.32 至 v0.50 已整合至 [bmcauto 平台程式 d1edfa7](https://github.com/baga0607-cpu/bmcauto/commit/d1edfa7447e0bd098a0d9b38d4afd3565ed426c9)，私有設計書已同步。下一步檢視 Plan 頁首選單、搜尋欄與 Toolbar，以及右側預覽上方留白。
 
 Execution 採用方案 2B，名稱後綴、時間與判定圖示維持單行，見 [2026-12-15 Execution 測項列與判定圖示 v0.50](2026-12-15-execution-judgement.md)。以下為各階段紀錄，發佈狀態以最新交接為準。

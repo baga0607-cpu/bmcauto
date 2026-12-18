@@ -1,6 +1,12 @@
 # BMC Agent v4.0 Task Management Status
 
-Last updated: 2026-09-30
+Latest update · 2026-12-18 · [Execution UI first, DUT Config routing next](2026-12-18-execution-ui-and-dut-config.md)
+
+2026-12-18 · [DUT Config v0.57, Task inventory and capture history](2026-12-18-dut-config.md)
+
+2026-12-16 · [Execution v0.56, Plan colors and hover behavior](2026-12-16-execution-brand.md)
+
+The following overview describes the 2026-09-30 baseline.
 
 ## Current Direction
 
