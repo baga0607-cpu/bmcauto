@@ -93,7 +93,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     assert.deepEqual(await heading.evaluate(el=>{
       const css=getComputedStyle(el);
       return [css.color,css.borderRightWidth];
-    }),['rgb(30, 54, 82)','1px']);
+    }),['rgb(16, 42, 67)','1px']);
     const muted='rgb(95, 114, 134)';
     assert.deepEqual(await header.locator('.execution-duration').evaluate(el=>[
       getComputedStyle(el).color,getComputedStyle(el.querySelector('svg')).stroke,
@@ -120,7 +120,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     assert.equal(await strip.locator('strong').innerText(),'Results');
     assert.equal(await strip.getAttribute('aria-label'),'Task Results');
     assert.deepEqual(await strip.locator('strong,span').evaluateAll(labels=>
-      labels.map(el=>getComputedStyle(el).color)),['rgb(30, 54, 82)',...Array(5).fill('rgb(78, 100, 117)')]);
+      labels.map(el=>getComputedStyle(el).color)),['rgb(16, 42, 67)',...Array(5).fill('rgb(78, 100, 117)')]);
     assert.deepEqual(await strip.locator('b').evaluateAll(counts=>Object.fromEntries(
       counts.map(el=>[el.parentElement.className,getComputedStyle(el).color]))),{
       passed:'rgb(23, 99, 65)',failed:'rgb(163, 38, 50)','c-pass':'rgb(119, 82, 10)',
@@ -180,7 +180,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
       const styles=await page.locator('.execution-results,.execution-log-pane header,.execution-log-title,.execution-log-summary').evaluateAll(
         items=>items.map(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el).borderBottomWidth]));
       assert.deepEqual(styles,[
-        ['rgb(233, 236, 241)','1px'],['rgb(255, 255, 255)','0px'],
+        ['rgb(228, 240, 249)','1px'],['rgb(255, 255, 255)','0px'],
         ['rgba(0, 0, 0, 0)','0px'],['rgba(0, 0, 0, 0)','0px']
       ]);
       assert.ok(await title.evaluate(el=>el.scrollWidth<=el.clientWidth));
@@ -272,7 +272,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
         const style=getComputedStyle(node);
         return {background:style.backgroundColor,shadow:style.boxShadow,leftBorder:style.borderLeftWidth};
       }));
-      assert.equal(cells[0].background,'rgb(232, 239, 252)');
+      assert.equal(cells[0].background,'rgb(198, 225, 245)');
       assert.ok(cells.every(c=>c.background===cells[0].background));
       assert.equal(cells[0].shadow,'none');
       assert.equal(cells[0].leftBorder,'0px');
@@ -333,9 +333,14 @@ test('Execution projects the Plan order onto scope and selects folder contents',
           return {background:getComputedStyle(row.cells[0]).backgroundColor,color:getComputedStyle(el).color,
             current:row.getAttribute('aria-current')==='true',width:el.querySelector('svg').getBoundingClientRect().width};
         });
-        assert.equal(style.background,style.current?'rgb(232, 239, 252)':judgements[i][2]);
+        assert.equal(style.background,style.current?'rgb(198, 225, 245)':judgements[i][2]);
         assert.equal(style.color,judgements[i][3]);
         assert.equal(style.width,17);
+        await button.hover();
+        assert.deepEqual(await button.evaluate(el=>[
+          getComputedStyle(el).backgroundColor,getComputedStyle(el.querySelector('svg')).color
+        ]),[style.color,white]);
+        await page.mouse.move(0,0);
       }
     }
     const longRow=table.locator('[data-execution-case=root]');
@@ -387,8 +392,8 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     assert.deepEqual(planIcons,executionIcons);
     const planOffsets=await treeOffsets('plan');
     for(const key of Object.keys(planOffsets))assert.deepEqual(executionOffsets[key],planOffsets[key].map(x=>x+17));
-    assert.equal(executionStyles[0],'rgb(232, 239, 252)');
-    assert.equal(executionStyles[2],(await rowStyles('plan'))[2]);
+    assert.equal(executionStyles[0],'rgb(198, 225, 245)');
+    assert.deepEqual(executionStyles,await rowStyles('plan'));
     for(const glyph of executionIcons){
       assert.equal(glyph.width,'15px');
       assert.equal(glyph.height,'15px');

@@ -321,11 +321,11 @@ def get_projects():
                 for task in tasks:
                     for case in task['testcases']:
                         case.pop('log_text', None); case.pop('api_log_text', None)
-                plans.append(dict(id=plan.id, name=plan.name, testcases=cases, tasks=tasks,
+                plans.append(dict(id=plan.id, name=plan.name, sku_id=tm.plan_sku(s, plan), testcases=cases, tasks=tasks,
                     tree_order=ps.co.tree_orders(s,'plan:'+plan.id),
                     folders=[f.to_dict() for f in s.query(ps.PlanFolder).filter_by(plan_id=plan.id).order_by(ps.PlanFolder.position)],
                     locked=any(task['execution_active'] for task in tasks)))
-            projects.append(dict(id=project.id, name=project.name, plans=plans,
+            projects.append(dict(id=project.id, name=project.name, plans=plans, skus=tm.skus_for(s, project),
                                  planning_task_count=s.query(PlanningTask).filter_by(project_id=project.id).count()))
         return jsonify(projects=projects)
 
@@ -686,7 +686,10 @@ def patch_plan(plan_id):
         if not plan:
             return jsonify({"error": "Plan not found"}), 404
             
-        if "sku_id" in data and data["sku_id"] != tm.plan_sku(session, plan):
+        original = tm.plan_sku(session, plan)
+        if data.get("expected_sku_id", original) != original:
+            raise ps.StateError("The Plan SKU has changed. Reload before editing.", 409)
+        if "sku_id" in data and data["sku_id"] != original:
             tm.bind_plan_sku(session, plan, data["sku_id"])
         if "name" in data:
             plan.name = ps.validate_plan_name(session, plan.project_id, data["name"], plan.id)

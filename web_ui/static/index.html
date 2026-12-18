@@ -2,8 +2,22 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>BMCAgent</title><link rel="stylesheet" href="/workbench.css"><link rel="stylesheet" href="/task_info_drawer.css"><script src="/taipei_time.js" defer></script><script src="/task_management_ui.js" defer></script><script src="/plan_matrix.js" defer></script><script src="/project_information_ui.js" defer></script><script src="/case_windows.js" defer></script><script src="/task_info_drawer.js" defer></script><link rel="stylesheet" href="/report_preview.css"><link rel="stylesheet" href="/dialog_buttons.css"><script src="/report_preview.js" defer></script><script src="/execution_log_events.js" defer></script><script src="/execution_log_html.js" defer></script><script src="/workbench.js" defer></script></head>
 <body class="global-page">
 <a class="skip" href="#workspace">Skip to workspace</a>
-<div class="app-shell"><aside id="navigator" aria-label="Main navigation"><div class="brand" aria-label="BMCAgent"><span class="brand-mark" aria-hidden="true">B</span><span class="sidebar-label">BMCAgent</span></div><div id="navigation-content"></div></aside><main id="workspace" tabindex="-1" aria-busy="true"><div class="loading">Loading workspace…</div></main></div>
-<dialog id="plan-create-dialog" aria-labelledby="plan-create-title"><form id="plan-create-form"><h2 id="plan-create-title">Create Test Plan</h2><div id="plan-create-sku-field" hidden><label class="field"><span>SKU name</span><select name="sku_id" id="plan-create-sku" disabled></select></label></div><label class="field"><span>Plan name</span><input name="name" id="plan-create-name" required maxlength="100" autocomplete="off"></label><p id="plan-create-error" class="plan-create-error" role="alert"></p><div class="actions dialog-commands"><button type="submit" class="primary">Create</button><button type="button" data-action="cancel-create-plan">Cancel</button></div></form></dialog>
+<div class="app-shell">
+  <aside id="navigator" aria-label="Main navigation">
+    <button class="brand" type="button" aria-label="BMCAgent navigation" aria-controls="navigation-content" aria-expanded="false">
+      <svg class="brand-mark" viewBox="0 0 44 44" aria-hidden="true">
+        <path fill="currentColor" fill-rule="evenodd" d="M8 4H28L36 12V18L32 22L38 28V33L31 40H8ZM14 10V19H26L30 15V14.5L25.5 10ZM14 25V34H28.5L32 30.5L26.5 25Z"/>
+        <path d="M3 22H18" stroke="var(--brand-orange)" stroke-width="3.6" stroke-linecap="round"/>
+        <circle cx="18.5" cy="22" r="4.5" fill="var(--brand-orange)"/>
+        <circle cx="18.5" cy="22" r="1.6" fill="var(--navigation-bg)"/>
+      </svg>
+      <span class="sidebar-label" data-no-translate><b>BMC</b>Agent</span>
+    </button>
+    <div id="navigation-content"></div>
+  </aside>
+  <main id="workspace" tabindex="-1" aria-busy="true"><div class="loading">Loading workspace…</div></main>
+</div>
+<dialog id="plan-create-dialog" aria-labelledby="plan-create-title"><form id="plan-create-form"><h2 id="plan-create-title">Create Test Plan</h2><p id="plan-owner" data-no-translate></p><div id="plan-create-sku-field" hidden><label class="field"><span>SKU name</span><select name="sku_id" id="plan-create-sku" disabled></select></label></div><label class="field"><span>Plan name</span><input name="name" id="plan-create-name" required maxlength="100" autocomplete="off"></label><p id="plan-create-error" class="plan-create-error" role="alert"></p><div class="actions dialog-commands"><button type="submit" class="primary">Create</button><button type="button" data-action="cancel-create-plan">Cancel</button></div></form></dialog>
 <dialog id="import-conflict-dialog" aria-labelledby="import-conflict-title"><form id="import-conflict-form"><h2 id="import-conflict-title" data-no-translate>Case Conflicts</h2><div id="import-conflict-items"></div></form></dialog>
 <dialog id="plan-import-dialog" aria-labelledby="plan-import-title"><form id="plan-import-form"><h2 id="plan-import-title">Import Test Case</h2><label class="field"><span>Where should Test Cases be imported from?</span><select id="plan-import-source" required></select></label><p id="plan-import-error" role="alert"></p><div class="actions dialog-commands"><button type="submit" class="primary">Continue</button><button type="button" data-action="cancel-import-source">Cancel</button></div></form></dialog>
 <input id="repository-file-picker" type="file" accept=".py" multiple hidden>

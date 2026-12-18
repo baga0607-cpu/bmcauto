@@ -23,7 +23,7 @@ let confirmationPending=false;
 let notificationTimer, previousHash = location.hash || '#/dashboard';
 const path = (p, plan, task) => `#/project/${encodeURIComponent(p.id)}${plan ? '/plan/'+encodeURIComponent(plan.id) : ''}${task ? '/task/'+encodeURIComponent(task.id) : ''}`;
 const button = (label, action, kind='', extra='') => `<button type="button" class="${kind}" data-action="${action}" ${extra}>${label}</button>`;
-const parameterButton = (action,id='') => button((action==='execution-parameters'?icon('tune'):'')+'Parameters',action,'case-parameters',
+const parameterButton = (action,id='') => button((action==='execution-parameters'||action==='plan-case-parameters'?icon('tune'):'')+'Parameters',action,'case-parameters',
   'aria-haspopup="dialog" '+(id?'data-id="'+escape(id)+'"':'hidden'));
 const status = value => `<span class="status ${escape(String(value).toLowerCase())}">${escape(value === 'TBD' ? 'Not run / pending' : value)}</span>`;
 const automation = value => {
@@ -57,7 +57,8 @@ async function api(url, method='GET', data, signal) {
 function context() {
   const project = state.projects.find(p=>p.id===state.route[1]);
   if(state.route[0]==='execution'||project&&state.route[2]==='execution'){const view=executionView(),task=view.task?.id===view.active?view.task:null,owner=state.projects.find(p=>p.plans.some(plan=>plan.id===task?.plan_id));return {project:owner||project,task,plan:owner?.plans.find(p=>p.id===task?.plan_id)};}
-  const plan = project?.plans.find(p=>p.id===(['plans','test-plans'].includes(state.route[2])?activePlanFor(project):state.route[3]));
+  const planId=['plans','test-plans'].includes(state.route[2])?activePlanFor(project):state.route[3];
+  const plan=project?.plans.find(p=>p.id===planId);
   const task = plan?.tasks.find(t=>t.id===state.route[5]);
   return {project,plan,task};
 }
@@ -90,8 +91,12 @@ function projectEntryRoute() {
   // A removed Plan should return to the surviving Project's Plan list.
   return savedRoute?.startsWith(base+'/plan/')?base+'/plans':base;
 }
-function projectPicker(selected) {
-  return `<div class="project-heading-picker"><label for="project-search">Project</label><div class="project-picker"><input id="project-search" type="text" role="combobox" aria-expanded="false" aria-controls="project-options" aria-autocomplete="list" value="${escape(selected.name)}" data-selected-name="${escape(selected.name)}" placeholder="Search Projects" aria-label="Search Projects" autocomplete="off"><div class="project-picker-menu" hidden><div id="project-options" class="project-options" role="listbox">${state.projects.map(p=>button(escape(p.name),'choose-project','',`data-project-id="${escape(p.id)}" data-project-name="${escape(p.name.toLowerCase())}" data-no-translate role="option" aria-selected="${p.id===selected.id}"`)).join('')}</div><p id="project-search-empty" class="help" hidden>No matching Projects</p></div></div></div>`;
+function projectPicker(selected,forPlan=false) {
+  const options=state.projects.map(p=>button(
+    forPlan?`<span>${escape(p.name)}</span>`:escape(p.name),'choose-project','',
+    `data-project-id="${escape(p.id)}" data-project-name="${escape(p.name.toLowerCase())}" data-no-translate role="option" aria-selected="${p.id===selected.id}"${forPlan?' tabindex="-1"':''}`
+  )).join('');
+  return `<div class="project-heading-picker"><label for="project-search">Project</label><div class="project-picker"><input id="project-search" type="text" role="combobox" aria-expanded="false" aria-controls="project-options" aria-autocomplete="list" value="${escape(selected.name)}" data-selected-name="${escape(selected.name)}" placeholder="Search Projects" aria-label="Search Projects" autocomplete="off"><div class="project-picker-menu" hidden><div id="project-options" class="project-options" role="listbox">${options}</div><p id="project-search-empty" class="help" hidden>No matching Projects</p></div></div></div>`;
 }
 function drawTree() {
   const {project,plan,task}=context();
@@ -101,9 +106,14 @@ function drawTree() {
   }
   const selected=project||state.projects.find(p=>p.id===localStorage.getItem('bmc-last-project'))||state.projects[0];
   const section=state.route[2]==='execution'?'execution':task?'execution':plan||state.route[2]==='test-plans'?'plans':state.route[2]||'info';
-  const navigationIcons={"Dashboard":"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z","Schedule":"M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3 M14 17h3","Task":"M8 4h12v17H4V4h4 M8 2h8v4H8z M8 12l2 2 5-5","Project:":"M3 7h7l2 2h9v11H3z M3 7V4h7l2 3 M7 13h4 M7 16h8","Plan":"M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h5","Execution":"M6 3v18l14-9z","Report":"M4 3h16v18H4z M8 17v-4 M12 17V9 M16 17v-7","bug":"M8 8h8v8a4 4 0 0 1-8 0z M9 8V5h6v3 M4 10h4 M16 10h4 M3 15h5 M16 15h5 M5 21l4-3 M19 21l-4-3","Repository":"M2 8l10-5 10 5v13H2z M6 21V10h12v11 M6 14h12 M6 17.5h12"};
+  const navigationIcons={"Dashboard":"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z","Schedule":"M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3 M14 17h3","Task":"M8 4h12v17H4V4h4 M8 2h8v4H8z M8 12l2 2 5-5","Project":"M3 7h7l2 2h9v11H3z M3 7V4h7l2 3 M7 13h4 M7 16h8","Plan":"M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h5","Execution":"M6 3v18l14-9z","Report":"M4 3h16v18H4z M8 17v-4 M12 17V9 M16 17v-7","Bug List":"M8 8h8v8a4 4 0 0 1-8 0z M9 8V5h6v3 M4 10h4 M16 10h4 M3 15h5 M16 15h5 M5 21l4-3 M19 21l-4-3","Repository":"M2 8l10-5 10 5v13H2z M6 21V10h12v11 M6 14h12 M6 17.5h12"};
   const navLink=(href,label,current=false)=>`<a href="${href}" aria-label="${escape(label)}" title="${escape(label)}" ${current?'aria-current="page"':''}><span class="sidebar-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${navigationIcons[label]}"/></svg></span><span class="sidebar-label">${label}</span></a>`;
-  const projectLinks=selected?`<div class="sidebar-project-heading">${navLink(path(selected)+'/info','Project:',Boolean(project&&section==='info'))}</div>${[['plans','Plan'],['execution','Execution'],['reports','Report'],['bugs','bug']].map(([id,label])=>navLink(id==='execution'?'#/execution':path(selected)+'/'+id,label,Boolean(id==='execution'?state.route[0]==='execution':project&&section===id))).join('')}`:'<p class="help">Create a Project to get started.</p>';
+  const projectLinks=selected?[
+    ['info','Project'],['plans','Plan'],['execution','Execution'],['reports','Report'],['bugs','Bug List']
+  ].map(([id,label])=>navLink(
+    id==='execution'?'#/execution':path(selected)+'/'+id,label,
+    id==='execution'?state.route[0]==='execution'||section==='execution':Boolean(project&&section===id)
+  )).join(''):'<p class="help">Create a Project to get started.</p>';
   $('#navigation-content').innerHTML=`<nav class="sidebar-navigation" aria-label="Workspace navigation">${navLink('#/dashboard','Dashboard',state.route[0]==='dashboard')}${navLink('#/tasks','Schedule',state.route[0]==='tasks'&&['schedule','my-schedule'].includes(state.managerTab))}${navLink('#/tasks/list','Task',state.route[0]==='tasks'&&['list','my-task','info'].includes(state.managerTab))}${projectLinks}${navLink('#/repository','Repository',state.route[0]==='repository')}</nav>`;
 }
 function openProjectPicker() {
@@ -116,19 +126,42 @@ function closeProjectPicker() {
   $('.project-picker-menu').hidden=true;
   $$('[data-project-name]').forEach(option=>option.hidden=false);$('#project-search-empty').hidden=true;
 }
-// Pointer position controls the rail; navigation clicks retain its current state.
-let sidebarKeyboard=false,sidebarPointerInside=false;
-function collapseSidebar(){
- $('#navigator').classList.remove('sidebar-open');
- if($('#navigator').contains(document.activeElement))$('#workspace').focus({preventScroll:true});
+function bindPlanPickers(header){
+  if(!header)return;
+  // Text inputs match :focus-visible even on a mouse click. Restore the ring on first key use.
+  const search=header.querySelector('#project-search');
+  search.addEventListener('pointerdown',()=>search.classList.add('pointer-focus'));
+  for(const type of ['keydown','blur'])search.addEventListener(type,()=>search.classList.remove('pointer-focus'));
+  // Only truncated labels need a full-name tooltip.
+  header.addEventListener('pointerover',event=>{
+    const label=event.target.closest('[data-project-name],#plan-picker option')?.querySelector('span');
+    if(!label)return;
+    if(label.scrollWidth>label.clientWidth)label.title=label.textContent;
+    else label.removeAttribute('title');
+  });
 }
-document.addEventListener('keydown',event=>{if(event.key==='Tab')sidebarKeyboard=true;},true);
-document.addEventListener('pointerdown',()=>{sidebarKeyboard=false;},true);
-$('#navigator').addEventListener('pointerenter',()=>{sidebarPointerInside=true;$('#navigator').classList.add('sidebar-open');});
-$('#navigator').addEventListener('pointerleave',()=>{sidebarPointerInside=false;collapseSidebar();});
-$('#navigator').addEventListener('focusin',()=>{if(sidebarKeyboard)$('#navigator').classList.add('sidebar-open');});
-$('#navigator').addEventListener('focusout',event=>{if(!sidebarPointerInside&&(!event.relatedTarget||!$('#navigator').contains(event.relatedTarget)))$('#navigator').classList.remove('sidebar-open');});
-$('#navigator').addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();collapseSidebar();}});
+// Pointer position controls the rail; navigation clicks retain its current state.
+const sidebar=$('#navigator'),brand=sidebar.querySelector('.brand');
+function setSidebarOpen(open){
+ sidebar.classList.toggle('sidebar-open',open);
+ brand.setAttribute('aria-expanded',String(open));
+}
+function collapseSidebar(){
+ setSidebarOpen(false);
+ if(sidebar.contains(document.activeElement))$('#workspace').focus({preventScroll:true});
+}
+brand.addEventListener('click',()=>setSidebarOpen(!sidebar.classList.contains('sidebar-open')));
+$('#navigation-content').addEventListener('pointerenter',()=>setSidebarOpen(true));
+sidebar.addEventListener('pointerleave',()=>{
+ if(!sidebar.querySelector(':focus-visible'))collapseSidebar();
+});
+sidebar.addEventListener('focusin',event=>{
+ if(event.target!==brand)setSidebarOpen(true);
+});
+sidebar.addEventListener('focusout',event=>{
+ if(!sidebar.matches(':hover')&&!sidebar.contains(event.relatedTarget))setSidebarOpen(false);
+});
+sidebar.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();collapseSidebar();}});
 document.addEventListener('focusin',event=>{if(event.target.id==='project-search'){openProjectPicker();event.target.select();}});
 document.addEventListener('click',event=>{if(event.target.id==='project-search')openProjectPicker();else if(!event.target.closest('.project-picker'))closeProjectPicker();});
 document.addEventListener('focusout',event=>{if(event.target.closest('.project-picker')&&!event.relatedTarget?.closest('.project-picker'))closeProjectPicker();});
@@ -136,7 +169,13 @@ document.addEventListener('keydown',event=>{
   const picker=event.target.closest('.project-picker');if(!picker)return;
   const options=$$('[data-project-name]').filter(option=>!option.hidden);
   if(event.key==='Escape'){event.preventDefault();$('#project-search').focus();closeProjectPicker();}
-  else if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();openProjectPicker();const current=options.indexOf(document.activeElement);options[(current+(event.key==='ArrowDown'?1:-1)+options.length)%options.length]?.focus();}
+  else if(['ArrowDown','ArrowUp'].includes(event.key)){
+    event.preventDefault();openProjectPicker();
+    if(!options.length)return;
+    const current=options.indexOf(document.activeElement),down=event.key==='ArrowDown';
+    const next=current<0?(down?0:options.length-1):(current+(down?1:-1)+options.length)%options.length;
+    options[next].focus();
+  }
   else if(event.key==='Enter'&&event.target.id==='project-search'){event.preventDefault();options[0]?.click();}
 });
 function sizeGlobalNavigation() {
@@ -196,22 +235,25 @@ function planList(project, readOnly=false) {
     const matrix=`<div class="table-wrap plan-matrix" id="${escape(matrixId)}"><table aria-label="${escape(plan.name)} Matrix"><thead><tr><th scope="col">Case</th>${plan.tasks.map(task=>`<th scope="col"><a href="${path(project,plan,task)}">${escape(task.name)}</a></th>`).join('')}<th scope="col">Final</th></tr></thead><tbody>${summary.rows.map(row=>`<tr><th scope="row">${escape(row.name)}</th>${row.cells.map(cell=>`<td>${matrixStatus(cell)}</td>`).join('')}<td>${matrixStatus(row.final)}</td></tr>`).join('')||`<tr><td colspan="${plan.tasks.length+2}">No Test Cases</td></tr>`}</tbody></table></div>`;
     return `<tr><td><a href="${path(project,plan)}">${escape(plan.name)}</a></td><td>${summary.total}</td><td>${summary.completed}/${summary.total}</td><td>${summary.counts.PASS}</td><td>${summary.counts['C-PASS']}</td><td>${summary.counts.FAIL}</td><td>${summary.counts.Block}</td><td>${summary.counts.NR}</td><td>${button(String(plan.tasks.length),'toggle-plan-matrix','small-button matrix-toggle',`data-id="${escape(plan.id)}" aria-label="${escape(plan.name)} Task Matrix" aria-expanded="${Boolean(expanded)}" aria-controls="${escape(matrixId)}"`)}</td></tr><tr ${expanded?'':'hidden'} class="matrix-row"><td colspan="9">${matrix}</td></tr>`;
   }).join('');
-  return `<div class="table-wrap plan-overview"><table><thead><tr><th>Plan</th><th>Total Cases</th><th>Completion</th><th>PASS</th><th>C-PASS</th><th>FAIL</th><th>Block</th><th>Not Run</th><th data-no-translate>Task</th></tr></thead><tbody>${rows}${!rows?'<tr><td colspan="9">No Test Plans</td></tr>':''}</tbody></table></div>${readOnly?'':`<div class="plan-list-footer">${button('Create','new-plan','primary')}</div>`}`;
+  return `<div class="table-wrap plan-overview"><table><thead><tr><th>Plan</th><th>Total Cases</th><th>Completion</th><th>PASS</th><th>C-PASS</th><th>FAIL</th><th>Block</th><th>Not Run</th><th data-no-translate>Task</th></tr></thead><tbody>${rows}${!rows?'<tr><td colspan="9">No Test Plans</td></tr>':''}</tbody></table></div>${readOnly?'':`<div class="plan-list-footer"><a href="${path(project)}/plans">Open Plans</a></div>`}`;
 }
-function planTabIds(project){
- state.planTabOrders??={};
- if(!state.planTabOrders[project.id]){
-   let saved=[];try{saved=JSON.parse(localStorage.getItem('bmc-plan-tabs-'+project.id)||'[]');}catch{}
-   state.planTabOrders[project.id]=Array.isArray(saved)?[...new Set(saved.filter(id=>typeof id==='string'))]:[];
+// Keep old Plan deep links and saved IDs. A SKU without a Plan has its own selection key.
+function planChoices(project){
+ const skus=project.skus||[],choices=[];
+ for(const sku of skus){
+   const plans=project.plans.filter(p=>p.sku_id===sku.id);
+   if(!plans.length)choices.push({key:'sku:'+sku.id,sku,label:sku.name});
+   for(const plan of plans)choices.push({key:plan.id,sku,plan,label:plans.length===1?sku.name:sku.name+' · '+plan.name+' (conflict)'});
  }
- const ids=state.planTabOrders[project.id].filter(id=>project.plans.some(p=>p.id===id));
- for(const plan of project.plans)if(!ids.includes(plan.id))ids.push(plan.id);
- return state.planTabOrders[project.id]=ids;
+ for(const plan of project.plans){
+   if(!skus.some(s=>s.id===plan.sku_id))choices.push({key:plan.id,plan,label:'Unassigned · '+plan.name});
+ }
+ return choices;
 }
 function selectPlanFor(project,id){
- state.activePlanTabs??={};state.activePlanTabs[project.id]=id;state.inlinePlanId=id;
+ state.activePlanTabs??={};state.activePlanTabs[project.id]=id;
  try{if(id)localStorage.setItem('bmc-plan-active-v1:'+project.id,id);else localStorage.removeItem('bmc-plan-active-v1:'+project.id);}
- catch{toast('Unable to save the selected Plan tab. Check browser storage settings.',true);}
+ catch{toast('Unable to save the selected SKU. Check browser storage settings.',true);}
 }
 function activePlanFor(project){
  if(!project)return null;
@@ -220,27 +262,11 @@ function activePlanFor(project){
    let saved=null;try{saved=localStorage.getItem('bmc-plan-active-v1:'+project.id);}catch{}
    state.activePlanTabs[project.id]=saved;
  }
- const ids=planTabIds(project);let selected=state.activePlanTabs[project.id];
- if(!ids.includes(selected)){selected=ids[0]||null;selectPlanFor(project,selected);}
- state.inlinePlanId=selected;return selected;
-}
-// The options endpoint resolves explicit SKU links and legacy Plan names.
-const skuOptionsByProjects=new WeakMap();
-async function showPlanSku(label,project,plan){
-  const projects=state.projects;
-  try {
-    if(!skuOptionsByProjects.has(projects))skuOptionsByProjects.set(projects,api('/api/tasks/options'));
-    const options=await skuOptionsByProjects.get(projects);
-    if(!label.isConnected)return;
-    const owner=options.projects?.find(item=>item.id===project.id);
-    const skuId=owner?.plans.find(item=>item.id===plan.id)?.sku_id;
-    const sku=owner?.skus.find(item=>item.id===skuId);
-    label.textContent='SKU · '+(sku?.name||sku?.full_name||'—');
-  }catch{
-    skuOptionsByProjects.delete(projects);
-    label.textContent='SKU unavailable';
-  }
-  label.hidden=false;
+ const choices=planChoices(project),saved=state.activePlanTabs[project.id];
+ const choice=choices.find(c=>c.key===saved)||choices.find(c=>c.sku&&'sku:'+c.sku.id===saved)
+   ||choices.find(c=>c.plan)||choices[0];
+ if(saved!==(choice?.key||null))selectPlanFor(project,choice?.key||null);
+ return choice?.plan?.id||null;
 }
 // Keep each workspace's split across redraws and page switches, until reload.
 const previewWidths=new Map();
@@ -267,34 +293,50 @@ function previewCommands(action,panel){
  return [['Show Python Code','code'],['Show Test Step','step']].map(([name,mode])=>
    button(name,action,'',`data-preview-mode="${mode}" aria-controls="${panel}" aria-pressed="false" disabled`));
 }
-function planCommandBar(plan){
-  const dialog='aria-haspopup="dialog"';
-  const groups=[commandGroup('Plan',[
-    button('Add Plan','new-plan','',dialog),
-    button('Edit Plan','edit-plan','',dialog+(!plan||plan.locked?' disabled':''))
-  ])];
-  if(plan)groups.push(
-    commandGroup('Organize',[
-      button('New Folder','new-plan-folder','',dialog),
-      button('Rename Folder','rename-plan-folder','',dialog),
-      button('Sort','resort-plan-folder'),
-      button('Delete','plan-selection-delete','danger',dialog+' disabled')
-    ]),
-    commandGroup('Test Case',[
-      button('Import Case','choose-import-source','',dialog),
-      button('Copy Case','duplicate-case-config','',dialog+' data-configure-case disabled')
-    ]),
-    commandGroup('Version & View',[
-      button('Check Case Version','plan-case-versions','',dialog),
-      ...previewCommands('show-plan-preview','plan-step-preview')
-    ]),
-    commandGroup('History',[
-      button('Plan Activity Log','plan-history','',dialog),
-      button('Case History','plan-case-history','',dialog+' disabled')
-    ])
-  );
-  return caseCommandBar('plan-command-bar',groups);
+Object.assign(icons,{
+ planImport:'M7 9H3v12h18V9h-4 M12 3v13 M8 12l4 4 4-4',
+ logExport:'M7 9H3v12h18V9h-4 M12 16V3 M8 7l4-4 4 4',
+ folderRename:'M9 20H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2M12 17.5l7-7 3 3-7 7-4 1z',
+ caseCopy:'M10 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v2',
+ checkVersion:'M12 21a9 9 0 1 1 8.5-12M21 3v6h-6M8 12l3 3 5-5',
+ caseUpdate:'M3 11A9 9 0 0 1 19 6.5l2 2M21 3v6h-6M21 13a9 9 0 0 1-16 4.5l-2-2M3 21v-6h6'
+});
+function planCommandBar(){
+ const dialog='aria-haspopup="dialog"';
+ const command=(glyph,label,action,extra=dialog,style='')=>button(icon(glyph)+'<span>'+label+'</span>',action,style,extra);
+ const commands=[
+   command('folderPlus','New Folder','new-plan-folder'),
+   command('folderRename','Rename','rename-plan-folder',dialog+' aria-label="Rename Folder"'),
+   command('sort','Sort','resort-plan-folder',''),
+   command('caseCopy','Copy Case','duplicate-case-config',dialog+' data-configure-case disabled'),
+   command('checkVersion','Check Version','plan-case-versions',dialog+' aria-label="Check Case Version"'),
+   command('history','Case History','plan-case-history',dialog+' disabled'),
+   command('trash','Delete','plan-selection-delete',dialog+' disabled','danger')
+ ];
+ return `<div id="plan-command-bar" class="repository-page-controls actions plan-tools">
+    <div class="plan-search-line">${caseSearch('plan-search',planListViewState().planSearch)}
+    ${command('planImport','Import Case','choose-import-source',dialog+' disabled','direct-import')}</div>
+    <div class="plan-actions" role="group" aria-label="Plan commands">${commands.join('')}</div>
+ </div>`;
 }
+// Measure the unwrapped labels, including the live Delete count, before hiding any.
+function fitPlanCommands(bar){
+ const row=bar.querySelector('.plan-actions');
+ row.classList.remove('icons-only');
+ const compact=row.lastElementChild.getBoundingClientRect().right>row.getBoundingClientRect().right+0.1;
+ row.classList.toggle('icons-only',compact);
+ for(const command of row.children){
+   if(compact)command.title=command.getAttribute('aria-label')||command.textContent;
+   else command.removeAttribute('title');
+ }
+ const importer=bar.querySelector('.direct-import');
+ if(importer.querySelector('span').offsetWidth<=1)importer.title=importer.textContent;
+ else importer.removeAttribute('title');
+}
+// Both rows share a width. The search row's height is independent of the labels.
+const planCommandResize=new ResizeObserver(entries=>{
+ for(const {target} of entries)if(target.isConnected)fitPlanCommands(target.parentElement);
+});
 function bindCaseCommandBar(bar){
   if(!bar)return;
   const trigger=bar.querySelector('summary');
@@ -324,15 +366,24 @@ document.addEventListener('keydown',event=>{
   caseToolbarTabbing=true;
   setTimeout(()=>{caseToolbarTabbing=false;},0);
 },true);
-async function planEditorList(project,plan=project.plans.find(p=>p.id===activePlanFor(project))){
- const options=planTabIds(project).map(id=>{
-   const item=project.plans.find(p=>p.id===id);
-   return `<option value="${escape(id)}" ${plan?.id===id?'selected':''} data-no-translate>${escape(item.name)}</option>`;
- }).join('');
- const controls=`<header class="plan-workspace-head"><div class="plan-identity">${projectPicker(project)}
-   <span class="plan-sku" data-plan-sku hidden></span></div>
-   <div class="plan-current"><label for="plan-picker">Plan</label><select id="plan-picker" ${plan?'':'disabled'}>${options}</select></div></header>`;
- return controls+'<section class="plan-inline-editor" aria-label="Plan workspace">'+(plan?await planPage(project,plan):planCommandBar(plan)+empty('No Test Plans','Use Add Plan to create a Plan.'))+'</section>';
+async function planEditorList(project,plan){
+ const choices=planChoices(project);
+ const selected=choices.find(c=>c.key===(plan?.id||state.activePlanTabs?.[project.id]));
+ const options=choices.map(c=>`<option value="${escape(c.key)}" ${c===selected?'selected':''} data-no-translate><span>${escape(c.label)}</span></option>`).join('');
+ const edit=button(icon('edit'),'edit-plan','plan-name-edit','aria-label="Edit Plan" title="Edit Plan" aria-haspopup="dialog" '+(plan?.locked?'disabled':''));
+ const create=selected?.sku?button(icon('plus')+'Create Plan','new-plan','plan-new','aria-haspopup="dialog" data-sku-id="'+escape(selected.sku.id)+'"'):'';
+ const history=button(icon('history')+'<span>Plan Activity Log</span>','plan-history','plan-activity','aria-label="Plan Activity Log" aria-haspopup="dialog"');
+ const controls=`<header class="plan-workspace-head">
+   <h1>Plan</h1>${projectPicker(project,true)}
+   <div class="plan-current"><select id="plan-picker" aria-label="SKU" ${choices.length?'':'disabled'}>
+     <button type="button"><selectedcontent data-no-translate></selectedcontent></button>
+     ${options||'<option>No SKUs</option>'}</select></div>
+   ${plan?`<div class="plan-identity"><strong data-no-translate title="${escape(plan.name)}">${escape(plan.name)}</strong>${edit}</div>${history}`:create}
+ </header>`;
+ const body=plan?await planPage(project,plan):selected?.sku?
+   empty('No Test Plan','Use Create Plan to start a test plan for '+selected.sku.name+'.'):
+   empty('No SKUs yet','Add a SKU in Project Spec before creating a Plan.',`<a href="${path(project)}/info">Open Project Spec</a>`);
+ return controls+'<section class="plan-inline-editor" aria-label="Plan workspace">'+body+'</section>';
 }
 function reportPage(project){
   state.reportExpanded??=new Set();state.reportMatrices??=new Set();
@@ -608,7 +659,8 @@ async function refreshPlanSteps(plan,selected){
  }
  historyButton.disabled=!tc?.repository_id;
  historyButton.dataset.id=tc?.repository_id||'';
- syncPreviewCommands($('#plan-command-bar'),mode,tc?.script_kind==='single');
+ panel.querySelector('.plan-preview-modes').hidden=!tc;
+ syncPreviewCommands(panel,mode,tc?.script_kind==='single');
  if(panel.dataset.caseId===id&&panel.dataset.mode===mode)return;
  panel.dataset.mode=mode;
  panel.dataset.caseId=id;
@@ -625,7 +677,8 @@ async function refreshPlanSteps(plan,selected){
    historyButton.dataset.through=modified||'';
    info.querySelector('time').textContent=TaipeiTime.format(modified);
    const featureId=info.querySelector('[data-feature-id]');
-   featureId.textContent=String(feature??'').trim()||'—';
+   featureId.textContent=String(feature??'').trim();
+   featureId.hidden=!featureId.textContent;
    featureId.title=featureId.textContent;
  };
  showInfo(tc?.source_modified_at,tc?.feature_id);
@@ -735,7 +788,13 @@ function refreshPlanSelection(){
  for(const control of $$('#plan-command-bar [data-action]')){
    const setting=actions[control.dataset.action];
    if(setting){control.disabled=plan.locked||searchingWithoutSelection||setting[0];control.dataset.id=setting[1];}
-   if(control.dataset.action==='plan-selection-delete')control.textContent=selected.size>1?`Delete (${selected.size})`:'Delete';
+   if(control.dataset.action==='plan-selection-delete'){
+     const label=control.querySelector('span'),text=selected.size>1?`Delete (${selected.size})`:'Delete';
+     if(label.textContent!==text){
+       label.textContent=text;
+       fitPlanCommands(control.closest('#plan-command-bar'));
+     }
+   }
  }
 }
 function selectPlanRow(row,event){
@@ -841,9 +900,10 @@ function planCaseTable(plan) {
   }
   const collapsed=query?filter.planSearchCollapse.ids:filter.planCollapsed;
   const caseRow=(c,depth)=>{
-    const label=planCaseLabel(c);
+    const caption=executionCaseName(c);
+    const label=automation(c.automation)+caseListCaption(caption.base,caption);
     const canUpdate=state.planVersionCheck?.planId===plan.id&&state.planVersionCheck.updates.has(c.id);
-    const update=canUpdate?button('Update','update-plan-case','plan-version-update',`aria-haspopup="dialog" data-id="${escape(c.id)}" ${plan.locked?'disabled':''}`):'';
+    const update=canUpdate?button(icon('caseUpdate'),'update-plan-case','plan-version-update',`aria-label="Update" title="Update" aria-haspopup="dialog" data-id="${escape(c.id)}" ${plan.locked?'disabled':''}`):'';
     return `<tr tabindex="0" data-plan-case="${escape(c.id)}" draggable="${!plan.locked}" style="--depth:${depth}"><td><div class="case-selection-label"><strong>${label}</strong>${update}</div></td></tr>`;
   };
   const disclosure=(id,contents)=>contents?
@@ -978,15 +1038,18 @@ async function planPage(project, plan) {
   let contents;
   if(state.panel==='add-repository'){
     state.repository=await api('/api/repository/testcases');state.repositoryFolders=await api('/api/repository/folders');
-    contents=`${planCommandBar(plan)}<div class="toolbar"><h2>Add from Repository</h2>${button('Back to Plan','close-panel')}</div>${repositoryWorkspace(true,plan)}`;
+    contents=`${planCommandBar()}<div class="toolbar"><h2>Add from Repository</h2>${button('Back to Plan','close-panel')}</div>${repositoryWorkspace(true,plan)}`;
   }else{
-    const left=`<div class="repository-page-controls actions plan-tools">${caseSearch('plan-search',state.planSearch)}${planCommandBar(plan)}</div><div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div>`;
+    const left=`${planCommandBar()}<div class="repository-list" id="plan-case-list">${planCaseTable(plan)}</div>`;
     contents=casePreviewLayout('plan-step-layout','plan-step-preview',left,`<div class="plan-step-heading">
     <div class="plan-preview-topline"><small class="plan-case-code"></small><div class="plan-case-info" hidden>
     <time title="Case Version" data-no-translate></time><span data-feature-id data-no-translate></span></div></div>
-    <div class="case-preview-title"><h2></h2>${parameterButton('plan-case-parameters')}</div>
-    <div class="plan-suffix-row" hidden><span class="plan-case-note" data-no-translate></span>
-    ${button(icon('edit')+'<span>Edit Name Suffix</span>','edit-case-note','plan-suffix-edit','aria-label="Edit Name Suffix" title="Edit Name Suffix" aria-haspopup="dialog" data-configure-case disabled')}</div></div><div class="plan-step-scroll"></div>`);
+    <div class="case-preview-title"><h2></h2><span class="plan-suffix-row" hidden><span class="plan-case-note" data-no-translate></span>
+    ${button(icon('edit')+'<span>Edit Name Suffix</span>','edit-case-note','plan-suffix-edit','aria-label="Edit Name Suffix" aria-haspopup="dialog" data-configure-case disabled')}</span></div>
+    <div class="plan-preview-modes" hidden>
+    ${button('Test Step','show-plan-preview','','data-preview-mode="step" aria-pressed="false"')}
+    ${button('Python Code','show-plan-preview','','data-preview-mode="code" aria-pressed="false"')}
+    ${parameterButton('plan-case-parameters')}</div></div><div class="plan-step-scroll"></div>`);
   }
   return (plan.locked?'<div class="notice info">A Task is running. Plan structure and Task scope are locked. Only the running Test Case’s Python file and parameters are locked.</div>':'')+contents;
 }
@@ -1235,7 +1298,6 @@ Object.assign(icons,{
  filter:'M3 5h18M6 12h12M10 19h4',
  down:'M6 9l6 6 6-6',
  tune:'M4 7h4m4 0h8M4 17h8m4 0h4M12.4 7a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 1 1 4.8 0M16.4 17a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 1 1 4.8 0',
- download:'M12 3v12M7 10l5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
  gear:'M10 3h4l.7 2.3 2 .95 2.3-.64 2 3.48-1.7 1.66v2.5L21 15l-2 3.45-2.3-.68-2 1L14 21h-4l-.7-2.23-2-1-2.3.68L3 15l1.7-1.75v-2.5L3 9l2-3.39 2.3.64 2-.95Z M15.3 12a3.3 3.3 0 1 1-6.6 0 3.3 3.3 0 1 1 6.6 0'
 });
 function executionControlsContent(project,plan,task,totalInHeader=false){
@@ -1244,7 +1306,7 @@ function executionControlsContent(project,plan,task,totalInHeader=false){
  const pane='<aside class="execution-log-pane" data-execution-task-id="'+escape(task.id)+'" aria-label="Test log">'+
    '<header><div class="execution-log-title"><h2 data-execution-log-case data-no-translate></h2>'+parameterButton('execution-parameters')+'</div>'+
    '<div class="execution-log-summary"><p class="execution-log-caption"><strong>'+icon('log')+'Test Log</strong> <span data-execution-log-notice></span><span data-execution-verdict data-no-translate></span></p>'+
-   '<button type="button" data-execution-export disabled>'+icon('download')+'Export</button></div></header>'+
+   '<button type="button" data-execution-export disabled>'+icon('logExport')+'Export</button></div></header>'+
    '<div class="execution-log-body"><div class="execution-live-log" data-execution-live tabindex="0" aria-label="Test log events"><table aria-label="Time and event summary"><colgroup><col class="live-time"><col></colgroup><thead class="sr-only"><tr><th scope="col">Time</th><th scope="col">Event summary</th></tr></thead><tbody data-execution-events data-no-translate></tbody></table><p class="help" data-execution-live-empty></p></div>'+
    '<div data-execution-input></div><p class="execution-dialog-error" data-execution-log-error role="alert" hidden></p><button type="button" data-execution-log-retry hidden>Retry</button></div></aside>';
  return '<div class="execution-evidence-layout"><div class="execution-toolbar" role="toolbar" aria-label="Task controls">'+
@@ -1256,6 +1318,7 @@ function executionControlsContent(project,plan,task,totalInHeader=false){
    '<div id="execution-settings-menu" popover="auto" role="group" aria-label="Settings">'+
    button('Scope','execution-scope','',plan.locked?'disabled':'')+
    button('Connection','execution-connection')+
+   button('DUT Config','execution-dut-config','','aria-haspopup="dialog"')+
    button('Report','execution-report-preview','','disabled aria-haspopup="dialog"')+'</div></div>'+
    '<div class="execution-results" role="status" aria-label="Task Results" aria-atomic="true">'+executionResults(task)+'</div>'+
    '</div><div class="execution-case-scroll" tabindex="0" aria-label="Test Cases"><table class="case-list-tree execution-case-table scope-picker scope-list" aria-label="Test Cases"><colgroup><col><col class="execution-time-column"><col class="execution-result-column"></colgroup><tbody>'+executionRows(task,tree)+'</tbody>'+(totalInHeader?'':'<tfoot><tr><th>Total Duration</th><td data-execution-total>'+formatExecutionTime(executionTotal(task))+'</td><td></td></tr></tfoot>')+'</table></div>'+pane+'</div>';
@@ -2701,8 +2764,7 @@ async function draw() {
   if(section==='execution') html=await executionPage();
   else if(section==='tasks') html=await taskManagementPage(); else if(section==='repository') html=await repositoryPage(); else if(section==='settings') html=empty('Choose a Task','Connection settings belong to each Task. Open a Task and select Connection settings.'); else if(section==='project'&&!project || state.route[2]==='plan'&&!plan || state.route[4]==='task'&&!task) html=empty('Workspace not found','This item may have been deleted. Choose an existing Project from the navigator.','<a href="#/dashboard">Go to Projects</a>');
   else if(project&&state.route[2]==='execution') html=await executionPage(project);
-  else if(project&&state.route[2]==='plans') html=await planEditorList(project);
-  else if(project&&state.route[2]==='test-plans') html=await planEditorList(project);
+  else if(project&&['plans','test-plans'].includes(state.route[2])) html=await planEditorList(project,plan);
   else if(project&&state.route[2]==='reports') html=reportPage(project);
   else if(project&&(!state.route[2]||['info','reports','bugs'].includes(state.route[2]))) html=await projectSectionPage(project); else if(task) html=await taskPage(project,plan,task); else if(plan) html=await planEditorList(project,plan); else html=projectPage(project);
   if(task)state.taskInfoPath=TaskManagement.infoLink(task);
@@ -2716,8 +2778,10 @@ async function draw() {
   const paneFocus=oldPane?.contains(document.activeElement)?document.activeElement:null;
   workspace.innerHTML=section==='project' && project && ['info','reports','bugs'].includes(state.route[2]||'info') ? projectPicker(project)+html : html;
   bindCaseCommandBar(workspace.querySelector('.case-command-bar'));
-  const sku=workspace.querySelector('[data-plan-sku]');
-  if(sku&&plan)showPlanSku(sku,project,plan);
+  bindPlanPickers(workspace.querySelector('.plan-workspace-head'));
+  planCommandResize.disconnect();
+  const searchLine=workspace.querySelector('#plan-command-bar .plan-search-line');
+  if(searchLine)planCommandResize.observe(searchLine);
   const newPane=$('.execution-log-pane',workspace);
   if(newPane&&oldPane&&oldPane.dataset.executionTaskId===newPane.dataset.executionTaskId)newPane.replaceWith(oldPane);
   if(previousTask){
@@ -2980,6 +3044,7 @@ async function doAction(action, element) {
       record.document.skus.push({id:crypto.randomUUID(),name:`SKU ${number}`});state.dirty=true;
     }else{
       const sku=record.document.skus.find(s=>s.id===element.dataset.id);if(!sku)return;
+      if(project.plans.some(p=>p.sku_id===sku.id))throw Error('Reassign the Plan before removing its SKU.');
       if(!await confirmDelete('Remove SKU?','Remove this SKU and its specification values from project information?',sku.name))return;
       record.document.skus=record.document.skus.filter(s=>s.id!==sku.id);record.document.categories.forEach(c=>c.items.forEach(i=>delete i.sku_values[sku.id]));state.dirty=true;
     }
@@ -3017,23 +3082,32 @@ async function doAction(action, element) {
       const options=(await api('/api/tasks/options')).projects.find(p=>p.id===project.id);
       const editing=action==='edit-plan',current=editing?options.plans.find(p=>p.id===plan?.id):null;
       if(editing&&(!current||current.locked))throw Error('Plan is unavailable for editing.');
-      const skus=options.skus,form=$('#plan-create-form');
+      const available=options.skus.filter(s=>!options.plans.some(p=>p.id!==current?.id&&p.sku_id===s.id)||s.id===current?.sku_id);
+      const target=available.find(s=>s.id===element.dataset.skuId);
+      if(!editing&&!target)throw Error('Choose an available SKU first. Reload if it has changed.');
+      const form=$('#plan-create-form'),selector=$('#plan-create-sku'),name=$('#plan-create-name');
       form.reset();form.dataset.projectId=project.id;form.dataset.planId=current?.id||'';
       form.dataset.originalSku=current?.sku_id||'';
-      $('#plan-create-title').textContent=editing?'Edit Plan':'Add Plan';
+      form.dataset.skuId=target?.id||'';
+      $('#plan-create-title').textContent=editing?'Edit Plan':'Create Plan';
+      $('#plan-owner').textContent=editing?project.name:project.name+' / '+target.name;
       const submit=form.querySelector('[type=submit]');
       submit.classList.toggle('plan-edit',editing);submit.classList.toggle('plan-create',!editing);
       submit.textContent=editing?'Save':'Create';
-      const selector=$('#plan-create-sku'),name=$('#plan-create-name');
-      selector.replaceChildren(new Option('Choose a SKU',''),...skus.map(sku=>{const option=new Option(sku.full_name,sku.id);option.setAttribute('data-no-translate','');return option;}));
-      const showSku=Boolean(skus.length||current?.sku_id);
-      $('#plan-create-sku-field').hidden=!showSku;selector.disabled=!showSku;
-      if(current?.sku_id&&!skus.some(s=>s.id===current.sku_id))selector.add(new Option(current.sku_id,current.sku_id));
-      if(current)selector.value=current.sku_id||'';
-      selector.required=showSku&&(!current||Boolean(current.sku_id));
-      name.value=current?current.name:skus.length?'':normalizedPlanName(options.name);name.disabled=!current&&Boolean(skus.length);
+      selector.replaceChildren(...available.map(sku=>{
+        const option=new Option(sku.name,sku.id);option.setAttribute('data-no-translate','');return option;
+      }));
+      if(editing&&!available.some(s=>s.id===current.sku_id)){
+        selector.prepend(new Option('Unassigned',current.sku_id||''));
+      }
+      selector.value=current?.sku_id||target?.id||'';
+      $('#plan-create-sku-field').hidden=!editing;
+      selector.disabled=!editing;selector.required=false;
+      form.dataset.originalLabel=selector.selectedOptions[0]?.textContent||'Unassigned';
+      name.value=editing?current.name:normalizedPlanName(target.full_name);
+      name.disabled=false;
       $('#plan-create-error').textContent='';$('#plan-create-dialog').showModal();
-      (skus.length?selector:name).focus();
+      name.focus();if(!editing)name.select();
     }finally{element.disabled=false;}
   }
   else if(action==='cancel-create-plan'){if(!state.creatingPlan){$('#plan-create-dialog').close();state.dirty=false;}}
@@ -3049,7 +3123,7 @@ async function doAction(action, element) {
       state.dirty=false;state.panel=null;await refresh();toast('Project deleted.');
     }finally{element.disabled=false;}
   }
-  else if(['new-project','new-plan','new-task','rename-project','rename-plan','rename-task','new-folder','add-repository','import-python'].includes(action)){if(!discard())return;state.dirty=false;if(action==='new-project'){state.projectCreateMode=null;state.projectImport=null;state.projectImportResult=null;}if(action==='new-project'&&state.route[0]!=='dashboard'){state.nextPanel=action;location.hash='#/dashboard';return;}if(action==='add-repository')state.repositoryAddSearch='';state.panel=action;state.tab='cases';await draw();}
+  else if(['new-project','new-task','rename-project','rename-plan','rename-task','new-folder','add-repository','import-python'].includes(action)){if(!discard())return;state.dirty=false;if(action==='new-project'){state.projectCreateMode=null;state.projectImport=null;state.projectImportResult=null;}if(action==='new-project'&&state.route[0]!=='dashboard'){state.nextPanel=action;location.hash='#/dashboard';return;}if(action==='add-repository')state.repositoryAddSearch='';state.panel=action;state.tab='cases';await draw();}
   else if(action==='select-case'){if(!discard())return;state.generation++;state.dirty=false;state.caseId=element.dataset.id;$$('.case-row').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===state.caseId)));await loadCase();}
   else if(action==='select-result'){state.caseId=element.dataset.id;if(state.route[0]==='execution'||project&&state.route[2]==='execution')executionView(project).cases[task.id]=state.caseId;await draw();}
   else if(action==='report-select'){state.reportSelecting=!state.reportSelecting;state.reportSelection=null;state.reportError='';await draw();}
@@ -3166,6 +3240,7 @@ async function doAction(action, element) {
   }
   else if(action==='execution-report-preview'){const tc=task?.testcases.find(c=>c.id===element.dataset.id);if(!tc)return;if(!closeExecutionDialog())return;await ReportPreview.open({taskId:task.id,caseId:tc.id,taskName:task.name,caseName:tc.tc_name,opener});}
   else if(action==='execution-connection'){await TaskInfoDrawer.open(task.id,'connection');}
+  else if(action==='execution-dut-config'){await TaskInfoDrawer.open(task.id,'dut');}
   else if(['execution-scope','execution-parameters','execution-annotation'].includes(action)){await openExecutionDialog(action.slice(10),element.dataset.id,opener);}
   else if(action==='execution-response'){if(state.prompt&&state.activeTask===task.id){syncExecutionPreview(task,streamActivity?.caseId);$('.execution-log-pane [name=value]')?.focus();}}
   else if(action==='resume'){const current=await api(`/api/tasks/${task.id}/execution`);runTask(task.id,current.testcase_ids,current.execution_token,current.session_id).catch(e=>toast(e.message,true));}
@@ -3235,7 +3310,7 @@ async function submit(form) {
    if(!state.infoEditing)return;
    ProjectInformationUI.capture(state.projectInformation.document);
    const saved=await api(`/api/projects/${project.id}/information`,'PUT',{revision:state.projectInformation.revision,document:state.projectInformation.document});
-   Object.assign(state.projectInformation,saved);state.infoEditing=false;state.dirty=false;await draw();toast('Project information saved.');return;
+   Object.assign(state.projectInformation,saved);state.infoEditing=false;state.dirty=false;await refresh();toast('Project information saved.');return;
  }
  if(form.id==='task-manager-form'){
    const id=form.dataset.taskId;const setup={start_date:values.start_date,end_date:values.end_date,actual_start_date:values.actual_start_date,actual_end_date:values.actual_end_date,notes:values.notes,owner:values.owner,task_status:values.task_status||'New',...TaskManagement.metadataValues(form)};
@@ -3255,7 +3330,6 @@ async function submit(form) {
    if(state.creatingPlan)return;
    const targetProject=state.projects.find(p=>p.id===form.dataset.projectId);
    if(!targetProject)throw Error('Project not found.');
-   if(form.elements.sku_id.required&&!form.elements.sku_id.value)throw Error('Choose a SKU.');
    const name=normalizedPlanName(values.name);
    form.elements.name.value=name;
    if(!name){form.elements.name.focus();throw Error('Enter a name.');}
@@ -3266,10 +3340,17 @@ async function submit(form) {
      let selectedId=form.dataset.planId;
      if(selectedId){
        const sku=values.sku_id||'',url='/api/plans/'+encodeURIComponent(selectedId);
-       if(sku===form.dataset.originalSku)await api(url,'PATCH',{name});
-       else await api(url+'/settings','PATCH',{name,sku_id:sku||null});
+       const payload={name,expected_sku_id:form.dataset.originalSku||null};
+       if(sku!==form.dataset.originalSku){
+         const target=form.elements.sku_id.selectedOptions[0].textContent;
+         const count=targetProject.plans.find(p=>p.id===selectedId)?.tasks.length||0;
+         const impact=count?`${count} linked Task${count===1?'':'s'} will follow this Plan. Existing results will be preserved.`:'All Test Cases and parameters will be preserved.';
+         if(!window.confirm(`Change SKU from ${form.dataset.originalLabel} to ${target}? ${impact}`))return;
+         payload.sku_id=sku;
+       }
+       await api(url+'/settings','PATCH',payload);
      }else{
-       const created=await api('/api/create_plan','POST',{project:targetProject.name,plan_name:name,sku_id:values.sku_id||null});
+       const created=await api('/api/create_plan','POST',{project:targetProject.name,plan_name:name,sku_id:form.dataset.skuId});
        selectedId=created.plan_id;state.caseId=null;state.definition=null;state.importSource=null;state.planSearch='';
      }
      selectPlanFor(targetProject,selectedId);
@@ -3282,7 +3363,6 @@ async function submit(form) {
  }else if(form.id==='name-form'){
    const name=values.name.trim();if(!name)throw Error('Enter a name.');const type=form.dataset.type;
    if(type==='new-project'){await api('/api/create_project','POST',{project:name});await refresh(false);state.dirty=false;state.panel=null;location.hash=path(state.projects.find(p=>p.name===name));}
-   else if(type==='new-plan'){const result=await api('/api/create_plan','POST',{project:project.name,plan_name:name});await refresh(false);state.dirty=false;state.panel=null;location.hash=path(project,{id:result.plan_id});}
    else if(type==='new-task'){const result=await api('/api/tasks','POST',{plan_id:plan.id,name});await refresh(false);state.dirty=false;state.panel=null;location.hash=path(project,plan,{id:result.id});}
    else if(type==='new-folder'){await api(`/api/plans/${plan.id}/folders`,'POST',{name});state.dirty=false;state.panel=null;await refresh();}
    else{await api(type==='rename-project'?'/api/rename_project':type==='rename-plan'?`/api/plans/${plan.id}`:`/api/tasks/${task.id}`,type==='rename-project'?'POST':'PATCH',type==='rename-project'?{old_name:project.name,new_name:name}:{name});state.panel=null;state.dirty=false;await refresh();}toast('Saved.');
@@ -3421,8 +3501,6 @@ document.addEventListener('input',event=>{
  if(el.dataset.scope){el.checked?state.scope.add(el.dataset.scope):state.scope.delete(el.dataset.scope);$('#scope-count').textContent=state.scope.size+' selected';state.dirty=true;}
 });
 $('#plan-create-sku').addEventListener('change',event=>{
-  const selector=event.target,name=$('#plan-create-name');
-  if(!selector.form.dataset.planId){name.disabled=!selector.value;name.value=selector.value?normalizedPlanName(selector.selectedOptions[0].textContent):'';}
   $('#plan-create-error').textContent='';state.dirty=true;
 });
 
@@ -3652,7 +3730,7 @@ async function closeImportWorkspace(imported=false){
  dialog?.close();dialog?.remove();
  if(imported||committed)await draw();
  if(context().plan?.id!==planId||state.importSource)return;
- $('#plan-command-bar > summary')?.focus({preventScroll:true});
+ ($('#plan-command-bar [data-action="choose-import-source"]:enabled')||$('#plan-command-bar button:enabled'))?.focus({preventScroll:true});
  const list=$('#plan-case-list>.repository-scroll');
  // The main list gets its final height in the next animation frame.
  if(list)requestAnimationFrame(()=>{if(imported)planRows().find(row=>row.dataset.planFolder===state.importTargetId)?.scrollIntoView({block:'start'});else list.scrollTop=scrollTop||0;});
@@ -3752,11 +3830,14 @@ function markDestinations(selector,resolve){$$(selector).forEach(node=>{if(resol
 document.addEventListener('change',async event=>{
  const selector=event.target;if(selector.id!=='plan-picker')return;
  const {project,plan}=context();
- if(!discard()){selector.value=plan.id;return;}
- selectPlanFor(project,selector.value);
+ if(!discard()){selector.value=plan?.id||state.activePlanTabs[project.id];return;}
+ const choice=planChoices(project).find(c=>c.key===selector.value);
+ if(!choice)return;
+ selectPlanFor(project,choice.key);
+ state.planStepFocus=null;
  state.caseId=null;state.definition=null;state.planSearch='';state.planCollapsed=new Set();state.planFolder=null;
  state.importSource=null;state.panel=null;state.dirty=false;state.tab='cases';
- if(state.route[2]==='plan'){location.hash=path(project,{id:selector.value});return;}
+ if(state.route[2]==='plan'){location.hash=choice.plan?path(project,choice.plan):path(project)+'/plans';return;}
  try{await draw();$('#plan-picker')?.focus();}catch(error){toast(error.message,true);}
 });
 document.addEventListener('dragstart',event=>{

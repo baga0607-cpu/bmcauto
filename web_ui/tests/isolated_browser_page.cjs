@@ -52,4 +52,15 @@ async function isolatedBrowserPage(t) {
   return page;
 }
 
-module.exports = {isolatedBrowserPage};
+async function saveProjectSkus(page, name, skus=[{id:'a',name:'Board A'},{id:'b',name:'Board B'}]){
+  const {projects}=await (await page.request.get('/api/projects')).json();
+  const project=projects.find(p=>p.name===name);
+  const url='/api/projects/'+project.id+'/information';
+  const {revision,document}=await (await page.request.get(url)).json();
+  document.skus=skus;
+  const response=await page.request.put(url,{data:{revision,document}});
+  if(!response.ok())throw Error(await response.text());
+  return project.id;
+}
+
+module.exports = {isolatedBrowserPage,saveProjectSkus};

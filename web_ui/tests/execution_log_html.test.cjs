@@ -43,6 +43,11 @@ test('exported HTML pages and expands exact log evidence offline', async () => {
     page.on('pageerror', error => errors.push(error.message));
     page.on('request', request => { if (/^https?:/i.test(request.url())) external.push(request.url()); });
     await page.goto(pathToFileURL(filename).href);
+    await page.keyboard.press('Tab');
+    assert.ok(await page.locator(':focus-visible').first().evaluate(el=>{
+      const s=getComputedStyle(el);
+      return s.outlineStyle==='solid'&&parseFloat(s.outlineWidth)+parseFloat(s.outlineOffset)<=0;
+    }));
     assert.equal(await page.locator('h1').textContent(), caseName);
     assert.ok((await page.title()).includes(taskName));
     assert.deepEqual(await page.locator('nav button,nav input,nav select').evaluateAll(els => els.map(el => el.id)),

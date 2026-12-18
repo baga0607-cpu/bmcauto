@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {isolatedBrowserPage}=require('./isolated_browser_page.cjs');
+const {isolatedBrowserPage,saveProjectSkus}=require('./isolated_browser_page.cjs');
 
 test('Execution checkbox picker preserves selection, preview and exact Run scope',async t=>{
   const page=await isolatedBrowserPage(t);page.setDefaultTimeout(5000);
@@ -9,7 +9,8 @@ test('Execution checkbox picker preserves selection, preview and exact Run scope
     const r=await page.request.post(url,{data});assert.ok(r.ok(),await r.text());return r.json();
   }
   await post('/api/create_project',{project:'Execution Picker'});
-  const {plan_id}=await post('/api/create_plan',{project:'Execution Picker',plan_name:'Plan'});
+  await saveProjectSkus(page,'Execution Picker');
+  const {plan_id}=await post('/api/create_plan',{project:'Execution Picker',sku_id:'a',plan_name:'Plan'});
   const folder=await post('/api/plans/'+plan_id+'/folders',{name:'Redfish'});
   const cases=[];
   for(const name of ['A','B']){
@@ -17,7 +18,7 @@ test('Execution checkbox picker preserves selection, preview and exact Run scope
     const copied=await post('/api/plans/'+plan_id+'/import-cases',{kind:'case',source_type:'repository',case_ids:[repo.id],target_folder_id:folder.id});
     cases.push(copied.added[0].id);
   }
-  const task=await post('/api/tasks',{plan_id,name:'Picker Task',setup:{start_date:'2026-12-10',end_date:'2026-12-10'}});
+  const task=await post('/api/tasks',{plan_id,sku_id:'a',name:'Picker Task',setup:{start_date:'2026-12-10',end_date:'2026-12-10'}});
   await post('/api/tasks/'+task.id+'/testcases/import',{testcases:cases});
   const settings=await page.request.put('/api/tasks/'+task.id+'/settings',{data:{host:'https://example.invalid',username:'test',password:'test'}});
   assert.ok(settings.ok(),await settings.text());
@@ -87,7 +88,7 @@ test('Execution checkbox picker preserves selection, preview and exact Run scope
   await rowB.locator('td').first().click({position:{x:320,y:10}});
   await page.locator('#execution-filter').focus();
   assert.equal(await rowB.getAttribute('aria-current'),'true');
-  assert.equal(await color(b),'rgb(232, 239, 252)');
+  assert.equal(await color(b),'rgb(198, 225, 245)');
   const captionWeight=row=>row.locator('.plan-case-caption').evaluate(el=>getComputedStyle(el).fontWeight);
   assert.equal(await captionWeight(rowB),'600');
   assert.equal(await captionWeight(rowA),'400');

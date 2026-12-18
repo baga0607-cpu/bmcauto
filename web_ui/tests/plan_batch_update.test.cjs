@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {isolatedBrowserPage} = require('./isolated_browser_page.cjs');
+const {isolatedBrowserPage,saveProjectSkus} = require('./isolated_browser_page.cjs');
 
 test('Check Version previews selected Plan cases, updates them together and links each adopted revision', async t => {
   const page = await isolatedBrowserPage(t);
@@ -13,7 +13,8 @@ test('Check Version previews selected Plan cases, updates them together and link
   }
   const project = 'Synthetic';
   await request('post','/api/create_project',{project});
-  const {plan_id} = await request('post','/api/create_plan',{project,plan_name:'Synthetic_Plan'});
+  await saveProjectSkus(page,project);
+  const {plan_id} = await request('post','/api/create_plan',{project,sku_id:'a',plan_name:'Synthetic_Plan'});
   const projects = await request('get','/api/projects');
   const projectId = projects.projects.find(p => p.name===project).id;
   const plan = '/api/plans/'+plan_id;
@@ -33,7 +34,6 @@ test('Check Version previews selected Plan cases, updates them together and link
     nameById.set(tc.id,name);
   }
   await page.goto('/#/project/'+projectId+'/plans');
-  await page.locator('.plan-tools summary').click();
   await page.locator('[data-action=plan-case-versions]').click();
   const dialog = page.locator('dialog[open]').last();
   const all = dialog.locator('[data-version-select-all]');
@@ -71,7 +71,6 @@ test('Check Version previews selected Plan cases, updates them together and link
   ]);
   assert.ok(response.ok(),await response.text());
   await page.waitForFunction(bar=>!bar.isConnected,previousBar);
-  await page.locator('#plan-command-bar summary').hover();
   await page.locator('[data-action=plan-history]').click();
   const rows = page.locator('dialog[open] tbody tr').filter({hasText:'Update Test Case'});
   await rows.first().waitFor();

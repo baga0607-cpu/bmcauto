@@ -45,10 +45,12 @@ async function checkCommands(page, view, roles, selector='.dialog-commands > but
         }
         return {
           palette:[hex(s.backgroundColor),hex(s.color),hex(s.borderTopColor),s.opacity],
+          inset:s.outlineStyle==='solid'&&parseFloat(s.outlineWidth)+parseFloat(s.outlineOffset)<=0,
           size:[el.offsetWidth,el.offsetHeight,s.transform], hovered:el.matches(':hover')
         };
       });
       assert.equal(sample.hovered,over,label+' '+state);
+      if(state==='focus'&&!disabled)assert.ok(sample.inset,label+' focus must fit inside the button');
       if(state==='rest')restingSize=sample.size;
       else assert.deepEqual(sample.size,restingSize,label+' '+state);
       const actual=sample.palette;

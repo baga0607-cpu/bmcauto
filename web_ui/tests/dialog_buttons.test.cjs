@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {isolatedBrowserPage} = require('./isolated_browser_page.cjs');
+const {isolatedBrowserPage,saveProjectSkus} = require('./isolated_browser_page.cjs');
 
 test('dialog commands keep page styles isolated and preserve safe keyboard order', async t => {
   const page = await isolatedBrowserPage(t);
@@ -58,7 +58,8 @@ test('dialog commands keep page styles isolated and preserve safe keyboard order
     return response.json();
   };
   await post('/api/create_project',{project:'Dialogs'});
-  const {plan_id} = await post('/api/create_plan',{project:'Dialogs',plan_name:'Dialog Plan'});
+  await saveProjectSkus(page,'Dialogs');
+  const {plan_id} = await post('/api/create_plan',{project:'Dialogs',sku_id:'a',plan_name:'Dialog Plan'});
   const projects = await (await page.request.get('/api/projects')).json();
   const project = projects.projects.find(p => p.name === 'Dialogs');
   const source = 'TEST_CASE = {"name":"Case A","modified_at":"2026-12-01T00:00:00+08:00"}\ndef execute(client, context=None): pass\n';
@@ -66,7 +67,6 @@ test('dialog commands keep page styles isolated and preserve safe keyboard order
   await post('/api/plans/'+plan_id+'/repository/testcases',{repository_id:repo.id});
   await page.goto('/#/project/'+project.id+'/plans');
   await page.locator('[data-plan-folder=""] .repository-folder-name').click();
-  await page.locator('#plan-command-bar summary').hover();
   await page.locator('[data-action=choose-import-source]').click();
   const workspace = page.locator('#plan-import-workspace-dialog');
   await workspace.locator('[data-import-kind=case] input').first().check();
@@ -114,7 +114,8 @@ test('Check Version and Case History use the same neutral Close hover', async t 
     return response.json();
   };
   await post('/api/create_project',{project:'Hover'});
-  const {plan_id} = await post('/api/create_plan',{project:'Hover',plan_name:'Hover plan'});
+  await saveProjectSkus(page,'Hover');
+  const {plan_id} = await post('/api/create_plan',{project:'Hover',sku_id:'a',plan_name:'Hover plan'});
   const repo = await post('/api/repository/testcases',{
     source:'TEST_CASE = {"name":"Hover case","modified_at":"2026-12-01T00:00:00+08:00"}\ndef execute(client, context=None): pass\n'
   });
@@ -133,11 +134,9 @@ test('Check Version and Case History use the same neutral Close hover', async t 
     expected[location]=['rgb(69, 100, 137)','rgb(255, 255, 255)'];
     await close.click();
   }
-  await page.locator('.plan-tools summary').click();
   await page.locator('[data-action=plan-case-versions]').click();
   await inspect('Plan Check Version');
   await page.locator('[data-plan-case]').first().click();
-  await page.locator('#plan-command-bar summary').hover();
   await page.locator('[data-action=plan-case-history]').click();
   await inspect('Plan Case History');
   await page.goto('/#/repository');

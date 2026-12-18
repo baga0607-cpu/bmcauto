@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {isolatedBrowserPage} = require('./isolated_browser_page.cjs');
+const {isolatedBrowserPage,saveProjectSkus} = require('./isolated_browser_page.cjs');
 
 test('Import picker copies checked structure and separates disclosure from selection', async t => {
   const page = await isolatedBrowserPage(t);
@@ -13,8 +13,9 @@ test('Import picker copies checked structure and separates disclosure from selec
     return response.json();
   }
   await post('/api/create_project', {project:'Picker'});
-  const {plan_id} = await post('/api/create_plan', {project:'Picker',plan_name:'Target'});
-  const otherPlan = await post('/api/create_plan', {project:'Picker',plan_name:'Source'});
+  await saveProjectSkus(page,'Picker');
+  const {plan_id} = await post('/api/create_plan', {project:'Picker',sku_id:'a',plan_name:'Target'});
+  const otherPlan = await post('/api/create_plan', {project:'Picker',sku_id:'b',plan_name:'Source'});
   const {projects} = await (await page.request.get('/api/projects')).json();
   const folder = await post('/api/repository/folders', {name:'Redfish'});
   const cases = [];
@@ -27,7 +28,6 @@ test('Import picker copies checked structure and separates disclosure from selec
   await page.goto('/#/project/'+projects[0].id+'/plan/'+plan_id);
   await page.locator('[data-plan-folder=""] .repository-folder-name').click();
   const entry = page.locator('[data-action="choose-import-source"]');
-  if (!await entry.isVisible()) await page.locator('.plan-manage summary').click();
   const background = await page.locator('#plan-case-list').elementHandle();
   const backgroundMarkup = await background.evaluate(el=>el.outerHTML);
   await page.route('**/api/repository/testcases', route=>route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'Source unavailable'})}));
@@ -39,7 +39,6 @@ test('Import picker copies checked structure and separates disclosure from selec
   await dialog.locator('[data-action="close-import-source"]').click();
   assert.equal(await background.evaluate(el=>el.isConnected), true, 'Cancel preserves Plan DOM');
   await page.unroute('**/api/repository/testcases');
-  if (!await entry.isVisible()) await page.locator('.plan-manage summary').click();
   await entry.click();
   await dialog.locator('#import-workspace-source').waitFor();
   assert.equal(await background.evaluate(el=>el.isConnected), true, 'Opening Import preserves the Plan DOM');

@@ -13,6 +13,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from models import Project, ProjectInformation
 from plan_state import request_session
+from task_management import project_sku_links
 
 TEMPLATE = json.loads(Path(__file__).with_name('project_information_template.json').read_text(encoding='utf-8'))
 METADATA = ('product_name', 'author', 'document_title', 'document_version', 'description')
@@ -166,6 +167,11 @@ def register(app, runtime):
             if data['revision'] != (record.revision if record else 0):
                 return jsonify(error='Project information changed. Reload before saving.'), 409
             document = validate_document(data.get('document'))
+            if record:
+                previous = {sku['id'] for sku in json.loads(record.document).get('skus', [])}
+                removed = previous - {sku['id'] for sku in document['skus']}
+                if removed and any(link.sku_id in removed for link in project_sku_links(session, project_id)):
+                    return jsonify(error='Reassign the Plan before removing its SKU.'), 409
             encoded = json.dumps(document, ensure_ascii=False)
             if len(encoded.encode('utf-8')) > 2_000_000:
                 return jsonify(error='Project information exceeds 2 MB.'), 400

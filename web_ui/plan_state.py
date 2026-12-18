@@ -881,6 +881,11 @@ def install_routes(app, runtime):
         if request.method=='GET': return jsonify(te.normalize(task.environment_config))
         settings=te.save(task,data,s); s.commit(); return jsonify(settings)
 
+    @route('/api/tasks/<task_id>/dut-config',['GET','POST'])
+    def task_dut_config(s, data, task_id):
+        from dut_config import read_or_capture
+        return jsonify(read_or_capture(s, task_id, request.method, request.args.get('capture'), data))
+
     @route('/api/tasks/<task_id>/execution/start',['POST'])
     def current_start(s,data,task_id):
         require(s,Task,task_id)

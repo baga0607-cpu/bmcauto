@@ -190,6 +190,15 @@ class Task(Base):
     execution_stop_requested = Column(Boolean, nullable=False, default=False)
 
 
+class DutCapture(Base):
+    __tablename__ = 'task_dut_captures'
+    id = Column(Integer, primary_key=True)
+    task_id = Column(String(100), ForeignKey('tasks.id', ondelete='CASCADE'), nullable=False, index=True)
+    captured_at = Column(String(40), nullable=False)
+    targets = Column(JSON, nullable=False)
+    inventory = Column(JSON, nullable=False)
+
+
 class TaskTestCase(Base):
     __tablename__ = 'task_testcases'
     __table_args__ = (UniqueConstraint('task_id', 'testcase_id', name='uq_task_scope'),

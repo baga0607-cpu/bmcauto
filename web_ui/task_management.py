@@ -141,15 +141,14 @@ def task_list(session, status=None):
     for (task_id,) in session.query(TaskTestCase.task_id):
         counts[task_id] = counts.get(task_id, 0) + 1
     locked = {task.plan_id for task, _, _ in rows if task.execution_active}
-    issued = {r.task_id: r for r in session.query(TaskNameReservation)}
     labels = {p.id: {s['id']: s['full_name'] for s in skus_for(session, p)} for p in session.query(Project)}
     result = []
     for task, plan, project in rows:
-        identity = issued.get(task.id)
+        # Issued names retain their original SKU. The live Task follows its Plan.
+        sku_id = plan_sku(session, plan)
         result.append(dict(id=task.id, name=task.name, task_type='Test',
                            project_id=project.id, project_name=project.name,
-                           sku_id=identity.sku_id if identity else plan_sku(session, plan),
-                           sku_name=labels.get(project.id, {}).get(identity.sku_id if identity else plan_sku(session, plan), identity.sku_name if identity else ''),
+                           sku_id=sku_id, sku_name=labels[project.id].get(sku_id, ''),
                            plan_id=plan.id, plan_name=plan.name,
                            setup=display_setup(task.task_metadata),
                            execution_active=bool(task.execution_active), locked=plan.id in locked,
@@ -180,28 +179,29 @@ def skus_for(session, project):
 
 def plan_sku(session, plan):
     link = session.get(PlanSKU, plan.id)
-    if link:
-        return link.sku_id
-    project = require(session, Project, plan.project_id)
-    # Only unambiguous exact historical names may be inferred. Custom names need an explicit association.
-    matches = [s['id'] for s in skus_for(session, project)
-               if plan.name.casefold() in (s['name'].casefold(), s['full_name'].casefold())]
-    return matches[0] if len(matches) == 1 else None
+    return link.sku_id if link else None
+
+
+def project_sku_links(session, project_id):
+    # SKU IDs such as workbook column D are local to a Project.
+    return session.query(PlanSKU).join(ProjectPlan, PlanSKU.plan_id == ProjectPlan.id).filter(
+        ProjectPlan.project_id == project_id)
 
 
 def bind_plan_sku(session, plan, sku_id):
+    # BEGIN IMMEDIATE serializes this check with creation, edits and SKU removal.
     project = require(session, Project, plan.project_id)
-    skus = skus_for(session, project)
-    if skus and not any(s['id'] == sku_id for s in skus):
-        raise StateError('Choose a SKU from this Project.')
-    if not skus and sku_id:
-        raise StateError('This Project has no SKUs.')
-    if sku_id:
-        link = session.get(PlanSKU, plan.id)
-        if link:
-            link.sku_id = sku_id
-        else:
-            session.add(PlanSKU(plan_id=plan.id, sku_id=sku_id))
+    if not sku_id or not any(s['id'] == sku_id for s in skus_for(session, project)):
+        raise StateError('Choose a saved SKU from this Project.')
+    occupied = project_sku_links(session, project.id).filter(
+        PlanSKU.sku_id == sku_id, PlanSKU.plan_id != plan.id).first()
+    if occupied:
+        raise StateError('This SKU already has a Plan. Choose another SKU.', 409)
+    link = session.get(PlanSKU, plan.id)
+    if link:
+        link.sku_id = sku_id
+    else:
+        session.add(PlanSKU(plan_id=plan.id, sku_id=sku_id))
 
 
 def options(session):
@@ -385,10 +385,9 @@ def manage(session, task_id, data):
         unlocked(session, task.plan_id)
     if 'name' in data:
         immutable_name(task, data['name'])
-    identity = session.get(TaskNameReservation, task_id)
     fixed = dict(task_type='Plan' if planning else 'Test',
                  project_id=task.project_id if planning else require(session, ProjectPlan, task.plan_id).project_id,
-                 sku_id=identity.sku_id if identity else (task.sku_id if planning else plan_sku(session, require(session, ProjectPlan, task.plan_id))),
+                 sku_id=task.sku_id if planning else plan_sku(session, require(session, ProjectPlan, task.plan_id)),
                  plan_id=None if planning else task.plan_id)
     for key, value in fixed.items():
         if key in data and (data[key] or None) != value:
@@ -528,14 +527,9 @@ def register(app, runtime):
     from flask import request, jsonify
     from plan_state import request_session
 
-    # Additive adoption of unambiguous historical SKU Plans; customized unknown names remain unassigned.
+    # Never infer a binding from a display name, including at startup.
     with runtime['DbSession']() as session:
         changes = ensure_global_names(session)
-        for plan in session.query(ProjectPlan):
-            if session.get(PlanSKU, plan.id) is None:
-                sku_id = plan_sku(session, plan)
-                if sku_id:
-                    session.add(PlanSKU(plan_id=plan.id, sku_id=sku_id))
         session.commit()
     if changes:
         from pathlib import Path

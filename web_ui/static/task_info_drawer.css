@@ -35,6 +35,26 @@ dialog.task-info-drawer::backdrop { background: rgba(10,24,44,.45); }
 #task-drawer-content table { table-layout:auto; width:100%; }
 #task-drawer-content th, #task-drawer-content td { padding:8px 6px; overflow-wrap:anywhere; }
 #task-drawer-content .task-history .table-wrap { overflow:auto; }
+dialog.task-info-drawer[open]:has(.dut-config) {
+  width:min(940px,calc(100vw - 24px)); max-width:calc(100vw - 24px);
+}
+dialog.task-info-drawer.task-connection-dialog[open]:has(.dut-config) { width:min(790px,calc(100vw - 24px)); }
+.dut-config .dut-actions { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+.dut-config .dut-actions select { flex:1 1 230px; }
+.dut-config [role=alert] { color:var(--danger,#b42318); overflow-wrap:anywhere; }
+.dut-config .help { overflow-wrap:anywhere; }
+.dut-config details { border-bottom:1px solid var(--line); }
+.dut-config summary { padding:9px 6px; color:var(--primary,#00549e); cursor:pointer; font-weight:600; }
+.dut-config summary:hover { color:white; background:var(--primary,#00549e); }
+.dut-config summary:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
+.dut-config .dut-warning { margin:10px 0; border-left:3px solid #ed7800; padding-left:6px; }
+#task-drawer-content .dut-config table { table-layout:fixed; font-size:13px; }
+#task-drawer-content .dut-config :is(td,th) { white-space:pre-wrap; text-align:left; vertical-align:top; line-height:1.45; }
+.dut-config th:first-child { width:32%; }
+.dut-config thead th:last-child { width:25%; }
+.dut-config tbody th { position:static; font-weight:500; background:transparent; }
+.dut-config details td { font-family:monospace; }
+.task-info-drawer footer [hidden] { display:none; }
 .task-drawer-history { margin-top:20px; }
 .task-drawer-heading > div { flex:1; min-width:0; }
 #task-drawer-content:is([data-page=overview],[data-page=connection]) { --field-columns:150px minmax(0,1fr); --field-column-gap:12px; }
@@ -140,7 +160,6 @@ dialog.task-info-drawer[open]:not(.task-connection-dialog), dialog.execution-dia
 #task-drawer-content .connection-group { margin:0 0 16px; padding:0; border:0; background:transparent; }
 #task-drawer-content .connection-group > summary { cursor:pointer; font-size:15px; font-weight:var(--weight-semibold); padding:4px 8px; background:var(--info-bg); border-bottom:1px solid var(--line); margin-bottom:8px; }
 #task-drawer-content .connection-group > summary:hover { color:var(--accent); }
-#task-drawer-content .connection-group > summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 
 #task-drawer-content .connection-ports{grid-column:1/-1;min-width:0;margin-top:6px}
 #task-drawer-content .connection-lan-row{display:grid;grid-template-columns:156px minmax(0,1fr) minmax(0,calc((100% - 174px)/2 - 36px)) 36px;column-gap:6px;align-items:center;margin-bottom:7.5px}

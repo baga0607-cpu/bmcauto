@@ -121,13 +121,15 @@ Compact labelled controls, searchable lists and progressive detail define the vi
 
 **深色代表操作、淺色代表資訊、白色承載內容。**
 
+工作台各頁、側欄、對話框、浮窗及新匯出的獨立 HTML 報告和 Test Log 都把焦點框畫在元件邊界內。工作台使用 2px 內框，保留鍵盤焦點提示。緊貼分欄邊界的搜尋欄聚焦後四邊完整，按鈕與勾選框使用對比色，元件尺寸不變。
+
 | 角色 | 桌面亮色 | 用法 |
 | --- | --- | --- |
 | 操作 | 藏青 `#456489` | 主要操作採藏青底白字。次要操作以藏青色文字或框線標示。 |
 | 資訊 | 淡藏青 `#E9ECF1` | 表頭、分組標題、摘要、版本與計數資訊。色值來自藏青色 12% 與白色 88%。 |
 | 內容 | 白色 `#FFFFFF` | 工作區、表格資料、測項清單、預覽、Log 與表單。 |
 
-Dashboard 與 Task 使用淡藏青表頭，Project 與 Connection 用於分區標題，測項庫及 Plan 用於 Toolbar 分組與版本資訊，Scope 與 Import 用於選取數量。Report 以淡藏青區隔展開的 Plan 摘要、報告摘要與表頭。特定操作、選取狀態、測試判定、警示及深色模式沿用各自的語意配色。
+Dashboard 與 Task 使用淡藏青表頭，Project 與 Connection 用於分區標題，測項庫用於 Toolbar 分組與版本資訊，Scope 與 Import 用於選取數量。Report 以淡藏青區隔展開的 Plan 摘要、報告摘要與表頭。特定操作、選取狀態、測試判定、警示及深色模式沿用各自的語意配色。
 
 Action Ink identifies text actions and links. Workbench Blue marks focus and filled primary controls. Selection Wash identifies selected navigation, the active case, running status and informational surfaces.
 
@@ -151,11 +153,11 @@ Headline identifies pages, title identifies sections and label identifies editab
 
 | 亮色介面文字 | 色碼 | 用途 |
 | --- | --- | --- |
-| 標題 | `#1E3652` | 頁面、視窗與預覽標題 |
+| 標題 | `#1E3652` | 頁面、視窗與預覽標題。Plan、Execution 頁首使用 `#102A43` |
 | 主要文字 | `#203448` | 測項名稱、資料夾、表格內容、選單項目 |
 | 次要文字 | `#4E6475` | 測項編號、欄位說明、Project 群組 |
 | 輔助資訊 | `#5F7286` | 修改時間、耗時、Log 時間 |
-| 操作文字 | `#456489` | Settings、Parameters、Export 等文字按鈕 |
+| 操作文字 | `#456489` | 一般文字按鈕。Plan、Execution 主頁使用 `#004280` |
 
 一般測項、時間和說明用 400。下拉選單選項用 500。標題、資料夾、按鈕、群組名稱、正在預覽的測項名稱和統計數字用 600。700 留給 Final Result 等重要結果。取消 650。預覽標題內連續顯示的編號和名稱共用標題樣式。列表中的編號維持 400。
 
@@ -179,23 +181,44 @@ Controls, split panes, notices and overlays share the control radius. Status bad
 
 ## Components
 
-### Plan 與 Repository 工作區（2026-12-14）
+### BMCAgent 主側欄、Plan 與 Execution 配色（2026-12-16）
 
-兩頁 Toolbar 右側與資料夾共用 16 × 16 px 的實心三角形。收合時朝右，展開時朝下。窄欄保留右側三角形。
+主側欄採深藍底（#00335F），BMCAgent 以白色 B 和橘色電路節點為標誌。點擊標誌可切換展開與收合。滑鼠進入導覽區或鍵盤聚焦連結時，側欄從 58px 覆蓋展開至 192px，顯示品牌與入口名稱，保留工作區位置。Esc 可收合。一般連結移入採中藍底（#1567A6），目前入口維持橘底白字、加粗圖示與 aria-current。
 
-兩頁使用白底、搜尋框與 Toolbar。工具列命令不顯示滑鼠停留提示。浮動選單各組等寬，左緣對齊測項樹，最多 800 px，右側至少留 16 px。兩顆預覽按鈕名稱固定，重複點選維持該檢視。無可預覽測項時停用。
+Plan 亮色模式使用研華藍（#004280）及深藍標題（#102A43）。一般操作與 Parameters 白底藍字，移入時藍底白字。Create Plan、Import Case 藍底白字，移入時白底藍框藍字。Delete 用紅色（#AE2838）反色。鍵盤焦點顯示內框。停用操作維持灰色。
 
-| 群組 | Plan | Repository |
-| --- | --- | --- |
-| Plan | Add Plan、Edit Plan | 無此群組 |
-| Organize | New Folder、Rename Folder、Sort、Delete | New Folder、Rename Folder、Sort、Delete |
-| Test Case | Import Case、Copy Case | Add Test Case、Replace Test Case |
-| Version & View | Check Case Version、Show Python Code、Show Test Step | Show Python Code、Show Test Step |
-| History | Plan Activity Log、Case History | Repository Activity Log、Case History |
+Test Step、Python Code、Parameters 和 Edit Name Suffix 均高 24px。Test Step 和 Python Code 無框及無底線，亮色模式下未選取時採白底藍字，滑鼠移入或選取後為研華橘（#F39800）底白字。移入另一個按鈕不切換內容，兩者可同時顯示橘底，以字重及 aria-pressed 區分目前檢視。Parameters 保留藍框及反色。橘白對比約 2.26:1，低於一般文字 4.5:1。根目錄用資訊底色 #E4F0F9。資料列移入用 #F2F8FC，已選列維持 #C6E1F5。Update 橘色圖示移入時轉藍底白圖示。深色模式以深色表面與淺色操作文字反色。共用對話框和 Task Info 內部導覽沿用原設計。
 
-Plan 頁首的 Plan 選單和 Execution 頁首的 Task 選單共用字級。目前選值為 15px、字重 600，Plan 選項為 14px、字重 500。Execution 選單展開後 Project 與 Task 皆採 14px。Project 群組名稱為灰藍色（#4E6475）、字重 600，Task 選項縮排顯示，採深藍灰（#203448）、字重 500。支援自訂原生選單時，過長的 Task 名稱收合時以省略號結尾，展開時完整換行。Execution 標題採深藏青色（#1E3652）、22px、字重 600，右方以 1px 細直線與 Task 選單分隔。頁首最右側的時鐘、Total Duration 和實測耗時均用淡灰藍（#5F7286），時間字重 400。
+Execution 的一般操作採白底研華藍字（#004280）。移入或鍵盤聚焦 Clear selection、Settings、選單命令、Resume monitoring、Retry、Parameters 或 Export 時，改為藍底白字。Run 和 Submit response 平時藍底白字，Stop 平時紅底（#AE2838）白字。移入或鍵盤聚焦這三個按鈕時，改為白底，文字、圖示與框線沿用原底色。停用時維持灰色。鍵盤焦點框位於內側。
 
-Execution 主頁的測項列從左緣起算的 32px 為方塊區，涵蓋完整列高（一般為 28px）。方塊維持 17 × 17px，採 1px 細框、4px 圓角，區內留白也能切換單項勾選。點測項名稱或方塊區外的列空白只預覽，鍵盤聚焦也會切換預覽。預覽列用淡藍底（#E8EFFC），名稱字重 600，編號維持 400，不加左框線。
+支援自訂原生選單時，Task 和測項篩選選單的選項至少高 34px。未選取的選項在移入或鍵盤聚焦時採藍底白字，目前選項維持淺藍底（#C6E1F5）、深色文字與右側勾號。
+
+根目錄和 Results 採 #E4F0F9。一般測項與資料夾移入時採 #F2F8FC。FAIL、C-PASS 和 Block 列移入時保留原判定底色的 80%，混入 20% 移入色。目前預覽列固定使用 #C6E1F5，勾選不改變預覽。判定圖示按鈕移入或鍵盤聚焦時，以判定色為底，圖示同步反白。深色模式使用對應的深色底與淺色文字反色。
+
+### Plan 與 Repository 工作區（2026-12-15）
+
+Plan 保留獨立入口。先搜尋或選取 Project，再選 SKU。每個 Project 可有多個 SKU，每個 SKU 最多一份 Plan。各 Project 記住上次選取。已有 Plan 時顯示名稱、Edit Plan 鉛筆及 Plan Activity Log。尚無 Plan 時只需透過 Create Plan 填寫名稱，建好後才能匯入測項，再編輯該 Plan 的 Parameters。EVT、DVT、PVT 和 Regression 共用一份 Plan，各 Test Task 透過 Scope 選擇執行範圍。
+
+Plan 頁首 Project 和 SKU 等寬、同高 28px。滑鼠點擊時無框，鍵盤操作顯示內側焦點框。選單至少與欄位等寬，遇長名稱可延伸到 32rem 或視窗寬度 54% 的較小值。每列 34px，過長時省略並提供完整名稱提示。已選項目採淡藍底深色字與右側勾號，滑鼠移入其他項目時採研華藍底白字。Project 保留搜尋、方向鍵、Enter 選取與 Esc 還原，Tab 移到 SKU。左欄測項搜尋框的 2px 焦點框畫在欄位內側，縮窄左欄時四邊仍完整。
+
+沿用 PlanSKU，以 Project 和 SKU ID 一起檢查占用。新建 Plan 須指定已儲存的 SKU。舊 Plan 缺少有效關聯時，透過 Unassigned 選項開啟，由使用者補綁。禁止依名稱自動配對。Edit Plan 可改名，或在確認後更正到同專案的空缺 SKU。其他人已變更原關聯或占用目標時回傳 409。已關聯的 SKU 禁止移除。更正時保留 Plan ID、測項、參數、Task 名稱、Scope 與歷史執行證據，Test Task 依目前關聯顯示 SKU，保留原有名稱預約。Plan Activity Log 記錄 SKU 異動，執行鎖仍生效。
+
+左側搜尋欄右方是 Import Case。選取根目錄或單一資料夾才能匯入。匯入圖示的箭頭向下進入框內，Execution 匯出 Log 的箭頭向上離開框內。工具列內容寬度不足 270px 時，Import Case 縮為純圖示。
+
+搜尋欄下方的 New Folder、Rename、Sort、Copy Case、Check Version、Case History、Delete 固定單列。寬度足夠時顯示圖示及文字，否則七顆一起改成純圖示。調整視窗、拖曳分隔線或改變複選數量時重新判斷。純圖示按鈕保留無障礙名稱及滑鼠提示。Check Version 檢查整份 Plan，Case History 對應預覽測項，Delete 複選時在文字或提示中顯示數量。右側以 Test Step 及 Python Code 頁籤切換內容。Case ID、Version 與有值的 Feature ID 同列。
+
+Repository 保留搜尋框與 Toolbar。按鈕右側實心三角形為 16 × 16 px，收合朝右，展開朝下。浮動選單各組等寬，左緣對齊測項樹，最多 800 px，右側至少留 16 px。工具列命令不顯示滑鼠停留提示。
+
+| 群組 | Repository |
+| --- | --- |
+| Organize | New Folder、Rename Folder、Sort、Delete |
+| Test Case | Add Test Case、Replace Test Case |
+| Version & View | Show Python Code、Show Test Step |
+| History | Repository Activity Log、Case History |
+
+Plan 頁首的 SKU 選單和 Execution 頁首的 Task 選單共用字級。目前選值為 15px、字重 600，SKU 選項為 14px、字重 500。Execution 選單展開後 Project 與 Task 皆採 14px。Project 群組名稱為灰藍色（#4E6475）、字重 600，Task 選項縮排顯示，採深藍灰（#203448）、字重 500。支援自訂原生選單時，過長的 Task 名稱收合時以省略號結尾，展開時完整換行。Execution 標題採深藍色（#102A43）、22px、字重 600，右方以 1px 細直線與 Task 選單分隔。頁首最右側的時鐘、Total Duration 和實測耗時均用淡灰藍（#5F7286），時間字重 400。
+
+Execution 主頁的測項列從左緣起算的 32px 為方塊區，涵蓋完整列高（一般為 28px）。方塊維持 17 × 17px，採 1px 細框、4px 圓角，區內留白也能切換單項勾選。點測項名稱或方塊區外的列空白只預覽，鍵盤聚焦也會切換預覽。預覽列用淡藍底（#C6E1F5），名稱字重 600，編號維持 400，不加左框線。
 
 Execution 主頁採用方案 2B。測項名稱後以「 - 」接上 10px、字重 400 的淡灰藍色（#71879F）Name Suffix，無值時省略分隔符。單行空間不足時優先縮短名稱，後綴最多占標題區的 46%。滑鼠停留或右側預覽可查看完整名稱。右側標題的後綴為 13px、字重 400，Test Log 說明列附目前測項的判定文字。
 
@@ -207,21 +230,21 @@ Execution 的 Scope 儲存期間保持視窗開啟，暫停編輯及重複送出
 
 左側工具列上排依序為白底、灰藍細框的測項篩選選單、Clear selection、Settings 和 Run。Case 篩選選項字重 500、靠左，支援自訂原生選單時，文字距選項左側 10px，勾號置右。其餘瀏覽器沿用系統原生選單。Clear selection 附清除勾選圖示，較窄或篩選文字較長時縮為 Clear。Settings 用兩個上下排列、圓點左右錯開的開關圖示，保留文字及下拉箭頭，與全自動測項齒輪和 Parameters 水平滑桿區分。Settings 和 Run 靠右並排，空間不足時篩選選單可獨占一行。Run 以半透明底數字顯示目前篩選內的已勾選數，包含收折項目，零筆時停用。下排 Results 統計整個 Task 的 PASS、FAIL、C-PASS、Block 和 NR，另列非零的 Running。執行或人工改判時更新。
 
-Execution 兩欄以一條垂直細線分隔。上排白底，至少 46px，左側 Clear selection 和 Settings 為無框文字按鈕，Run 為藏青色實底，Stop 為紅色。右側測項編號與名稱共用同一段標題，字級 17px、字重 600、行高 24px，無獨立編號標籤。下排至少 39px，左側 Results 使用淡藏青底（#E9ECF1），標題採深藏青色（#1E3652），判定名稱採灰藍色（#4E6475），字重均為 600。Results 文字右緣至分隔線左緣，與分隔線右緣至 PASS 文字左緣的距離相等。分隔線寬 1px。視窗寬度超過 1155px 時兩側各為 16px，981 至 1155px 時各為 10px，980px 以下各為 7px。每個白底數字框均採 4px 圓角、字重 600，預留四位等寬數字並置中。PASS 綠、FAIL 紅、C-PASS 褐、Block 黑、NR 灰、Running 藍紫。數字預設 15px，視窗寬度 1011 至 1155px 且顯示 Running 時為 13px，1010px 以下為 12px。整列保持單行，空間不足時僅統計列可水平捲動，不截斷數字。左側兩列各保留下框線。右側標題和 Test Log 說明列均為白底，兩列下方均無橫線。左右欄的上下兩排分別共用高度，名稱或操作項目換行後仍對齊。
+Execution 兩欄以一條垂直細線分隔。上排白底，至少 46px，左側 Clear selection 和 Settings 為無框文字按鈕，Run 為研華藍實底，Stop 為紅色。右側測項編號與名稱共用同一段標題，字級 17px、字重 600、行高 24px，無獨立編號標籤。下排至少 39px，左側 Results 使用淡藍底（#E4F0F9），標題採深藍色（#102A43），判定名稱採灰藍色（#4E6475），字重均為 600。Results 文字右緣至分隔線左緣，與分隔線右緣至 PASS 文字左緣的距離相等。分隔線寬 1px。視窗寬度超過 1155px 時兩側各為 16px，981 至 1155px 時各為 10px，980px 以下各為 7px。每個白底數字框均採 4px 圓角、字重 600，預留四位等寬數字並置中。PASS 綠、FAIL 紅、C-PASS 褐、Block 黑、NR 灰、Running 藍紫。數字預設 15px，視窗寬度 1011 至 1155px 且顯示 Running 時為 13px，1010px 以下為 12px。整列保持單行，空間不足時僅統計列可水平捲動，不截斷數字。左側兩列各保留下框線。右側標題和 Test Log 說明列均為白底，兩列下方均無橫線。左右欄的上下兩排分別共用高度，名稱或操作項目換行後仍對齊。
 
 Test Log 顯示 Live 或實際事件數，無事件時省略數量，超過 100 筆才標示 Latest 100 events。即時與已存預覽維持白底、無內框線。事件文字 13px，時間 12px、灰藍色（#5F7286），兩欄行高均為 20px。FAIL 和 ERROR 用深紅字、淡紅底，C-PASS、Block 和 WARNING 用深橘字、淡橘底。PASS 和 INFO 用一般文字，無底色。Step 標題用原色、字重 600，除首列外每個 Step 上方增加 9px 留白。Final Result 摘要採字重 700並在上方加細線，底色依判定。訊息等級不改變測項結果。讀取失敗顯示錯誤與 Retry。
 
-測項庫與 Plan 的 Parameters 位於右側預覽窗測項名稱右方。Execution 預覽標題列右側上方是 Parameters，下方是 Export，窄視窗下兩顆按鈕各自在所屬列內換行靠右。Settings 依序提供 Scope、Connection、Report。
+測項庫的 Parameters 位於預覽窗測項名稱右方，Plan 則置於預覽頁籤列右側。Execution 預覽標題列右側上方是 Parameters，下方是 Export，窄視窗下兩顆按鈕各自在所屬列內換行靠右。Settings 依序提供 Scope、Connection、DUT Config、Report。
 
-三頁只在預覽測項有宣告參數時顯示 Parameters，不附數量或狀態。測項庫提供唯讀預設值，Plan 與 Execution 開啟 Plan 共用設定，Execution 執行中僅可查閱。Parameters 與 Export 共用白底、調亮兩階的藏青色（#456489）框線和文字。滑鼠移入可用按鈕時改為同色底、白字。Export 沿用原有停用規則。
+三頁只在預覽測項有宣告參數時顯示 Parameters，不附數量或狀態。測項庫提供唯讀預設值，Plan 與 Execution 開啟 Plan 共用設定，Execution 執行中僅可查閱。Parameters 與 Export 採白底。Plan 和 Execution 以研華藍（#004280）顯示文字和框線，測項庫使用藏青色（#456489）。滑鼠移入可用按鈕時改為同色底、白字。Export 沿用原有停用規則。
 
 Parameters 視窗的標題為「Parameters · 測項名稱」。依來源宣告順序垂直排列，以細線分隔各參數。參數鍵的底線換成空格，各字首大寫。名稱用粗體，下方依序為用途（description）、輸入欄和較小的灰藍色取值提示（reference）。省略空白說明與欄位標題，畫面不列原始鍵名和型別。測項庫只提供 Close，Plan 與 Execution 沿用 Save 和 Cancel。Save 的提示說明修改適用於該 Plan 使用此測項的所有 Task。
 
 Plan 和 Repository 共用可拖曳的分隔線。扣除 12 px 拖曳區後，左右欄預設為 42 比 58。聚焦分隔線後可用左右方向鍵每次調整 2 個百分點，右欄可調範圍為 25% 至 70%。切換頁面時各自保留比例，重新整理後恢復預設。Repository 保留原有資料夾連動反白。
 
-右側預覽窗和分隔線上緣對齊左側搜尋框及 Toolbar，下緣對齊測項樹。搜尋框最寬 360 px，與 120 px 的 Toolbar 按鈕相隔 8 px。空間不足時縮短搜尋框，窄於 220 px 時空欄只顯示放大鏡。兩頁工具列內容寬度不足 195 px 時，Toolbar 縮到 84 px。
+右側預覽窗和分隔線上緣對齊左側搜尋框，下緣對齊測項樹。搜尋框最寬 360 px，與 Plan 的 Import Case 或 Repository 的 Toolbar 相隔 8 px。空間不足時縮短搜尋框，窄於 220 px 時空欄只顯示放大鏡。Repository 工具列內容寬度不足 195 px 時，Toolbar 從 120 px 縮到 84 px。
 
-Plan 主頁點選資料夾只反白該列，保留 Ctrl 與 Shift 多選。預覽的名稱後綴為空時顯示鉛筆和 Edit Name Suffix，有值時只顯示鉛筆，按鈕保留提示與無障礙名稱。測項列的 Update 為無框線淺橘色膠囊，滑入時深淺色互換。更新確認視窗仍採用共用頁尾按鈕規格。
+Plan 主頁每列 28px，預覽列為淡藍底、粗體名稱，保留自動化圖示、Case ID 與 10px 淡灰藍後綴。點選資料夾只反白該列，保留 Ctrl、Shift 多選及拖曳。右側預覽名稱旁的後綴為空時顯示鉛筆和 Edit Name Suffix，有值時只顯示鉛筆。兩種狀態都保留按鈕的無障礙名稱，滑鼠移入時不顯示提示文字。測項列的 Update 使用靠右的橘色圖示。更新確認視窗仍採用共用頁尾按鈕規格。
 
 ### Buttons
 
@@ -229,7 +252,7 @@ Compact labelled controls use separator borders and semibold type. Primary uses 
 
 #### 頁面按鈕與跳出視窗（2026-12-08）
 
-頁面按鈕依該頁的版面、位置與功能逐項決定。Dashboard 的建立入口、Project Information 的編輯入口及 Plan 工具列的討論均屬各頁設計。Plan／Repository 的 Action 與 Execution 的 Settings 已指定為白底黑字、1px 黑框膠囊；展開後使用靠左、整列可點的選單項目，Delete 用危險色文字。
+頁面按鈕依該頁的版面、位置與功能逐項決定。Dashboard 的建立入口、Project Information 的編輯入口及 Plan 工具列的討論均屬各頁設計。Repository 的 Action 與 Execution 的 Settings 已指定為白底黑字、1px 黑框膠囊；展開後使用靠左、整列可點的選單項目，Delete 用危險色文字。
 
 **跳出視窗按鈕與表頭（2026-12-09）。** 對話框、Task Info 彈跳視窗與 Case 浮窗的文字操作鈕採 36px 膠囊，水平內距 14px、間距 8px。英文指令每個單字字首大寫（Show Diff、Add LAN Port），保留 LAN、ZIP 等縮寫及 Case 名稱的原始拼寫。
 
@@ -239,9 +262,9 @@ Compact labelled controls use separator borders and semibold type. Primary uses 
 | 取消、關閉、略過、返回及本文輔助操作，如 Show Diff／Hide Diff | 白／藏青 `#456489`／藏青 | 藏青底、白字 |
 | 移除、刪除、覆寫或捨棄，如 Remove、Delete、Replace | 白／紅 `#B52C3C`／紅 | 紅底、白字 |
 
-鍵盤焦點另加 2px 同色外框；停用操作透明度 55%。分頁、欄位與樹狀圖示保留各自的形狀。視窗內表格的欄位標題列使用淡藏青底 `#E9ECF1`、深藍灰字 `#203448`。單行表頭列高縮為原本的三分之二，一般表頭約 27px，緊湊表頭約 19px。換行時依內容增高。
+鍵盤聚焦時在按鈕內側顯示 2px 文字色框線，停用操作透明度 55%。分頁、欄位與樹狀圖示保留各自的形狀。視窗內表格的欄位標題列使用淡藏青底 `#E9ECF1`、深藍灰字 `#203448`。單行表頭列高縮為原本的三分之二，一般表頭約 27px，緊湊表頭約 19px。換行時依內容增高。
 
-工作台各頁面與視窗的勾選框共用 17 × 17px、1px 細框和 4px 圓角。亮色模式下，未勾選為白底灰藍框（`#8395A9`），已勾選為藏青底（`#456489`）白勾，半選為同色底白色短橫。鍵盤聚焦時顯示焦點外框，停用時降低不透明度。系統強制配色時使用原生勾選框。各頁原有的可點範圍與選取規則維持不變。
+工作台各頁面與視窗的勾選框共用 17 × 17px、1px 細框和 4px 圓角。亮色模式下，未勾選為白底灰藍框（`#8395A9`），已勾選為藏青底（`#456489`）白勾，半選為同色底白色短橫。鍵盤聚焦時顯示內側焦點框，停用時降低不透明度。系統強制配色時使用原生勾選框。各頁原有的可點範圍與選取規則維持不變。
 
 Add FW Item 與 Add LAN Port 是新增草稿列的藏青色膠囊。未儲存變更視窗的 Back 屬於取消類，使用藏青色膠囊。Connection 的 BMC、Console Server、DUT OS 分組標題使用原生 `<summary>` 展開與收合。
 
@@ -249,7 +272,7 @@ Add FW Item 與 Add LAN Port 是新增草稿列的藏青色膠囊。未儲存變
 
 Plan 與 Repository 的 Activity Log 只在 Case 版本更新時將 Case 名稱顯示為藏青色膠囊，開啟截至該次版本的 Case History。僅同步名稱及其他操作以文字顯示。
 
-Task Info（含新增 Task）採置中模態視窗。左側為無圖示的主頁式文字導覽，沿用主頁入口的列高、字體、滑鼠移入、目前區段及鍵盤焦點樣式。整片側欄試用原型調亮兩階的藏青色（#456489），一般入口為無框文字連結。右側日期與狀態依表單欄位呈現，既有 Task 透過欄位開啟編輯器並記錄變更原因。頁尾僅在有變更或儲存中顯示狀態。Task Info 寬度上限為 690px。標題上下內距為 6.4px，單列頁尾高約 48.5px。
+Task Info（含新增 Task）採置中模態視窗。左側為無圖示的主頁式文字導覽，保留原有的列高、字體、滑鼠移入、目前區段及鍵盤焦點樣式。整片側欄試用原型調亮兩階的藏青色（#456489），一般入口為無框文字連結。右側日期與狀態依表單欄位呈現，既有 Task 透過欄位開啟編輯器並記錄變更原因。頁尾僅在有變更或儲存中顯示狀態。Task Info 寬度上限為 690px。標題上下內距為 6.4px，單列頁尾高約 48.5px。
 
 Task Info 與 Execution 的 Scope 共用無格線、無表頭的列表及全選工具列。兩者沿用測項庫的資料夾縮排、展開箭頭、自動化圖示、測項編號與名稱字型，測項名稱保持單行，批次按鈕與選取數量固定在上方。測項列表在剩餘高度內獨立捲動，長名稱可水平捲動。清單上方保留 8px 留白，單一藏青色文字膠囊寬 56px、高 20px，與選取數量等高。全部可選測項均已選取時顯示 Clear，其餘顯示 All。滑鼠移入或鍵盤焦點時為藏青底白字。
 
@@ -387,4 +410,4 @@ Keep existing compact secondary timestamps under Test Case names, but render sou
 
 ## Task Info sections (2026-10-28)
 
-Task Info nests Content, Scope, Connection, DUT Config, Note & History tabs below the Task identity. Scope/Connection/DUT Config appear only for Test Tasks; Plan Tasks have Content and Note & History. Preserve the existing understated underline tab system. Content owns setup metadata; Note & History owns notes and the history table. Shared metadata editing keeps its draft when switching those two tabs and reveals the appropriate panel on validation. Scope/Connection are read-only until Edit, use their existing APIs, and retain execution locks. DUT Config is a heading only until future design. Tabs use keyboard arrows/Home/End and labeled panels.
+Task Info nests Content, Scope, Connection, DUT Config, Note & History tabs below the Task identity. Scope/Connection/DUT Config appear only for Test Tasks; Plan Tasks have Content and Note & History. Preserve the existing understated underline tab system. Content owns setup metadata; Note & History owns notes and the history table. Shared metadata editing keeps its draft when switching those two tabs and reveals the appropriate panel on validation. Scope/Connection are read-only until Edit, use their existing APIs, and retain execution locks. DUT Config shares its view with Execution Settings. Get DUT Config reads the saved Task Connection and appends a timestamped inventory with 18 summary fields, sources, warnings and expandable details. Earlier captures remain available. A Plan execution lock allows viewing only. Case reports remain independent of Task captures. Tabs use keyboard arrows/Home/End and labeled panels.

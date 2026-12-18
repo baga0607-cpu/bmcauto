@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {isolatedBrowserPage}=require('./isolated_browser_page.cjs');
+const {isolatedBrowserPage,saveProjectSkus}=require('./isolated_browser_page.cjs');
 
 test('Both Scope pickers toggle independently, select descendants and save only checked cases',async t=>{
   const page=await isolatedBrowserPage(t);
@@ -11,7 +11,8 @@ test('Both Scope pickers toggle independently, select descendants and save only 
     const r=await page.request.post(url,{data});assert.ok(r.ok(),await r.text());return r.json();
   }
   await post('/api/create_project',{project:'Scope Picker'});
-  const {plan_id}=await post('/api/create_plan',{project:'Scope Picker',plan_name:'Plan'});
+  await saveProjectSkus(page,'Scope Picker');
+  const {plan_id}=await post('/api/create_plan',{project:'Scope Picker',sku_id:'a',plan_name:'Plan'});
   const {projects}=await (await page.request.get('/api/projects')).json();
   const folder=await post('/api/plans/'+plan_id+'/folders',{name:'Redfish'});
   const nested=await post('/api/plans/'+plan_id+'/folders',{name:'Power',parent_id:folder.id});
@@ -22,7 +23,7 @@ test('Both Scope pickers toggle independently, select descendants and save only 
     const result=await post('/api/plans/'+plan_id+'/import-cases',{kind:'case',source_type:'repository',case_ids:[repo.id],target_folder_id:nested.id});
     cases.push(result.added[0].id);
   }
-  const task=await post('/api/tasks',{plan_id,name:'Scope Task',setup:{start_date:'2026-12-10',end_date:'2026-12-10'}});
+  const task=await post('/api/tasks',{plan_id,sku_id:'a',name:'Scope Task',setup:{start_date:'2026-12-10',end_date:'2026-12-10'}});
   const presentation=[];
   for(const mode of ['info','execution']){
     await post('/api/tasks/'+task.id+'/testcases/import',{testcases:[]});

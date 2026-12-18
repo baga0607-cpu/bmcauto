@@ -45,6 +45,7 @@ window.TaskInfoDrawer = (() => {
   }
 
   function sync() {
+    query('[data-drawer-save]').hidden = query('[data-drawer-discard]').hidden = page === 'dut';
     query('[data-drawer-save]').setAttribute('aria-busy',String(saving));
     query('[data-drawer-save]').disabled = saving || loading || locked() || !dirty() || (!task.id && !form()?.dataset.nameReady);
     query('[data-drawer-save]').textContent = task.id ? 'Save' : 'Create';
@@ -130,6 +131,64 @@ window.TaskInfoDrawer = (() => {
     return payload;
   }
 
+  const captures = new Map();
+  async function renderDut(content, id) {
+    const url = '/api/tasks/' + encodeURIComponent(id) + '/dut-config';
+    const view = document.createElement('div');
+    view.className = 'dut-config';
+    content.append(view);
+    const pending = captures.get(id);
+    let data = await services.api(url);
+    const tableRows = rows => rows.map(row => `<tr><th scope="row">${escape(row.name)}</th><td data-no-translate>${escape(row.value)}</td>${row.source ? '<td>'+escape(row.source)+'</td>' : ''}</tr>`).join('');
+
+    function draw() {
+      const {capture, history, latest, active} = data;
+      const options = history.map(entry => `<option value="${entry.id}" ${entry.id === capture?.id ? 'selected' : ''}>${escape(entry.captured_at.slice(0,19).replace('T',' '))} · #${entry.id}${entry.id === latest ? ' (Latest)' : ''}</option>`).join('');
+      view.innerHTML = `<div class="dut-actions"><button type="button" class="primary" ${active ? 'disabled' : ''}>Get DUT Config</button>
+        ${capture ? '<select aria-label="Capture time (Taipei)" data-no-translate>'+options+'</select>' : ''}</div>
+        <div role="status" class="help">${active ? 'Capture is unavailable while this Plan is running.' : ''}</div>
+        <div role="alert"></div>`;
+      if (!capture) {
+        view.insertAdjacentHTML('beforeend','<h2>No DUT Config yet</h2><p class="help">Get DUT Config reads the BMC and DUT OS from the saved Connection. Each capture is saved with this Task.</p>');
+      } else {
+        const targets = Object.entries(capture.targets).filter(([,value]) => value).map(([key,value]) => escape(key)+' '+escape(value)).join(' · ');
+        const missing = capture.summary.filter(row => row.value === 'N/A').length;
+        view.insertAdjacentHTML('beforeend', `<p class="help" data-no-translate>Taipei (UTC+8) · ${targets}</p>
+          ${capture.warnings.length || missing ? `<details class="dut-warning"><summary>Partial inventory · ${missing} of ${capture.summary.length} fields unavailable</summary>
+            ${capture.warnings.map(w => '<p>'+escape(w)+'</p>').join('')}<p>N/A indicates that no valid value was returned.</p></details>` : ''}
+          <table aria-label="Test summary"><thead><tr><th>Test summary</th><th>Value</th><th>Source</th></tr></thead><tbody>${tableRows(capture.summary)}</tbody></table>
+          ${capture.sections.map(group => `<details><summary>${escape(group.name.replaceAll('_',' '))}</summary><table><tbody>${tableRows(group.rows)}</tbody></table></details>`).join('')}`);
+      }
+      view.querySelector('button').onclick = () => {
+        if (!captures.has(id)) {
+          captures.set(id, services.api(url, 'POST', {latest}).finally(() => captures.delete(id)));
+        }
+        load(captures.get(id), true);
+      };
+      const picker = view.querySelector('select');
+      if (picker) picker.onchange = () => load(services.api(url + '?capture=' + picker.value), false);
+    }
+
+    async function load(request, collecting) {
+      view.querySelectorAll('button,select').forEach(el => el.disabled = true);
+      view.querySelector('[role=alert]').textContent = '';
+      view.querySelector('[role=status]').textContent = collecting ? 'Reading DUT Config… You can close this window.' : 'Loading capture…';
+      try {
+        data = await request;
+        draw();
+        if (view.isConnected) content.scrollTop = 0;
+      } catch (error) {
+        if (collecting) {
+          try { data = await services.api(url); } catch { /* Keep the displayed capture. */ }
+        }
+        draw();
+        view.querySelector('[role=alert]').textContent = error.message;
+      }
+    }
+    draw();
+    if (captures.has(id) || pending) load(captures.get(id) || pending, true);
+  }
+
   async function render() {
     loading = true;
     query('[data-drawer-content]').setAttribute('aria-busy', 'true');
@@ -181,7 +240,7 @@ window.TaskInfoDrawer = (() => {
         const emptyHistory = history.querySelector('.help');
         if (emptyHistory) emptyHistory.textContent = 'No Notes yet.';
       } else if (page === 'dut') {
-        content.innerHTML = '<p class="help">DUT configuration fields have not been defined.</p>';
+        await renderDut(content,task.id);
       } else if (task.task_type !== 'Test') {
         content.innerHTML = `<p class="help">${page === 'scope' ? 'Scope' : 'Connection'} is available for Test Tasks. This is a Plan Task.</p>`;
       } else if (page === 'connection') {
@@ -360,17 +419,18 @@ window.TaskInfoDrawer = (() => {
     origin = document.activeElement;
     host?.remove();
     task = selected; page = initialPage; baseline = '';collapsedFolders = new Set();
-    const connectionDialog = initialPage === 'connection';
+    const standalone = ['connection','dut'].includes(initialPage);
     host = document.createElement('dialog');
     host.className = 'task-info-drawer';
-    if (connectionDialog) host.classList.add('task-connection-dialog');
+    if (standalone) host.classList.add('task-connection-dialog');
     host.setAttribute('aria-labelledby','task-drawer-title');
     const visiblePages = !task.id ? pages.filter(([key]) => key === 'overview') : task.task_type === 'Test' ? pages : pages.filter(([key]) => ['overview','note'].includes(key));
     host.innerHTML = `<header class="task-drawer-heading"><div><h1 id="task-drawer-title" data-no-translate>${escape(task.name)}</h1><span class="help" data-no-translate>${escape(task.task_type)} Task · ${escape(task.project_name)} / ${escape(task.sku_name || '—')}</span></div></header><div class="task-drawer-body"><nav class="sidebar-navigation" aria-label="Task Info">${visiblePages.map(([key,label]) => `<a href="#task-drawer-content" id="drawer-tab-${key}" data-drawer-tab="${key}" aria-controls="task-drawer-content">${label}</a>`).join('')}</nav><section id="task-drawer-content" data-drawer-content role="region"></section></div><div data-drawer-error role="alert" class="task-drawer-error"></div><footer><span data-drawer-status role="status" class="help"></span><div class="actions dialog-commands"><button type="button" class="primary" data-drawer-save>Save</button><button type="button" data-drawer-discard>Discard</button><button type="button" data-drawer-close>Close</button></div></footer>`;
-    if (connectionDialog) {
-      query('.task-drawer-heading h1').textContent = 'Connection';
+    if (standalone) {
+      const title = initialPage === 'dut' ? 'DUT Config' : 'Connection';
+      query('.task-drawer-heading h1').textContent = title;
       query('.task-drawer-heading .help').textContent = task.name;
-      query('[data-drawer-close]').setAttribute('aria-label','Close Connection');
+      query('[data-drawer-close]').setAttribute('aria-label','Close ' + title);
       query('nav').remove();
     }
     document.body.append(host);

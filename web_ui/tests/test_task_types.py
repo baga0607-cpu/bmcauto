@@ -89,6 +89,9 @@ class TaskTypesTest(unittest.TestCase):
 
     def test_plan_sku_binding_survives_custom_plan_name_and_no_duplicate_prefix(self):
         self.add_skus()
+        with self.Session() as session:
+            session.delete(session.get(PlanSKU, 'b'))
+            session.commit()
         response=self.client.post('/api/create_plan',json={'project':'SKY-712V4','plan_name':'Custom plan','sku_id':'e3s'})
         self.assertEqual(response.status_code,200,response.get_json())
         self.assertEqual(response.get_json()['plan_name'],'Custom_plan')
@@ -99,6 +102,59 @@ class TaskTypesTest(unittest.TestCase):
         self.assertEqual(full_sku_name('FWA-6084','FWA-6084 BMC'),'FWA-6084 BMC')
         self.assertEqual(full_sku_name('FWA-6084','FWA6084 BMC'),'FWA6084 BMC')
         self.assertEqual(self.post(task_type='Test',project_id='project',sku_id='e3s',plan_id=pid).get_json()['name'],'Test-Customplan-001')
+
+    def test_plan_sku_collision_and_legacy_assignment(self):
+        create = dict(project='Project', plan_name='New')
+        self.assertEqual(self.client.post('/api/create_plan', json=create).status_code, 400)
+        url = '/api/projects/project/information'
+        doc = blank_information()
+        doc['skus'] = [dict(id='A', name='Plan A'), dict(id='B', name='Board B')]
+        self.assertEqual(self.client.put(url, json=dict(document=doc, revision=0)).status_code, 200)
+        before = self.client.get('/api/projects').json['projects'][0]
+        self.assertTrue(all(p['sku_id'] is None for p in before['plans']))
+        self.assertEqual(self.client.patch('/api/plans/a', json=dict(sku_id='A')).status_code, 200)
+        self.assertEqual(self.client.post('/api/create_plan', json=dict(create, sku_id='A')).status_code, 409)
+        self.assertEqual(self.client.patch('/api/plans/b', json=dict(name='B', sku_id='A')).status_code, 409)
+        self.assertEqual(self.client.patch('/api/plans/a', json=dict(sku_id='missing')).status_code, 400)
+        self.assertEqual(self.client.patch('/api/plans/a', json=dict(sku_id=None)).status_code, 400)
+        task = self.post(task_type='Test', project_id='project', sku_id='A', plan_id='a').get_json()
+        with self.Session() as session:
+            self.assertEqual(session.get(ProjectPlan, 'b').name, 'Plan B')
+            self.assertEqual(session.query(ProjectPlan).count(), 2)
+            session.get(Task, 'task1').execution_active = True
+            session.commit()
+        self.assertEqual(self.client.patch('/api/plans/a', json=dict(sku_id='B')).status_code, 409)
+        with self.Session() as session:
+            session.get(Task, 'task1').execution_active = False
+            session.commit()
+        doc['skus'].pop(0)
+        self.assertEqual(self.client.put(url, json=dict(document=doc, revision=1)).status_code, 409)
+        change = dict(sku_id='B', expected_sku_id='A')
+        self.assertEqual(self.client.patch('/api/plans/a/settings', json=change).status_code, 200)
+        self.assertEqual(self.client.patch('/api/plans/a/settings', json=change).status_code, 409)
+        self.assertEqual(self.client.put(url, json=dict(document=doc, revision=1)).status_code, 200)
+        rows = {t['id']:t for t in self.client.get('/api/tasks').json['tasks']}
+        self.assertEqual(rows[task['id']]['name'], task['name'])
+        self.assertEqual(rows[task['id']]['sku_id'], 'B')
+        self.assertEqual(rows['task1']['sku_id'], 'B')
+        entry = self.client.get('/api/plans/a/history').json[0]['changes'][0]
+        self.assertEqual((entry['before']['SKU'], entry['after']['SKU']), ('A','B'))
+
+    def test_concurrent_create_is_scoped_by_project(self):
+        doc = blank_information()
+        doc['skus'] = [dict(id='D', name='Default')]
+        with self.Session() as session:
+            session.add(Project(id='other', name='Other'))
+            session.commit()
+        for project in ('project', 'other'):
+            response = self.client.put('/api/projects/'+project+'/information', json=dict(document=doc, revision=0))
+            self.assertEqual(response.status_code, 200)
+        def create(i):
+            with api.app.test_client() as client:
+                return client.post('/api/create_plan', json=dict(project='Project', plan_name='New'+str(i), sku_id='D')).status_code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(create, range(2))), [200,409])
+        self.assertEqual(self.client.post('/api/create_plan', json=dict(project='Other', plan_name='New', sku_id='D')).status_code, 200)
 
     def test_plan_names_normalize_without_merging_existing_plans(self):
         with self.Session() as session:

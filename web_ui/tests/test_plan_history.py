@@ -23,12 +23,16 @@ class PlanHistoryTest(unittest.TestCase):
         self.assertEqual(self.history()[0]['deletion_reason'], 'Retired')
 
     def test_plan_identity_and_noop_rename(self):
-        response = self.client.post('/api/create_plan', json={'project': 'Project', 'plan_name': 'New'},
+        from project_information import blank_information
+        doc = blank_information()
+        doc['skus'] = [dict(id='B', name='Board B')]
+        self.client.put('/api/projects/project/information', json=dict(revision=0,document=doc))
+        response = self.client.post('/api/create_plan', json={'project': 'Project', 'plan_name': 'New', 'sku_id':'B'},
                                     environ_overrides={'REMOTE_USER': 'QA'})
         plan = response.get_json()['plan_id']
         created, = self.history(plan)
         self.assertEqual(created['operator'], 'QA')
-        self.assertEqual(created['changes'][0]['after'], {'name': 'New'})
+        self.assertEqual(created['changes'][0]['after'], {'name': 'New', 'SKU':'B'})
         for name in ['Renamed', 'Renamed']:
             self.assertEqual(self.client.patch('/api/plans/'+plan,json={'name':name}).status_code, 200)
         renamed, original = self.history(plan)

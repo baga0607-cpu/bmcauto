@@ -46,12 +46,45 @@ const settings=toolbar.getByRole('button',{name:'Settings',exact:true});
 const menu=toolbar.getByRole('group',{name:'Settings',exact:true});
 assert.deepEqual(await toolbar.getByRole('button').allTextContents(),['Clear selection','Settings','Run 0']);
 const run=toolbar.locator('[data-action=run]');
+const white='rgb(255, 255, 255)',blue='rgb(0, 66, 128)',red='rgb(174, 40, 56)';
+const colors=(button,border=false)=>button.evaluate(async (el,border)=>{
+ await Promise.all(el.getAnimations().map(animation=>animation.finished));
+ const css=getComputedStyle(el);
+ return [css.backgroundColor,css.color,...(border?[css.borderTopColor]:[])];
+},border);
+async function invert(button,background,ink){
+ await page.mouse.move(1400,1);
+ assert.deepEqual(await colors(button),[background,ink]);
+ await button.hover();
+ assert.deepEqual(await colors(button),[ink,background]);
+ await page.mouse.move(1400,1);
+ assert.deepEqual(await colors(button),[background,ink]);
+}
 assert.ok(await run.isDisabled());
+const disabledColors=await colors(run);
+await run.hover();
+assert.deepEqual(await colors(run),disabledColors);
+await invert(settings,white,blue);
+await invert(toolbar.locator('[data-action=execution-select-none]'),white,blue);
+for(const selector of ['#execution-task-select','#execution-filter']){
+ const picker=page.locator(selector);
+ await picker.click();
+ const selected=picker.locator('option:checked'),other=picker.locator('option:not(:checked)').first();
+ const box=await other.boundingBox();
+ assert.ok(box.height>=34);
+ await page.mouse.move(box.x+12,box.y+12);
+ assert.deepEqual(await colors(other),[blue,white]);
+ assert.deepEqual(await colors(selected),['rgb(198, 225, 245)','rgb(32, 52, 72)']);
+ await page.keyboard.press('Escape');
+}
 const totals=toolbar.locator('.execution-results');
 assert.equal(await totals.locator('.tbd b').innerText(),'50');
 await settings.press('Enter');
-assert.deepEqual(await menu.getByRole('button').allTextContents(),['Scope','Connection','Report']);
+assert.deepEqual(await colors(settings),[blue,white]);
+assert.equal(await settings.evaluate(el=>getComputedStyle(el).outlineOffset),'-3px');
+assert.deepEqual(await menu.getByRole('button').allTextContents(),['Scope','Connection','DUT Config','Report']);
 assert.equal(await menu.getByRole('button',{name:'Report'}).isDisabled(),true);
+await invert(menu.getByRole('button',{name:'Scope'}),white,blue);
 await page.keyboard.press('Escape');
 assert.equal(await menu.isVisible(),false);
 assert.equal(await run.locator('svg[aria-hidden=true]').count(),1);
@@ -82,6 +115,10 @@ await page.locator('#execution-filter').selectOption('automatic');assert.equal(a
 await Promise.all([page.waitForResponse(r=>r.url().endsWith('/selection')),page.locator('[data-execution-folder=""] [data-execution-select]').check()]);
 assert.equal(cases.filter(c=>c.selected).length,47);
 assert.equal(await run.locator('.execution-run-count').innerText(),'47');
+await invert(run,blue,white);
+await page.evaluate(()=>document.documentElement.dataset.theme='dark');
+await invert(run,'rgb(166, 197, 255)','rgb(27, 41, 57)');
+await page.evaluate(()=>document.documentElement.dataset.theme='light');
 const rootFolderBox=page.locator('[data-execution-folder=""] [data-execution-select]');
 assert.ok(await rootFolderBox.isChecked());
 await page.locator('#execution-filter').selectOption('all');
@@ -151,18 +188,12 @@ assert.ok((await secondLine.boundingBox()).y>=(await logHeading.boundingBox()).y
 const exportButton=page.locator('[data-execution-export]');
 assert.equal(await exportButton.locator('svg[aria-hidden=true]').count(),1);
 assert.equal(await parameters.locator('svg[aria-hidden=true]').count(),1);
-const exportColors=()=>exportButton.evaluate(el=>{
- const style=getComputedStyle(el);
- return [style.backgroundColor,style.color,style.borderTopColor];
-});
-await page.emulateMedia({reducedMotion:'reduce'});
+const exportColors=()=>colors(exportButton,true);
 await page.mouse.move(1400,1);
-const white='rgb(255, 255, 255)',navy='rgb(69, 100, 137)';
-assert.deepEqual(await exportColors(),[white,navy,navy]);
+assert.deepEqual(await exportColors(),[white,blue,blue]);
 await exportButton.hover();
-assert.deepEqual(await exportColors(),[navy,white,navy]);
+assert.deepEqual(await exportColors(),[blue,white,blue]);
 const [htmlDownload]=await Promise.all([page.waitForEvent('download'),exportButton.click()]);
-await page.emulateMedia({reducedMotion:null});
 assert.equal(htmlDownload.suggestedFilename(),'Test B__RF-01-001__test.html');
 assert.equal(await exportedLogRaw(htmlDownload),'Other Task evidence');
 await parameters.click();await page.locator('.plan-parameters-dialog fieldset').waitFor();
@@ -184,6 +215,7 @@ const runningStatus=page.locator('[data-execution-case=c0] button.status');
 await expectPreview('c0');
 assert.equal(await totals.locator('.running b').innerText(),'1');
 assert.ok(await toolbar.locator('.execution-actions [data-action=stop]').isVisible());
+await invert(toolbar.locator('[data-action=stop]'),red,white);
 assert.equal(await toolbar.locator('.execution-run-count').count(),0);
 assert.equal(await totals.locator('.tbd b').innerText(),'49');
 assert.equal(await page.locator('[data-execution-case][aria-current=true]').getAttribute('data-execution-case'),'c0');

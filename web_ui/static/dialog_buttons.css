@@ -79,8 +79,8 @@ dialog .case-list-tree button:is(.folder-collapse,.repository-folder-name,[data-
 :is(dialog, .case-floating-window, .task-info-drawer) button:enabled:focus-visible {
   background: var(--command-hover) !important;
   color: var(--command-hover-ink) !important;
-  outline: 2px solid var(--command-ink);
-  outline-offset: 3px;
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
 }
 :is(dialog, .case-floating-window, .task-info-drawer) thead :is(th, td) {
   background: var(--info-bg) !important;

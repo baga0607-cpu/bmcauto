@@ -1,9 +1,15 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {isolatedBrowserPage}=require('./isolated_browser_page.cjs');
+const {isolatedBrowserPage,saveProjectSkus}=require('./isolated_browser_page.cjs');
 const {checkCommands}=require('./dialog_palette.cjs');
 
 const S='secondary', P='primary', D='danger';
+async function checkInsetFocus(control){
+  assert.ok(await control.evaluate(el=>{
+    const s=getComputedStyle(el);
+    return el.matches(':focus-visible')&&s.outlineStyle==='solid'&&parseFloat(s.outlineWidth)+parseFloat(s.outlineOffset)<=0;
+  }),control.toString());
+}
 async function fixture(t,caseName='Palette case',planName='Palette Plan',testMethod,parameters){
   const page=await isolatedBrowserPage(t);
   page.setDefaultTimeout(4000);
@@ -12,7 +18,8 @@ async function fixture(t,caseName='Palette case',planName='Palette Plan',testMet
     assert.ok(res.ok(),await res.text());return res.json();
   }
   await post('/api/create_project',{project:'Palette'});
-  const {plan_id}=await post('/api/create_plan',{project:'Palette',plan_name:planName});
+  await saveProjectSkus(page,'Palette');
+  const {plan_id}=await post('/api/create_plan',{project:'Palette',sku_id:'a',plan_name:planName});
   const {projects}=await (await page.request.get('/api/projects')).json();
   const project=projects.find(p=>p.name==='Palette');
   const definition={name:caseName,automation:'semi_automatic',modified_at:'2026-12-01T00:00:00+08:00',parameters:{value:{type:'string',description:'The expected value.',reference:'Read the release note.',default:'abc'}}};
@@ -23,7 +30,7 @@ async function fixture(t,caseName='Palette case',planName='Palette Plan',testMet
   const tc=await post('/api/plans/'+plan_id+'/repository/testcases',{repository_id:repo.id});
   const folder=await post('/api/plans/'+plan_id+'/folders',{name:'Folder'});
   const today=new Date().toISOString().slice(0,10);
-  const task=await post('/api/tasks',{plan_id,name:'Palette Task',setup:{start_date:today,end_date:today}});
+  const task=await post('/api/tasks',{plan_id,sku_id:'a',name:'Palette Task',setup:{start_date:today,end_date:today}});
   await post('/api/tasks/'+task.id+'/testcases/import',{testcases:[tc.id]});
   const base='/#/project/'+project.id;
   const modal=page.locator('dialog[open]').last();
@@ -31,7 +38,8 @@ async function fixture(t,caseName='Palette case',planName='Palette Plan',testMet
   const menu=async name=>{
     if(name==='choose-import-source')await page.locator('[data-plan-folder=""] .repository-folder-name').click();
     const item=page.locator('[data-action="'+name+'"]');
-    if(!await item.first().isVisible())await page.locator('.plan-manage summary').click();
+    await item.first().waitFor({state:'attached'});
+    if(!await item.first().isVisible())await page.locator('#repository-command-bar summary').click();
     await action(name);
   };
   async function inspect(roles,view=modal){
@@ -40,7 +48,7 @@ async function fixture(t,caseName='Palette case',planName='Palette Plan',testMet
   return {page,base,modal,action,menu,inspect,repo,tc,project,plan_id,folder,task};
 }
 
-async function checkParameters(page,header){
+async function checkParameters(page,header,navy='rgb(69, 100, 137)'){
   const button=header.getByRole('button',{name:'Parameters',exact:true});
   await button.waitFor();
   assert.equal(await button.innerText(),'Parameters');
@@ -48,7 +56,7 @@ async function checkParameters(page,header){
     const style=getComputedStyle(el);
     return [style.backgroundColor,style.color,style.borderTopColor];
   });
-  const white='rgb(255, 255, 255)',navy='rgb(69, 100, 137)';
+  const white='rgb(255, 255, 255)';
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.mouse.move(page.viewportSize().width-2,1);
   assert.deepEqual(await colors(),[white,navy,navy]);
@@ -121,83 +129,198 @@ async function commandsByGroup(bar){
   ]));
 }
 
+test('First Plan uses the selected SKU and a correction keeps its ID and releases its old SKU',async t=>{
+  const page=await isolatedBrowserPage(t);
+  page.setDefaultTimeout(5000);
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const project='SKU assignment';
+  assert.ok((await page.request.post('/api/create_project',{data:{project}})).ok());
+  const id=await saveProjectSkus(page,project,[{id:'a',name:'Board A'},{id:'b',name:'Board B'},{id:'c',name:'Board C'}]);
+  const base='/#/project/'+id, picker=page.locator('#plan-picker');
+  await page.goto(base+'/plans');
+  const create=page.getByRole('button',{name:'Create Plan',exact:true});
+  await create.waitFor();
+  assert.equal(await picker.inputValue(),'sku:a');
+  assert.equal(await page.locator('#plan-command-bar').count(),0);
+  await picker.selectOption('sku:b');
+  await page.reload();
+  assert.equal(await picker.inputValue(),'sku:b');
+  await create.click();
+  const form=page.locator('#plan-create-form');
+  await form.waitFor();
+  assert.equal(await form.locator('#plan-owner').textContent(),project+' / Board B');
+  assert.ok(await form.locator('#plan-create-sku').isHidden());
+  await form.locator('[name=name]').fill('First plan');
+  await form.locator('[type=submit]').click();
+  await page.locator('.plan-identity strong').getByText('First_plan').waitFor();
+  const pid=await picker.inputValue();
+  const occupied=await page.request.post('/api/create_plan',{data:{project,sku_id:'a',plan_name:'Other'}});
+  assert.ok(occupied.ok());
+  await page.goto(base+'/plan/'+pid);
+  await page.getByRole('button',{name:'Edit Plan'}).click();
+  const edit=form.locator('#plan-create-sku');
+  await edit.waitFor();
+  assert.deepEqual(await edit.locator('option').allTextContents(),['Board B','Board C']);
+  await edit.selectOption('c');
+  await form.locator('[name=name]').fill('Reassigned');
+  page.once('dialog',d=>d.dismiss());
+  await form.locator('[type=submit]').click();
+  assert.ok(await form.isVisible());
+  page.once('dialog',async d=>{assert.match(d.message(),/Board B to Board C/);await d.accept();});
+  await form.locator('[type=submit]').click();
+  await page.locator('.plan-identity strong').getByText('Reassigned').waitFor();
+  assert.equal(await picker.inputValue(),pid);
+  assert.equal(await picker.locator('option:checked').textContent(),'Board C');
+  await picker.selectOption('sku:b');
+  await create.waitFor();
+  assert.equal(await page.locator('#plan-case-list').count(),0);
+  assert.deepEqual(errors,[]);
+});
+
+test('Plan remembers the SKU and keeps folder expansion separate when switching SKUs',async t=>{
+  const {page,base,folder,plan_id,tc}=await fixture(t);
+  const response=await page.request.post('/api/create_plan',{data:{project:'Palette',sku_id:'b',plan_name:'Other'}});
+  assert.ok(response.ok());
+  const other=(await response.json()).plan_id;
+  await page.goto(base+'/plans');
+  const picker=page.locator('#plan-picker');
+  const toggle=page.locator('[data-action=toggle-plan-folder][data-id="'+folder.id+'"]');
+  await picker.selectOption(plan_id);
+  const item=page.locator('[data-plan-case="'+tc.id+'"]');
+  const dest=page.locator('[data-plan-folder="'+folder.id+'"]');
+  await item.dragTo(dest,{targetPosition:{x:100,y:14}});
+  await toggle.press('Enter');
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+  await picker.selectOption(other);
+  await page.locator('.plan-identity strong').getByText('Other').waitFor();
+  assert.equal(await toggle.count(),0);
+  await page.reload();
+  assert.equal(await picker.inputValue(),other);
+  await picker.selectOption(plan_id);
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+  assert.equal(await item.count(),0);
+  await toggle.click();
+  await item.waitFor();
+});
+
+test('Plan Project and SKU pickers share sizing, selection, hover and keyboard behavior',async t=>{
+  const {page,base}=await fixture(t);
+  const create=async project=>{
+    const r=await page.request.post('/api/create_project',{data:{project}});
+    assert.ok(r.ok(),await r.text());
+  };
+  await create('Other');
+  await page.goto(base+'/plans');
+  const project=page.locator('#project-search'),sku=page.locator('#plan-picker');
+  const choices=[
+    [project,page.locator('.project-options button[aria-selected=true]'),page.locator('.project-options button[aria-selected=false]').first()],
+    [sku,sku.locator('option:checked'),sku.locator('option:not(:checked)').first()]
+  ];
+  const style=el=>el.evaluate(node=>{
+    const css=getComputedStyle(node);
+    return [css.height,css.backgroundColor,css.color];
+  });
+  const outline=el=>el.evaluate(node=>getComputedStyle(node).outlineStyle);
+  for(const width of [1366,800]){
+    await page.setViewportSize({width,height:768});
+    const field=await project.boundingBox();
+    assert.equal((await sku.boundingBox()).width,field.width);
+    for(const [control,selected,other] of choices){
+      await control.click();
+      assert.equal(await outline(control),'none');
+      assert.deepEqual(await control.evaluate(node=>{
+        const s=getComputedStyle(node);return [s.height,s.borderWidth,s.cursor];
+      }),['28px','0px','pointer']);
+      const box=await other.boundingBox();
+      assert.ok(Math.abs(box.width+10-field.width)<1);
+      await page.mouse.move(box.x+15,box.y+15);
+      assert.deepEqual(await style(other),['34px','rgb(0, 66, 128)','rgb(255, 255, 255)']);
+      assert.deepEqual(await style(selected),['34px','rgb(198, 225, 245)','rgb(32, 52, 72)']);
+      assert.equal(await selected.evaluate(node=>getComputedStyle(node,node.matches('option')?'::checkmark':'::after').content),'"✓"');
+      await page.keyboard.press('Escape');
+    }
+  }
+  await project.click();
+  await page.keyboard.type('missing');
+  assert.ok(await page.locator('#project-search-empty').isVisible());
+  await checkInsetFocus(project);
+  await page.keyboard.press('Escape');
+  assert.equal(await project.inputValue(),'Palette');
+  await page.keyboard.press('Tab');
+  await checkInsetFocus(sku);
+  await page.keyboard.press('Shift+Tab');
+  await checkInsetFocus(project);
+  await project.fill('othe');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.locator('.project-options button:focus-visible').innerText(),'Other');
+  await page.keyboard.press('Enter');
+  await page.getByText('No SKUs yet',{exact:true}).waitFor();
+  assert.ok(await sku.isDisabled());
+});
+
+test('Long Plan options expand within the viewport and keep single-line labels',async t=>{
+  const page=await isolatedBrowserPage(t);
+  const long='Board-'+'Hardware-'.repeat(8);
+  for(const project of ['Short',long]){
+    assert.ok((await page.request.post('/api/create_project',{data:{project}})).ok());
+  }
+  const id=await saveProjectSkus(page,'Short',[{id:'a',name:'A'},{id:'b',name:long}]);
+  await page.setViewportSize({width:800,height:768});
+  await page.goto('/#/project/'+id+'/plans');
+  for(const [control,item] of [['#project-search','.project-options button[aria-selected=false]'],['#plan-picker','#plan-picker option:not(:checked)']]){
+    const field=page.locator(control),option=page.locator(item);
+    await field.click();
+    const box=await option.boundingBox();
+    assert.ok(box.width>(await field.boundingBox()).width&&box.x+box.width<=800);
+    assert.equal(box.height,34);
+    await page.mouse.move(box.x+15,box.y+15);
+    assert.equal(await option.locator('span').getAttribute('title'),long);
+    await page.keyboard.press('Escape');
+  }
+});
+
 test('Plan header switches Project and SKU, and its toolbar acts on the selected scope',async t=>{
   const {page,base,plan_id,project,tc}=await fixture(t,'RF-01-005 Protocol Version');
-  const infoUrl='/api/projects/'+project.id+'/information';
-  const {revision,document:doc}=await (await page.request.get(infoUrl)).json();
-  doc.skus=[{id:'rev-b',name:'Board B'}];
-  assert.ok((await page.request.put(infoUrl,{data:{revision,document:doc}})).ok());
-  assert.ok((await page.request.patch('/api/plans/'+plan_id+'/settings',{data:{name:'Palette Plan',sku_id:'rev-b'}})).ok());
   assert.ok((await page.request.post('/api/create_project',{data:{project:'Empty project'}})).ok());
   await page.goto(base+'/plans');
-  await page.getByText('SKU · Board B',{exact:true}).waitFor();
+  await page.locator('#plan-picker').waitFor();
+  assert.equal(await page.locator('#plan-picker option:checked').textContent(),'Board A');
   assert.equal(await page.locator('#plan-picker').evaluate(el=>getComputedStyle(el).fontSize),'15px');
   assert.equal(await page.locator('#plan-picker option').first().evaluate(el=>getComputedStyle(el).fontSize),'14px');
-  const bar=page.locator('#plan-command-bar'), trigger=bar.locator('summary');
-  assert.equal(await trigger.innerText(),'Toolbar');
+  const bar=page.locator('#plan-command-bar');
+  assert.equal(await bar.locator('summary').count(),0);
+  assert.equal(await page.locator('#project-search').evaluate(el=>getComputedStyle(el).borderWidth),'0px');
+  assert.deepEqual(await bar.locator('.plan-actions button span').allTextContents(),
+    ['New Folder','Rename','Sort','Copy Case','Check Version','Case History','Delete']);
   const search=page.getByRole('searchbox',{name:'Find Test Case'});
   const glass=page.locator('.plan-tree-search>svg');
   assert.equal(await search.evaluate(el=>getComputedStyle(el.closest('.plan-tools')).backgroundColor),'rgb(255, 255, 255)');
   assert.ok(await glass.isVisible());
+  const before=await search.boundingBox();
+  await search.click();
+  await checkInsetFocus(search);
+  assert.deepEqual(await search.boundingBox(),before);
   await search.fill('RF-01-005');
   assert.ok(await glass.isHidden());
   assert.equal(await search.evaluate(el=>el.matches(':placeholder-shown')),false);
   await search.fill('');
   assert.ok(await glass.isVisible());
   assert.equal(await search.evaluate(el=>el.matches(':placeholder-shown')),true);
-  const caseTools=bar.getByRole('group',{name:'Test Case',exact:true});
   const row=page.locator('[data-plan-case="'+tc.id+'"]');
   await row.click();
-  const fieldBox=await search.boundingBox(),toolbarBox=await trigger.boundingBox(),previewBox=await page.locator('#plan-step-preview').boundingBox();
-  assert.ok(toolbarBox.x>=fieldBox.x+fieldBox.width);
-  assert.ok(fieldBox.width>0&&fieldBox.width<=360);
-  assert.equal(toolbarBox.width,120);
-  assert.ok(toolbarBox.x+toolbarBox.width<previewBox.x);
-  assert.ok(Math.abs(toolbarBox.y-previewBox.y)<=1);
-  assert.ok(Math.abs(toolbarBox.y+toolbarBox.height/2-fieldBox.y-fieldBox.height/2)<=1);
-  const top=(await row.boundingBox()).y;
-  await trigger.hover();
-  assert.equal((await row.boundingBox()).y,top);
-  const treeBox=await page.locator('#plan-case-list').boundingBox();
-  assert.deepEqual(await commandsByGroup(bar),[
-    ['Plan','Add Plan','Edit Plan'],
-    ['Organize','New Folder','Rename Folder','Sort','Delete'],
-    ['Test Case','Import Case','Copy Case'],
-    ['Version & View','Check Case Version','Show Python Code','Show Test Step'],
-    ['History','Plan Activity Log','Case History']
-  ]);
-  assert.equal(await bar.getByRole('group',{name:'Organize'}).locator('[data-action="resort-plan-folder"] + [data-action="plan-selection-delete"]').count(),1);
-  const menuBox=await bar.locator('.plan-commands').boundingBox();
-  assert.ok(Math.abs(menuBox.x-treeBox.x)<=1);
-  assert.ok(treeBox.y>=toolbarBox.y+toolbarBox.height);
-  assert.deepEqual(await page.locator('#plan-step-preview').boundingBox(),previewBox);
-  assert.equal(menuBox.width,800);
-  assert.ok(menuBox.width>treeBox.width&&menuBox.width<treeBox.width+previewBox.width);
-  assert.ok(Math.abs(menuBox.y-toolbarBox.y-toolbarBox.height)<=1);
-  const groupBoxes=await Promise.all((await bar.getByRole('group').all()).map(group=>group.boundingBox()));
-  for(const [i,box] of groupBoxes.entries()){
-    assert.equal(box.y,groupBoxes[0].y);
-    assert.ok(Math.abs(box.width-groupBoxes[0].width)<1,'toolbar columns have equal width');
-    if(i>0){
-      const previous=groupBoxes[i-1],gap=box.x-previous.x-previous.width;
-      assert.ok(gap>=3.9&&gap<=14.1);
-    }
-    assert.ok(box.x+box.width<=menuBox.x+menuBox.width);
-  }
-  for(const group of await bar.getByRole('group').all()){
-    const labels=await group.locator('strong,button:visible').evaluateAll(elements=>elements.map(el=>{
-      const range=document.createRange();
-      range.selectNodeContents(el);
-      return range.getBoundingClientRect().left;
-    }));
-    assert.ok(labels.every(left=>Math.abs(left-labels[0])<=1),'command labels align with their group heading');
-  }
-  assert.ok(await caseTools.getByRole('button',{name:'Import Case'}).isDisabled());
+  assert.ok(await bar.getByRole('button',{name:'Import Case'}).isDisabled());
   assert.ok(await bar.getByRole('button',{name:'Check Case Version'}).isEnabled());
-  await page.mouse.move(1,1);
-  await page.waitForFunction(()=>!document.querySelector('#plan-command-bar').open);
+  assert.ok(await page.locator('#plan-step-preview [data-feature-id]').isHidden());
+  assert.ok(await page.locator('.plan-workspace-head [data-action=plan-history]').isVisible());
   const suffix=page.getByRole('button',{name:'Edit Name Suffix'});
+  async function checkSuffixHover(){
+    await suffix.hover();
+    assert.equal(await suffix.getAttribute('aria-label'),'Edit Name Suffix');
+    assert.equal(await suffix.evaluate(el=>Boolean(el.closest('[title],[data-tooltip]')||el.querySelector('[title],[data-tooltip],svg title'))),false);
+  }
   assert.ok(await suffix.locator('span').isVisible());
+  await checkSuffixHover();
   await suffix.click();
   const dialog=page.getByRole('dialog').last();
   await dialog.getByLabel('Name Suffix').fill('Board B');
@@ -205,45 +328,43 @@ test('Plan header switches Project and SKU, and its toolbar acts on the selected
   await page.locator('#plan-step-preview .plan-case-note').getByText('_Board B',{exact:true}).waitFor();
   assert.ok(await suffix.locator('span').isHidden());
   assert.ok(await suffix.locator('svg').isVisible());
+  await checkSuffixHover();
   assert.equal(await page.locator('#plan-step-preview h2').innerText(),'Protocol Version');
   const nameBox=await page.locator('#plan-step-preview h2').boundingBox();
-  assert.ok((await suffix.boundingBox()).y>=nameBox.y+nameBox.height-1);
+  assert.ok(Math.abs((await suffix.boundingBox()).y-nameBox.y)<5);
+  assert.equal(await row.locator('.execution-suffix').innerText(),' - Board B');
   await suffix.click();
   await dialog.getByLabel('Name Suffix').fill('');
   await dialog.getByRole('button',{name:'Save'}).click();
   await suffix.locator('span').waitFor();
+  await checkSuffixHover();
   assert.equal(await page.locator('.plan-case-note').innerText(),'');
   await page.locator('[data-plan-folder=""] .repository-folder-name').click();
-  await trigger.hover();
-  assert.ok(await caseTools.getByRole('button',{name:'Import Case'}).isEnabled());
-  await trigger.press('Escape');
-  assert.equal(await bar.evaluate(el=>el.open),false);
+  assert.ok(await bar.getByRole('button',{name:'Import Case'}).isEnabled());
   assert.equal(await page.locator('#navigator [role=combobox]').count(),0);
   await page.getByRole('combobox',{name:'Search Projects'}).fill('Empty');
   await page.getByRole('option',{name:'Empty project'}).click();
-  await page.getByText('No Test Plans',{exact:true}).waitFor();
-  await trigger.hover();
-  assert.ok(await bar.getByRole('button',{name:'Add Plan'}).isEnabled());
-  assert.ok(await bar.getByRole('button',{name:'Edit Plan'}).isDisabled());
+  await page.getByText('No SKUs yet',{exact:true}).waitFor();
+  assert.equal(await page.locator('[data-action=new-plan]').count(),0);
 });
 
-test('Plan toolbar has no tooltips and offers independent code and step commands',async t=>{
+test('Labeled Plan commands omit tooltips and offer independent code and step commands',async t=>{
   const {page,base,tc,folder}=await fixture(t,'Preview case','Preview Plan',[{step_1:'Read the version'}]);
+  await page.setViewportSize({width:1440,height:800});
   await page.goto(base+'/plans');
-  const bar=page.locator('#plan-command-bar'),trigger=bar.locator('summary');
+  const bar=page.locator('#plan-command-bar');
   const preview=page.locator('#plan-step-preview .plan-step-scroll');
-  const code=bar.getByRole('button',{name:'Show Python Code',exact:true});
-  const step=bar.getByRole('button',{name:'Show Test Step',exact:true});
+  const modes=page.locator('.plan-preview-modes');
+  const code=modes.locator('[data-preview-mode=code]');
+  const step=modes.locator('[data-preview-mode=step]');
   const open=async()=>{
-    await trigger.click();
     await code.waitFor();
     assert.ok(await step.isVisible());
     assert.equal(await bar.locator('[title],[data-tooltip],[role=tooltip]').count(),0);
-    assert.equal(await bar.getByRole('button',{name:/^View (Code|Step)$/}).count(),0);
   };
   await page.locator('[data-plan-case="'+tc.id+'"]').click();
   await preview.getByText('Read the version',{exact:true}).waitFor();
-  await checkParameters(page,page.locator('#plan-step-preview .case-preview-title'));
+  assert.ok(await modes.getByRole('button',{name:'Parameters'}).isVisible());
   await open();
   assert.equal(await bar.locator('[data-action=plan-case-parameters]').count(),0);
   assert.equal(await step.getAttribute('aria-pressed'),'true');
@@ -263,12 +384,144 @@ test('Plan toolbar has no tooltips and offers independent code and step commands
     assert.equal(await step.getAttribute('aria-pressed'),'true');
     assert.equal(await code.getAttribute('aria-pressed'),'false');
   }
-  await trigger.press('Escape');
   await page.locator('[data-plan-folder="'+folder.id+'"] .repository-folder-name').click();
-  await open();
+  assert.ok(await modes.isHidden());
   assert.ok(await code.isDisabled());
   assert.ok(await step.isDisabled());
 });
+
+test('Plan inverts actions while keeping the current navigation and preview orange',async t=>{
+  const {page,base,tc}=await fixture(t,'RF-01-005 Redfish Protocol Version');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto(base+'/plans');
+  const white='rgb(255, 255, 255)',blue='rgb(0, 66, 128)',red='rgb(174, 40, 56)',orange='rgb(243, 152, 0)';
+  const colors=control=>control.evaluate(el=>{
+    const style=getComputedStyle(el);
+    return [style.backgroundColor,style.color];
+  });
+  async function invert(control,normal,over){
+    await page.mouse.move(900,1);
+    assert.deepEqual(await colors(control),normal);
+    const rect=await control.boundingBox();
+    await control.hover();
+    assert.deepEqual(await colors(control),over);
+    assert.deepEqual(await control.boundingBox(),rect);
+    const svg=control.locator('svg');
+    if(await svg.count())assert.equal(await svg.first().evaluate(el=>getComputedStyle(el).stroke),over[1]);
+    await page.mouse.move(900,1);
+    assert.deepEqual(await colors(control),normal);
+  }
+  await page.locator('[data-plan-case="'+tc.id+'"]').click();
+  const step=page.locator('[data-preview-mode=step]'), code=page.locator('[data-preview-mode=code]');
+  const previewControls=page.locator('#plan-step-preview .plan-step-heading button:visible');
+  async function verifyHeights(){
+    assert.deepEqual(await previewControls.evaluateAll(bs=>bs.map(b=>b.getBoundingClientRect().height)),[24,24,24,24]);
+  }
+  await verifyHeights();
+  await step.hover();
+  assert.deepEqual(await colors(step),[orange,white]);
+  await invert(code,[white,blue],[orange,white]);
+  await code.hover();
+  await verifyHeights();
+  assert.equal(await step.getAttribute('aria-pressed'),'true');
+  assert.deepEqual(await colors(step),[orange,white]);
+  await code.click();
+  await page.mouse.move(900,1);
+  await verifyHeights();
+  assert.deepEqual(await colors(code),[orange,white]);
+  await invert(step,[white,blue],[orange,white]);
+  for(const tab of [step,code]){
+    assert.deepEqual(await tab.evaluate(el=>[getComputedStyle(el).borderWidth,getComputedStyle(el).boxShadow]),['0px','none']);
+  }
+  await page.keyboard.press('Shift+Tab');
+  await checkInsetFocus(step);
+  await step.press('Enter');
+  assert.deepEqual(await colors(step),[orange,white]);
+  for(const selector of ['.plan-activity','.plan-name-edit','.plan-suffix-edit','.case-parameters','[data-action=plan-case-versions]']){
+    await invert(page.locator(selector),[white,blue],[blue,white]);
+  }
+  await invert(page.locator('.plan-actions .danger'),[white,red],[red,white]);
+  const importer=page.locator('.direct-import');
+  assert.ok(await importer.isDisabled());
+  const disabled=await colors(importer);
+  await importer.hover();
+  assert.deepEqual(await colors(importer),disabled);
+  await page.locator('[data-plan-folder=""] .repository-folder-name').click();
+  await invert(importer,[blue,white],[white,blue]);
+  await page.evaluate(()=>document.documentElement.dataset.theme='dark');
+  assert.equal((await colors(page.locator('.plan-tools')))[0],'rgb(27, 41, 57)');
+  await invert(importer,['rgb(166, 197, 255)','rgb(27, 41, 57)'],['rgb(27, 41, 57)','rgb(166, 197, 255)']);
+  await page.evaluate(()=>document.documentElement.dataset.theme='light');
+  await page.locator('#plan-picker').selectOption('sku:b');
+  await invert(page.locator('.plan-new'),[blue,white],[white,blue]);
+});
+
+test('Import Case points into the container and Export Log points out',async t=>{
+  const {page,base,task}=await fixture(t);
+  await page.goto(base+'/plans');
+  const incoming=await page.locator('.direct-import svg path').getAttribute('d');
+  await page.goto('/#/execution');
+  await page.locator('#execution-task-select').selectOption(task.id);
+  const outgoing=await page.locator('[data-execution-export] svg path').getAttribute('d');
+  assert.match(incoming,/M12 3v13 M8 12l4 4 4-4$/);
+  assert.match(outgoing,/M12 16V3 M8 7l4-4 4 4$/);
+});
+
+test('BMCAgent navigation expands over the page and keeps its own palette',async t=>{
+  const {page,base}=await fixture(t);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto(base+'/plans');
+  await page.locator('.plan-workspace-head').waitFor();
+  const nav=page.locator('#navigator'),brand=nav.locator('button.brand');
+  const plan=nav.getByRole('link',{name:'Plan'}),task=nav.getByRole('link',{name:'Task',exact:true});
+  const background=el=>el.evaluate(node=>getComputedStyle(node).backgroundColor);
+  const workspace=page.locator('#workspace'),rect=await workspace.boundingBox();
+  assert.ok(await brand.locator('svg.brand-mark').isVisible());
+  assert.equal(await background(nav),'rgb(0, 51, 95)');
+  assert.equal(await brand.getAttribute('aria-expanded'),'false');
+  await brand.click();
+  assert.equal(await brand.getAttribute('aria-expanded'),'true');
+  assert.deepEqual(await workspace.boundingBox(),rect);
+  await plan.hover();
+  assert.equal(await background(plan),'rgb(243, 152, 0)');
+  await task.hover();
+  assert.equal(await background(task),'rgb(21, 103, 166)');
+  await page.mouse.move(900,1);
+  assert.equal(await brand.getAttribute('aria-expanded'),'false');
+  await plan.hover();
+  assert.equal(await brand.getAttribute('aria-expanded'),'true');
+  await plan.press('Escape');
+  assert.equal(await brand.getAttribute('aria-expanded'),'false');
+  await brand.press('Enter');
+  assert.equal(await brand.getAttribute('aria-expanded'),'true');
+  await page.keyboard.press('Tab');
+  assert.ok(await nav.locator('a:focus-visible').count());
+  await checkInsetFocus(nav.locator('a:focus-visible'));
+  await page.keyboard.press('Escape');
+  assert.equal(await brand.getAttribute('aria-expanded'),'false');
+});
+
+async function checkPlanCommands(page,compact){
+  const bar=page.locator('.plan-actions');
+  const buttons=bar.locator('button');
+  const names=['New Folder','Rename Folder','Sort','Copy Case','Check Case Version','Case History','Delete'];
+  await page.waitForFunction(expected=>document.querySelector('.plan-actions')?.classList.contains('icons-only')===expected,compact);
+  assert.equal(await buttons.count(),7);
+  assert.ok(await bar.evaluate(row=>{
+    const rect=row.getBoundingClientRect();
+    return [...row.children].every(button=>{
+      const box=button.getBoundingClientRect();
+      return box.y===rect.y&&box.left>=rect.left&&box.right<=rect.right+0.1&&button.querySelector('svg').getBoundingClientRect().width>=16&&
+        button.scrollWidth<=button.clientWidth+1&&button.scrollHeight<=button.clientHeight+1;
+    });
+  }));
+  for(const [i,name] of names.entries()){
+    const button=buttons.nth(i);
+    assert.equal(await bar.getByRole('button',{name,exact:true}).count(),1);
+    assert.equal(await button.getAttribute('title'),compact?name:null);
+    assert.equal((await button.locator('span').boundingBox()).width>1,!compact);
+  }
+}
 
 test('Plan toolbar fits the workspace and folder selection only marks explicit rows',async t=>{
   const {page,base,folder,plan_id,tc}=await fixture(t);
@@ -280,7 +533,7 @@ test('Plan toolbar fits the workspace and folder selection only marks explicit r
   assert.ok(move.ok(),await move.text());
   await page.goto(base+'/plans');
   const tree=page.locator('#plan-case-list'),preview=page.locator('#plan-step-preview');
-  const trigger=page.locator('#plan-command-bar summary');
+  const trigger=page.locator('#plan-command-bar .direct-import');
   for(const width of [668,1024,1440,1920]){
     await page.setViewportSize({width,height:800});
     await trigger.waitFor();
@@ -290,21 +543,13 @@ test('Plan toolbar fits the workspace and folder selection only marks explicit r
     assert.ok(field.width>0&&(width>=1440?field.width===360:field.width<360));
     assert.equal(await page.locator('#plan-search').evaluate(el=>getComputedStyle(el,'::placeholder').opacity),width===668?'0':'1');
     assert.ok(await page.locator('.plan-tree-search>svg').isVisible());
-    assert.equal(button.width,120);
+    assert.ok(button.width>0);
     assert.ok(field.x+field.width<button.x&&button.x+button.width<right.x);
     assert.ok(list.y>=button.y+button.height);
     assert.ok(Math.abs(list.width/(list.width+right.width)-0.42)<0.001);
     assert.ok(Math.abs(list.y+list.height-right.y-right.height)<1);
-    await checkToolbarTriangle(trigger,false);
-    await trigger.hover();
-    await checkToolbarTriangle(trigger,true);
-    const box=await page.locator('.plan-commands').boundingBox();
+    await checkPlanCommands(page,width<=1024);
     assert.deepEqual(await preview.boundingBox(),right);
-    assert.deepEqual(await tree.boundingBox(),list);
-    assert.ok(Math.abs(box.y-button.y-button.height)<1);
-    assert.ok(Math.abs(box.width-Math.min(800,right.x+right.width-list.x-16))<=1);
-    assert.ok(box.x+box.width<width);
-    await trigger.press('Escape');
     await page.mouse.move(width-2,1);
   }
   const folderRow=id=>tree.locator('[data-plan-folder="'+id+'"]');
@@ -318,7 +563,11 @@ test('Plan toolbar fits the workspace and folder selection only marks explicit r
   }
   await folderRow(folder.id).click({modifiers:['Control']});
   assert.equal(await selected.count(),2);
+  await page.setViewportSize({width:800,height:800});
+  await page.locator('.plan-actions.icons-only').waitFor();
+  assert.equal(await page.locator('.plan-actions .danger').getAttribute('title'),'Delete (2)');
   await folderRow(folder.id).click();
+  assert.equal(await page.locator('.plan-actions .danger').getAttribute('title'),'Delete');
   await folderRow(nested).click({modifiers:['Shift']});
   assert.equal(await selected.count(),2);
   assert.equal(await tree.locator('[data-plan-case].repo-selected').count(),0);
@@ -407,7 +656,7 @@ test('Repository, Plan, Execution, Import Test Cases and both Scope lists share 
   assert.deepEqual(await icons(importTree),repositoryIcons);
   assert.equal(await page.locator('#import-source-list [data-import-root] strong').textContent(),'BMC');
   assert.equal(await page.locator('#import-cases-title + p strong').textContent(),planName);
-  const other=await page.request.post('/api/create_plan',{data:{project:'Palette',plan_name:'Other Plan'}});
+  const other=await page.request.post('/api/create_plan',{data:{project:'Palette',sku_id:'b',plan_name:'Other Plan'}});
   assert.ok(other.ok(),await other.text());
   const {plan_id:otherId}=await other.json();
   const copy=await page.request.post('/api/plans/'+otherId+'/repository/testcases',{data:{repository_id:repo.id}});
@@ -440,13 +689,22 @@ test('Repository, Plan, Execution, Import Test Cases and both Scope lists share 
   await page.getByRole('button',{name:'Settings',exact:true}).click();await action('execution-scope');
   assert.equal(await page.locator('.execution-scope-tree.scope-picker .execution-folder-name strong').first().textContent(),planName);
   assert.deepEqual(await icons(page.locator('.execution-scope-tree.scope-picker')),repositoryIcons);
-  for(const [name,sample] of Object.entries(samples))assert.deepEqual(sample,samples.Repository,name);
+  for(const [name,sample] of Object.entries(samples)){
+    const expected=name==='Plan'
+      ? {...samples.Repository,hover:'rgb(242, 248, 252)',selected:'rgb(198, 225, 245)'}
+      : samples.Repository;
+    assert.deepEqual(sample,expected,name);
+  }
 });
 
 test('Plan creation, editing, folder and Case command palettes',async t=>{
   const {page,base,modal,action,menu,inspect,tc,folder}=await fixture(t);
   await page.goto(base+'/plans');
+  const picker=page.locator('#plan-picker');
+  await picker.waitFor();
+  const current=await picker.inputValue();
   for(const name of ['new-plan','edit-plan']){
+    await picker.selectOption(name==='new-plan'?'sku:b':current);
     await menu(name);await inspect([P,S]);await action('cancel-create-plan');
   }
   await menu('new-plan-folder');await modal.locator('input').fill('New');await inspect([P,S]);await action('repo-close');
@@ -494,8 +752,12 @@ test('Plan and Repository start at 42:58 and keep independent preview widths unt
   }
   await page.goto(plan);
   await checkSplit('plan-step-preview',58);
+  await grip.press('End');
+  await checkPlanCommands(page,true);
   await dragTo('plan-step-preview',48);
+  await checkPlanCommands(page,false);
   await grip.press('ArrowLeft');
+  await checkInsetFocus(grip);
   await checkSplit('plan-step-preview',50);
   await page.goto(repo);
   await checkSplit('repository-preview',58);
@@ -507,13 +769,13 @@ test('Plan and Repository start at 42:58 and keep independent preview widths unt
   await page.setViewportSize({width:668,height:800});
   await grip.press('End');
   await checkSplit('plan-step-preview',70);
-  const trigger=page.locator('#plan-command-bar summary');
+  const trigger=page.locator('#plan-command-bar .direct-import');
   const button=await trigger.boundingBox();
   assert.ok(button.x+button.width<=(await grip.boundingBox()).x);
-  await checkToolbarTriangle(trigger,false);
-  await trigger.hover();
-  await checkToolbarTriangle(trigger,true);
-  await trigger.press('Escape');
+  await checkPlanCommands(page,true);
+  assert.ok(await trigger.locator('svg').isVisible());
+  assert.equal(await trigger.getAttribute('title'),'Import Case');
+  assert.equal(await page.getByRole('button',{name:'Import Case'}).count(),1);
   await grip.press('Home');
   await checkSplit('plan-step-preview',25);
   await page.goto(repo);
@@ -618,6 +880,56 @@ test('Repository folder, replacement, history and deletion palettes',async t=>{
   await menu('repo-history');await inspect([S]);
 });
 
+test('DUT Config shares capture history between Task Info and Execution Settings',async t=>{
+  const {page,task,action}=await fixture(t);
+  await page.goto('/#/tasks/list');
+  await page.locator('a[href="#/tasks/info/'+task.id+'"]').first().click();
+  const info=page.locator('dialog.task-info-drawer');
+  await info.getByRole('link',{name:'DUT Config',exact:true}).click();
+  const get=info.getByRole('button',{name:'Get DUT Config'});
+  await get.click();
+  await info.getByText(/Save a BMC or DUT OS address/).waitFor();
+  assert.equal(await info.getByRole('button',{name:'Save'}).count(),0);
+  const endpoint='/api/tasks/'+task.id+'/dut-config';
+  const history=[];
+  await page.route('**'+endpoint+'*',async route=>{
+    if(route.request().method()==='POST'){
+      assert.deepEqual(route.request().postDataJSON(),{latest:history.length||null});
+      history.unshift({id:history.length+1,captured_at:'2026-12-18T15:45:00+08:00'});
+    }
+    const id=Number(new URL(route.request().url()).searchParams.get('capture'))||history.length;
+    const capture={id,targets:{BMC:'bmc.invalid','DUT OS':'dut.invalid','SSH port':2222},warnings:['No IPMI'],
+      summary:[{name:'BMC Version',value:'1.3'+id,source:'IPMI · DUT LAN · MC'},
+        {name:'Management Board/Serial Number',value:'N/A',source:'—'},
+        {name:'Memory',value:'Samsung DDR5 2R PC5-4800 *8',source:'DUT OS · DMI'},
+        {name:'Storage',value:'Advantech SQF-C8MV4-480GDENH *1',source:'DUT OS · lsblk'}],
+      sections:[{name:'OS_info',rows:[{name:'Linux',value:'<b>Example</b>'}]}]};
+    await route.fulfill({json:{latest:history.length,history,capture}});
+  });
+  await get.click();
+  await info.getByText('1.31').waitFor();
+  assert.ok(await info.locator('#task-drawer-content').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await info.getByRole('link',{name:'Overview',exact:true}).click();
+  await info.getByRole('button',{name:'Save',exact:true}).waitFor();
+  await info.getByRole('link',{name:'DUT Config',exact:true}).click();
+  await info.getByText('1.31').waitFor();
+  await info.getByRole('button',{name:'Close',exact:true}).click();
+  await page.goto('/#/execution');
+  await page.locator('#execution-task-select').selectOption(task.id);
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await action('execution-dut-config');
+  await info.getByText('1.31').waitFor();
+  await get.click();
+  await info.getByText('1.32').waitFor();
+  await info.getByRole('combobox').selectOption('1');
+  await info.getByText('1.31').waitFor();
+  await info.getByText('OS info').click();
+  await info.getByText('<b>Example</b>').waitFor();
+  assert.ok(await info.locator('#task-drawer-content').evaluate(el=>el.scrollWidth<=el.clientWidth));
+  if(process.env.DUT_SCREENSHOT)await info.screenshot({path:process.env.DUT_SCREENSHOT});
+  await info.getByRole('button',{name:'Close DUT Config'}).click();
+});
+
 test('Task Info Scope uses Plan rows and a compact All/Clear control',async t=>{
   const {page,base,plan_id,task}=await fixture(t);
   const name='RF-01-002 '+('Single line case name '.repeat(10)).trim();
@@ -634,7 +946,7 @@ test('Task Info Scope uses Plan rows and a compact All/Clear control',async t=>{
   await page.goto(base+'/plans');
   const planTree=page.locator('#plan-case-list table');
   await planTree.locator('[data-plan-case]').first().waitFor();
-  const captions=tree=>tree.locator('.plan-case-caption').evaluateAll(rows=>rows.map(row=>row.innerHTML));
+  const captions=tree=>tree.locator('.plan-case-caption').evaluateAll(rows=>rows.map(row=>row.textContent));
   const planCaptions=await captions(planTree);
   const metrics=tree=>tree.locator('tbody tr').evaluateAll(rows=>rows.map(row=>[
     row.querySelector('.plan-case-caption')? 'case':'folder',
@@ -700,6 +1012,7 @@ test('Task Info Scope uses Plan rows and a compact All/Clear control',async t=>{
   assert.deepEqual(await linkStyle(overview),[...mainGeometry,linkInk,'rgb(48, 79, 102)','3px none '+linkInk]);
   await page.mouse.move(1000,0);
   await page.keyboard.press('Tab');await overview.focus();
+  await checkInsetFocus(overview);
   assert.deepEqual(await linkStyle(overview),[...mainGeometry,linkInk,transparent,'2px solid rgb(172, 216, 255)']);
   async function verifyListScroll(){
     const list=info.locator('.scope-tree-scroll'), position=await toggle.boundingBox();
@@ -864,6 +1177,7 @@ test('Task fields, schedule and drawer command palettes',async t=>{
   await page.evaluate(()=>TaskInfoDrawer.open(null));await inspect([P,D,S],info);
   await info.locator('#manager-type').selectOption('Plan');
   await info.locator('#manager-project').selectOption({label:'Palette'});
+  await info.locator('#manager-sku').selectOption('a');
   await info.locator('[data-drawer-save]:enabled').waitFor();
   await inspect([P,D,S],info);
 });
@@ -874,7 +1188,7 @@ test('Execution, reports, floating viewer and parameter editor palettes',async t
   await page.locator('#execution-task-select').selectOption(task.id);
   await page.locator('[data-execution-case]').first().focus();
   const header=page.locator('.execution-log-pane header');
-  const parameters=await checkParameters(page,header);
+  const parameters=await checkParameters(page,header,'rgb(0, 66, 128)');
   const upper=await parameters.boundingBox(),lower=await header.locator('[data-execution-export]').boundingBox();
   assert.ok(upper.y+upper.height<=lower.y);
   assert.equal(upper.x,lower.x);
@@ -972,7 +1286,7 @@ test('name-only updates, same-version conflict and page style isolation',async t
   const pill=page.locator('#plan-case-list .plan-version-update');
   assert.ok(await pill.evaluate(el=>{
     const style=getComputedStyle(el);
-    return style.borderWidth==='0px'&&parseFloat(style.borderRadius)>=el.offsetHeight/2;
+    return el.getAttribute('aria-label')==='Update'&&el.querySelector('svg')&&el.offsetWidth===24&&style.borderWidth==='0px'&&parseFloat(style.borderRadius)>=el.offsetHeight/2;
   }));
   await action('update-plan-case');await inspect([P,S]);assert.equal(await modal.locator('[data-action=repo-confirm]').innerText(),'Update');await action('repo-close');
   await menu('choose-import-source');
@@ -981,7 +1295,7 @@ test('name-only updates, same-version conflict and page style isolation',async t
   await workspace.locator('#plan-import-submit').click();
   await inspect([D,S,S],page.locator('#import-conflict-dialog'));await action('cancel-import-conflicts');
   await action('close-import-source');
-  for(const [route,selector] of [[base+'/plans','#plan-command-bar summary'],['/#/repository','.repository-tools summary'],['/#/dashboard','[data-action=new-project]']]){
+  for(const [route,selector] of [[base+'/plans','#plan-command-bar .direct-import'],['/#/repository','.repository-tools summary'],['/#/dashboard','[data-action=new-project]']]){
     await page.goto(route);
     const btn=page.locator(selector).first();await btn.waitFor();
     const sheet=page.locator('link[href="/dialog_buttons.css"]');
