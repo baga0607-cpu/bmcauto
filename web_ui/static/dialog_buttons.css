@@ -214,7 +214,7 @@ dialog:is(.execution-dialog, .repo-view-dialog) > .dialog-commands { flex-shrink
   background: #edf2f7;
 }
 .scope-picker.scope-list .scope-pick-line {
-  display:flex; align-items:center; min-height:28px; gap:0;
+  display:flex; align-items:center; min-height:var(--case-list-row-height,28px); gap:0;
 }
 .scope-picker.scope-list .scope-pick-line > input,
 .scope-picker.scope-list .execution-case-check > input {

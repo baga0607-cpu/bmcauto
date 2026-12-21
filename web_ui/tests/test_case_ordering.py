@@ -98,7 +98,7 @@ class CaseOrderingTest(unittest.TestCase):
         self.assertEqual(response.status_code,status,response.get_json())
         return response.get_json()
     def repo_case(self,name,folder=None):
-        source="TEST_CASE = {'name': %r}\ndef execute(client, context=None, preset=None): pass\n" % name
+        source="TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name': %r}\ndef run(ctx): pass\n" % name
         return self.request('POST','/api/repository/testcases',{'source':source,'folder_id':folder},201)['id']
     def repo_ids(self,folder):
         return [r['id'] for r in self.request('GET','/api/repository/testcases') if r['folder_id']==folder]

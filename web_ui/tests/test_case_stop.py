@@ -43,8 +43,9 @@ class CaseStopTest(unittest.TestCase):
         with self.Session() as session:
             module = session.get(TestCase, tc['id']).script_path
         path = self.root.joinpath(*module.split('.'), 'case.py')
-        source = path.read_text(encoding='utf-8').split('def execute(')[0]
-        source += 'def execute(client, context=None, preset=None):\n'
+        source = path.read_text(encoding='utf-8').split('def run(')[0]
+        source += 'def run(ctx):\n'
+        body += "\nwith ctx.step(1) as step:\n    step.checkpoint('probe', 'PASS', actual='OK')"
         path.write_text(source + '\n'.join('    '+line for line in body.splitlines()), encoding='utf-8')
         response = self.client.post('/api/run', json={'task_id': 'task1', 'testcase_id': tc['id'], 'execution_token': self.token})
         self.assertEqual(response.status_code, 200, response.get_json())

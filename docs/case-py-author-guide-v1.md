@@ -1,10 +1,10 @@
 # BMCAgent · case.py 作者指南 v1
 
-2026-12-14｜適用於新版單檔 Case 設計
+2026-12-21｜適用於新版單檔 Case 設計
 
 每個 Case 交付一份 Python 測試程式。除非另有指定，檔名使用「案例編號＋測試名稱」，以小寫英文字母、數字與底線組成，副檔名為 `.py`。例如，RF-01-001 的 Version Discovery Endpoint 使用 `rf_01_001_version_discovery_endpoint.py`。檔案開頭的 `TEST_CASE` 讓審閱者在執行前讀完整個測試流程；BMCAgent 從字典外的 `run(ctx)` 開始執行。整份 Python 使用英文，包括名稱、註解、docstring、測試字串、觀察、Note 與例外訊息。Case ID 由平台建立。
 
-**先選對執行環境。** 下文的範本是 v1 作者介面設計。正式版目前仍檢查 `execute(client, context=None)`。本機 RF-01-002 prototype 已能執行 `run(ctx)`，但工具方法與設定鍵仍有差異，詳見文末對照。[正式匯入器](../web_ui/single_case.py)
+**唯一入口為 `run(ctx)`。** 自 v0.62 起，[單檔匯入器](../web_ui/single_case.py)要求 `TEST_CASE` 內有整數 `schema_version = 1`，並只接受一個同步的 `def run(ctx)`。請移除 `execute()` 及其轉接程式。匯入、預覽、快照與執行使用相同的來源驗證規則。
 
 作者選擇測試路徑、執行步驟、設定判定條件並回報觀察。BMCAgent 管理連線、提供通訊事實，並把證據保存到對應的步驟或 Checkpoint。
 
@@ -14,6 +14,7 @@
 
 ```python
 TEST_CASE = {
+    "schema_version": 1,
     "name": "Read the Redfish service root",
     "automation": "automatic",
     "description": "Verify that a GET request to the service root returns HTTP 200.",
@@ -62,6 +63,7 @@ def run(ctx):
 
 | 欄位 | 何時填寫 | 內容 |
 |---|---|---|
+| `schema_version` | 必填 | 整數 `1`，表示來源結構版本。測項修訂時間仍由 `modified_at` 表示。 |
 | `name` | 必填 | 英文顯示名稱。 |
 | `parameters` | 有可調整參數時填寫 | 以參數名稱為鍵，填寫 `type`、`default`、`description`、`reference`。Plan 保存各自的值，執行時由 `ctx.parameters` 讀取。 |
 | `automation` | 新建 Case 必填 | 依下方「如何選擇 automation」判定等級。 |
@@ -71,6 +73,8 @@ def run(ctx):
 | `environments` | 需要其他機器的 shell 時必填 | 宣告如何取得具名環境，例如從 BMCAgent 經 SSH 登入 Console Server。全程由本機發送時可省略。 |
 | `command_routes` | 任一執行分支會發送命令或請求時必填 | 每條路徑有唯一字典鍵，必填 `from`、`to`、`method`，其餘依介面決定。只在錯誤復原分支使用的路徑也要宣告。 |
 | `test_method` | 必填 | 有順序的清單，每項代表一個步驟，涵蓋驗證、操作和單純記錄資料的步驟。 |
+
+`test_method` 是依執行順序排列的非空清單。每個步驟使用從 1 開始的連續整數 `step_number` 和非空白的 `step`。平台由 `route`、`checkpoints` 與執行內容處理動作和判定，請省略步驟的 `type`、`records`。單純記錄觀察值請用 `step.record(value)`。
 
 ### 參數名稱、用途與取值來源
 
@@ -172,9 +176,9 @@ BMCAgent 所有頁面、歷程與報告的時戳一律換算為台北時間（As
 
 ## 4. 回報判定、觀察與提早結束
 
-作者先標明進入哪個步驟，再於該步驟內執行操作。每取得一筆足以判定的觀察就立即回報，即使遍歷仍在進行。v1 設計以 `ctx.step(n)` 標明邊界，現行呼叫見第 6 節。需要保存程式內的觀察值時，由 Case 明確回報，例如用 `step.record(value)` 記錄版本。驗證時，用 `step.checkpoint(checkpoint_id, judgement=..., ...)` 回報該步已宣告的檢查項目。宣告中的 `expected` 說明驗證條件；呼叫時的 `expected` 選填，用於保存這次實際比較的值。
+作者先標明進入哪個步驟，再於該步驟內執行操作。每取得一筆足以判定的觀察就立即回報，即使遍歷仍在進行。使用 `with ctx.step(n) as step` 標明邊界。需要保存程式內的觀察值時，由 Case 明確回報，例如用 `step.record(value)` 記錄版本。驗證時，用 `step.checkpoint(checkpoint_id, judgement=..., ...)` 回報該步已宣告的檢查項目。宣告中的 `expected` 說明驗證條件；呼叫時的 `expected` 選填，用於保存這次實際比較的值。
 
-**回報操作結果。** 使用現行介面時，先以 `report.begin_step(n)` 標明步驟。操作成功且有資料要呈現時，用 `report.operation_result(actual=...)`；操作失敗時，用 `report.operation_result(failure=reason)`。一次呼叫擇一填寫，之後仍可回報同一步的 Checkpoint。例如 RF-01-002 Step 2 解析成功時回報 `{"top_level_type": type(body).__name__}`；解析失敗時回報失敗原因，再對 `json_parseable` 回報 FAIL、Actual `"Parse failed"` 與原因，對 `top_level_object` 回報「未執行」與原因。
+**回報操作結果。** 操作成功且有資料要呈現時，用 `step.operation_result(actual=...)`；操作失敗時，用 `step.operation_result(failure=reason)`。一次呼叫擇一填寫，之後仍可回報同一步的 Checkpoint。例如 RF-01-002 Step 2 解析成功時回報 `{"top_level_type": type(body).__name__}`；解析失敗時回報失敗原因，再對 `json_parseable` 回報 FAIL、Actual `"Parse failed"` 與原因，對 `top_level_object` 回報「未執行」與原因。
 
 | 判定 | 作者必填 | 報告如何解讀 |
 |---|---|---|
@@ -183,7 +187,7 @@ BMCAgent 所有頁面、歷程與報告的時戳一律換算為台北時間（As
 | Skip | `reason` | 作者明確判定該項不適用；若已有相關觀察，可附 actual。 |
 | 未執行（`Not executed`） | `reason` | 前置受阻，已有資訊不足以完成該項驗證。 |
 
-**逐項說明失敗。** 有具體差異時，在該筆 `report.checkpoint(key, "FAIL", actual=value, reason=reason)` 寫明原因。RF-01-002 收到 `@odata.type = "#Wrong.Type"` 和 `@odata.id = "/wrong"` 時，分別對 `service_root_type_format` 說明型別格式不符，對 `service_root_uri_exact` 說明 URI 必須精確等於 `/redfish/v1/`。兩個欄位皆為字串，因此各步的字串檢查仍判 PASS。
+**逐項說明失敗。** 有具體差異時，在該筆 `step.checkpoint(key, "FAIL", actual=value, reason=reason)` 寫明原因。RF-01-002 收到 `@odata.type = "#Wrong.Type"` 和 `@odata.id = "/wrong"` 時，分別對 `service_root_type_format` 說明型別格式不符，對 `service_root_uri_exact` 說明 URI 必須精確等於 `/redfish/v1/`。兩個欄位皆為字串，因此各步的字串檢查仍判 PASS。
 
 ### 選擇備註層級
 
@@ -220,9 +224,9 @@ RF-01-002 Step 1 若同來源 302 後取得 200，操作的 `actual` 只填 `{"f
 
 | 作者取得的資料 | 作者的回報 |
 |---|---|
-| JSON 物件含有欄位 | 回報 `actual={"present": True}`，再以 `report.record(value)` 記下原值。明確的 JSON `null`、`false`、`0` 與空字串都是已取得的值。 |
-| 已讀到 JSON 物件，確認欄位缺少 | 回報 `actual={"present": False}`，再呼叫 `report.record("Not present")`。 |
-| 前置受阻，例如 Step 2 無法解析 JSON | 在受阻處回報原因，以 `report.finish(observations, blocked=reason)` 結束；流程到此為止，沒有可供 Step 5 記錄的值。 |
+| JSON 物件含有欄位 | 回報 `actual={"present": True}`，再以 `step.record(value)` 記下原值。明確的 JSON `null`、`false`、`0` 與空字串都是已取得的值。 |
+| 已讀到 JSON 物件，確認欄位缺少 | 回報 `actual={"present": False}`，再呼叫 `step.record("Not present")`。 |
+| 前置受阻，例如 Step 2 無法解析 JSON | 對後續未進入的步驟呼叫 `ctx.skip_step(n, "Not executed", reason)`，並結束 `run(ctx)`。 |
 
 ## 5. BMCAgent 自動處理
 
@@ -242,11 +246,11 @@ RF-01-012 使用的 Redfish 遍歷工具管理 HTTP Session、路徑帳密及後
 
 平台將事件綁定當次 Case 執行與宣告快照，核對 Checkpoint 識別值屬於當前步驟，並依步驟編號及識別值保存證據。平台工具自動記錄通訊時間、命令、路徑、請求與回應、例外及失敗原因，並遮蔽密碼等敏感資料。
 
-**步驟邊界與中途停止。** 使用 `ReportedCase` 開始下一步或結束 Case 時，平台收束目前步驟、產生 Outcome，並在 test.log 與 HTML 依 Action、Outcome、各 Checkpoint 的宣告順序呈現。觀察在 Case 回報時即保存。即使遍歷中途停止，已回報的觀察仍可在該步驟查到。
+**步驟邊界與中途停止。** 離開 `with ctx.step(n)` 時，平台收束目前步驟、產生 Outcome，並在 test.log 與 HTML 依 Action、Outcome、各 Checkpoint 的宣告順序呈現。觀察在 Case 回報時即保存。即使遍歷中途停止，已回報的觀察仍可在該步驟查到。
 
 **Skip 與前置受阻。** 平台依作者明確指出的適用範圍，把 Skip 原因配到受影響且尚未執行的項目。RF-01-012 提早結束時，平台為尚無回報的宣告項目保留「未執行」與受阻原因。
 
-**最終狀態與相容輸出。** RF-01-012 使用的 `ReportedCase` 依已回報的事實彙整結果。明確回報程式錯誤時為 Error；有失敗判定時為 Fail；其餘情況若前置受阻、仍有未執行項目或無任何通過的驗證，為 Block。其餘可通過的結果中，有明確 C-PASS 才彙整為 C-PASS，否則為 Pass。全部 Checkpoint 通過並附 Case Note，最終仍是 Pass；同時有 C-PASS 與 FAIL，最終為 Fail。平台寫入最終紀錄，並產生 `case_result` 與 `_tc_status` 供既有呼叫端讀取。
+**最終狀態。** 平台依已回報的事實彙整結果。程式錯誤為 Error。操作失敗或有 FAIL 判定時為 Fail。其餘情況若前置受阻、仍有未執行項目或無任何通過的驗證，為 Block。可通過的結果中，有明確 C-PASS 才彙整為 C-PASS，否則為 Pass。
 
 **失敗摘要。** 未傳入自訂 `summary` 且有 Checkpoint 判 FAIL 時，平台產生預設的 Fail 摘要，依宣告順序列出失敗的 Checkpoint、當次顯示標籤與回報原因。同一個 Checkpoint 多筆 FAIL 計為一項；「未執行」的原因保留在該列。RF-01-002 的雙失敗摘要先列 Step 3 B，再列 Step 4 B，兩筆 Actual 留在各自的結果列。摘要同時寫入 `case_result["reason"]` 與 test log 的最終 Reason。
 
@@ -261,7 +265,6 @@ RF-01-012 使用的 Redfish 遍歷工具管理 HTTP Session、路徑帳密及後
 | `Step n \| Action` | 步驟的 `step` 原文 | 開始執行操作。發送命令或 HTTP 請求時，平台將該次請求與回應證據放在此步。 |
 | `Step n \| Outcome` | 留白 | 平台產生 Outcome 列，依操作結果呈現完成狀態與已回報的 Actual。`COMPLETED` 表示操作已完成；驗證的 PASS／FAIL 來自 Case 的 Checkpoint 判定。例如 JSON 解析完成時，Actual 為 `{"top_level_type": "dict"}`，Judgement 為 `COMPLETED`。 |
 | `Step n \| Checkpoint A`、`Step n \| Checkpoint B` … | 該 Checkpoint 宣告的 `expected` 原文 | 每步從 A 起，依宣告順序固定分配字母。事件與證據仍以原有 Checkpoint 識別值配對。依第 4 節呈現判定與適用的 Expected、Actual、Reason、Note。 |
-| `Step n \| Record` | 該筆觀察的記錄說明 | 呈現單純記錄的值，例如 RF-01-002 步驟 5 讀到的 RedfishVersion `1.18.0`。 |
 
 **test.log。** 保留 Web UI Run Log、Platform connection、各步執行內容及最終結果的順序。步驟標題使用「定位標籤 | Description」，多行描述完整保留在標題下方，區塊內省略重複的 Description 欄位。Outcome 標題到 `Outcome` 為止，成功時列 Actual，再列 Judgement；操作失敗或前置受阻時列 Reason 與 Judgement，省略沒有取得的 Actual。以下為 RF-01-002 的完整 Outcome 區塊：
 
@@ -277,44 +280,42 @@ Judgement: COMPLETED
 
 多筆觀察在同一列按判定分組，可展開逐筆閱讀，每筆顯示完整 Actual。已宣告而沒有資料的列保留，結果欄留白；已有 Skip 或受阻原因就顯示。保留 `0`、`false`、空字串等實際值。
 
-**Record 的呈現。** RF-01-002 Step 5 已執行時，test log 與 HTML 依序呈現 Action、Outcome、Record。Outcome 以 `COMPLETED` 和 `present` 說明讀取結果；Record 同為 `COMPLETED`，顯示原值或 `"Not present"`。前置受阻時，Outcome 與 Record 均顯示 `Not executed` 和受阻原因，兩列皆省略 Actual。
+**觀察值的呈現。** RF-01-002 Step 5 以 `step.operation_result(actual={"present": present})` 回報讀取情況，再以 `step.record(value)` 記錄值。兩者會在同一個 Outcome 的 `actual` 中以 `operation` 和 `recorded` 表示。只有 `record` 時，Outcome 直接呈現記錄值。前置受阻時顯示 `Not executed` 與原因。
 
-本機工作區的 RF-01-002 定稿樣本供後續 Case 核對輸出。[完整 test.log](../../report-previews/RF-01-002-action-outcome-test.log) · [HTML 報告](../../report-previews/RF-01-002-action-outcome-report.html)
 
-## 6. 可執行範例與實作界線
+## 6. Checkpoint 與命令復原
 
-| 環境 | 作者目前可以依賴的行為 |
+復原會重新進入原始快照的 `run(ctx)`。保持 Step 編號和命令識別穩定，依序進入 `with ctx.step(n) as step`。已完成的 Checkpoint 會還原結果，可用 `step.done(key)` 略過相關操作。相同 key 的多筆觀察在最後一筆才使用 `final=True`（預設值），先前各筆傳入 `final=False`。中斷前尚未完成的一組觀察會重新收集。
+
+在 Step 內以 `commands` 字典宣告命令，鍵就是執行時使用的 `command_id`。操作說明統一寫在 `step`，命令內省略 `description`。以下範例用屬性值查證設定是否已生效。
+
+```python
+"commands": {
+    "set_mode": {
+        "recovery": "verify_required",
+        "verify": "platform.property_value",
+        "verify_uri": "/redfish/v1/Systems/1",
+        "property": "IndicatorLED",
+        "expected": "Off"
+    }
+}
+```
+
+呼叫 `step.redfish.patch(uri, body=body, command_id="set_mode")`。同一步對多個資源使用同一命令時，另傳穩定的 `target_id`。命令結果可能是已保存的回應，或是查證證據。後者的 `status` 為 `None`，須讀取 `verification` 的 `outcome` 與證據後再判定。查證本身不會替 Case 判為 PASS。
+
+| recovery | 送出後失去回應的處理 |
 |---|---|
-| 現行正式版 | 匯入器讀取字面值 `TEST_CASE` 並檢查 `execute(client, context=None)`。RF-01-002 與 RF-01-012 均透過此入口使用 `ReportedCase` 與 `RedfishRoute`，現行寫法見下表。 |
-| 本機 RF-01-002 prototype | 已用真實 Task Connection 驗證 `run(ctx)`、`ctx.step(n)`、`step.get(...)`、`step.check(key, passed, expected, actual)`、`step.record(value)`、JSONL、易讀 log 與三欄 HTML。該版路徑使用 `task.connection.host`，GET 工具內建 15 秒 timeout 與同來源重新導向處理。 |
-| v1 作者介面 | 本指南採用具名 LAN port、每次請求的認證／重新導向／timeout 選項，以及明確的 Checkpoint 判定。示例方法名稱供新版實作對齊。 |
+| `read_only` | 只讀。一般 Redfish GET／HEAD 可省略命令宣告。成功的 GET 預設重用原回應，重新探索時可指定 `refresh=True`。 |
+| `repeatable` | 作者確認可安全重複的操作，復原時允許重送。 |
+| `verify_required` | 指定 `verify`。只有查證結果為 `not_executed` 才會重送。 |
+| `manual_required` | 保持中斷，等待人工處理。未決寫入禁止直接重跑。 |
 
-### RF-01-002 現行寫法對照
+平台工具為 `platform.property_value`、`platform.resource_exists`、`platform.bmc_reset`、`platform.host_power_cycle`、`platform.redfish_task`、`platform.firmware_update`。提供可唯讀查詢的 `verify_uri`。重置類比較指定屬性（預設 LastResetTime），工作類需有該次操作專屬的工作 URI。證據不足維持 Unknown。自訂查證使用 `case.function_name`，函式接收 `(ctx, command)`，只做查詢，回傳 `ctx.verification.completed(evidence=...)` 或同介面的 `in_progress`、`not_executed`、`failed`、`unknown`。原始 SDK 呼叫、外部程序與自行執行的命令不受 Step 命令保護。
 
-現行單檔 Case 從 `execute(client, context=None)` 建立 `report = ReportedCase(context, TEST_CASE, CaseFailure)`。早期 prototype 從 `run(ctx)` 進入，使用 `ctx.step(n)`、`step.get(...)`、`step.check(key, passed, ...)` 與 `step.record(value)`。下表對照現行來源中的呼叫。[RF-01-002 現行可執行來源](../test_assets/redfish/rf_01_002_service_root_endpoint.py)
+動態項目使用 `step.targets(group, [(target_id, expected), ...])` 取得 `(key, target_id, present)`。首次完整列舉後固定順序與預期值。再次查詢時，新增項目不納入本次執行，消失項目以 `present=False` 交由作者判定。請勿在命令 ID、目標 ID、URI、觀察或證據中寫入密碼及權杖。隔離範例見[並行與復原測試](../web_ui/tests/test_parallel_execution.py)。
 
-| 操作 | 現行 RF-01-002 的寫法 |
-|---|---|
-| 取得最終回應 | `report.begin_step(1)` 後以該步宣告的 route 建立 `RedfishRoute`。在 `route.traversal(...)` 中呼叫 `response = get(urljoin(route.host, ENDPOINT))`，從 `response.uri`、`response.status`、`response.text` 取得最終 URI、狀態碼與本文。 |
-| 回報操作與驗證 | `report.operation_result(actual={"final_uri": response.uri, "status": response.status})` 回報 GET 結果。以 `report.checkpoint("http_status", "PASS", expected=200, actual=response.status)` 回報最終 200，其他最終狀態碼明確回報 FAIL 與原因。 |
-| 留下純觀察值 | 現行 `test_method` 在 Step 5 宣告一個 Action 及一筆同一步號、`type="Record"` 的項目。`report.record(value)` 使用當前步驟唯一的 Record 宣告。第 2 節省略 `type` 的寫法屬於 v1 作者介面設計。 |
-| 結束 Case | `report.finish(observations, blocked=reason)` 交付觀察與受阻原因，正常走完時 `reason` 為空字串。此 Case 省略自訂 `summary`；最終判定與預設摘要見第 5 節。 |
+### RF-01 範例
 
-Step 3、4 的失敗原因與 Step 5 的 Record 可在同一份執行結果逐列核對。[雙失敗 test log](../../report-previews/rf-01-002-platform-summary/test.log) · [HTML 報告](../../report-previews/rf-01-002-platform-summary/report.html)
-
-### RF-01-012 現行寫法對照
-
-下表摘錄現行 Case 的呼叫。遍歷、解析與判定條件可在完整來源中逐步對照。[RF-01-012 可執行來源](../test_assets/redfish/rf_01_012_relative_uri_references.py)
-
-| 作者要做的事 | RF-01-012 在 `execute(...)` 內的寫法 |
-|---|---|
-| 開始回報、標明步驟 | 先建立 `report = ReportedCase(context, TEST_CASE, CaseFailure)`，進入遍歷前呼叫 `report.begin_step(2)`。 |
-| 使用宣告的路徑、逐跳檢查 | 以 `RedfishRoute(context, TEST_CASE["command_routes"][route_name])` 取得路徑。在 `with route.traversal(redirect_statuses=redirect_statuses, max_redirects=5, allow_target=allow_target, inspect_hop=inspect_hop) as get:` 內呼叫 `get(requested)`。 |
-| 回報 Step 2 觀察 | 在 `inspect_hop(hop)` 內讀取 `hop.headers`，以 `report.checkpoint("link_header_syntax", ...)` 回報本跳的判定與 actual。遍歷的未讀原因及整體結果用 `"traversal_complete"` 回報。Step 1、2、3 的 Checkpoint 均以宣告的具名鍵回報。 |
-| 結束並提供背景 | 正常走完時呼叫 `report.finish(observations, summary=summary)`。受阻可傳 `blocked=reason`，若當前操作也失敗，再傳 `operation_failure=reason`。程式錯誤用 `error=...`，整個 Case 的備註可用 `note=...`。這些呼叫只須給觀察與原因，最終狀態依第 5 節彙整。 |
-
-使用已保存的實測回應重跑時，Step 2 的 Link 語法觀察有 997 筆 PASS、94 筆 FAIL，遍歷結果為 PASS，Case 最終為 Fail。[RF-01-012 實測重播 test.log](../../report-previews/rf-01-012-platform-verdict/test.log)
-
-以下為早期 prototype 的執行產物；後續 Case 的輸出格式以第 5 節定稿樣本為準。[RF-01-002 早期 prototype 來源](../../bmca-runtime/prototypes/case-authoring-20261123/RF-01-002.py)、[易讀 log](../../bmca-runtime/prototypes/case-authoring-20261123/runs/20261123T071605978194Z/test.log) 與[三欄 HTML](../../bmca-runtime/prototypes/case-authoring-20261123/runs/20261123T071605978194Z/report.html) 可逐列對照；上述 prototype 位於 BMCAgent repository 外。
-
-第 5 節的最終狀態規則適用於採用 `ReportedCase` 的 Case。其他執行路徑的混合判定，以及 v1 的完整暫停、續跑與動態登記介面，仍屬後續工作。
+- [RF-01-002](../test_assets/redfish/rf_01_002_service_root_endpoint.py) 示範同源重新導向、獨立 Checkpoint、前置受阻及版本觀察。`run(ctx)` 可回傳觀察值字典，最終判定由平台彙整。
+- [RF-01-012](../test_assets/redfish/rf_01_012_relative_uri_references.py) 示範在遍歷中逐筆回報觀察。
+- [離線測試](../web_ui/tests/test_rf01_v1_cases.py) 使用模擬回應執行全部 13 支 RF-01 測項。

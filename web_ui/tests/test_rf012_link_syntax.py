@@ -19,6 +19,7 @@ case = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(case)
 sys.path.insert(0, str(SOURCE.parents[2] / "web_ui"))
 from case_log import CaseLog
+from case_recovery import run_module
 
 ROOT = "/redfish/v1/"
 
@@ -75,10 +76,10 @@ class RelativeReferenceTest(unittest.TestCase):
         self_outer = self
         with patch.object(socket.socket, "connect", side_effect=AssertionError("No network")),              patch.object(requests, "Session", Session), contextlib.redirect_stdout(io.StringIO()) as console:
             if expected == "Pass":
-                case.execute(None, context)
+                run_module(case, None, context)
             else:
                 with self.assertRaises(case.CaseFailure if expected == "Fail" else RuntimeError):
-                    case.execute(None, context)
+                    run_module(case, None, context)
         self.assertEqual(context["case_result"]["status"], expected)
         self.assertEqual(context["_tc_status"], "PASS" if expected == "Pass" else "FAIL")
         self.assertTrue(context["case_result"]["reason"])
@@ -295,12 +296,14 @@ class RelativeReferenceTest(unittest.TestCase):
             self.run_case({}, "Error")
         self.run_case({}, "Fail", settings={})
         _, _, _, output=self.run_case({ROOT:root()}, platform_log=False)
-        self.assertIn("method_results", output)
+        self.assertIn("Final result", output)
 
     def test_sensitive_headers_redacted(self):
-        result, _, _, output=self.run_case({ROOT:response(root(),headers={
+        _, _, logger, output=self.run_case({ROOT:response(root(),headers={
             "Set-Cookie":"secret-cookie","Authorization":"secret-auth","X-Auth-Token":"secret-token"})})
-        self.assertEqual(result["evidence"][0]["headers"],{})
+        evidence, = [r for r in logger.records if r["kind"] == "http"]
+        for name in ("Set-Cookie", "Authorization", "X-Auth-Token"):
+            self.assertEqual(evidence["headers"][name], "[REDACTED]")
         self.assertNotIn("secret-",output)
 
 

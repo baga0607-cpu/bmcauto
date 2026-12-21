@@ -55,7 +55,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     await page.goto('http://execution.test/#/execution');
     const table = page.locator('.execution-case-table');
     await table.waitFor();
-    const reportButton=page.locator('.execution-toolbar [data-action=execution-report-preview]');
+    const reportButton=page.locator('.execution-log-summary [data-action=execution-report-preview]');
     assert.equal(await reportButton.isDisabled(),true);
     const rootRow=page.locator('[data-execution-case=root]');
     await Promise.all([page.waitForRequest(r=>new URL(r.url()).pathname.endsWith('/tasks/task/testcases/root/logs')),rootRow.focus()]);
@@ -66,8 +66,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     const log=page.locator('.execution-log-pane [data-execution-events] tr td:last-child');
     await page.waitForFunction(()=>document.querySelector('[data-execution-events] td:last-child')?.textContent==='Evidence /api/tasks/second/testcases/root/logs');
     releaseOldLog();
-    const settings=page.locator('.execution-toolbar').getByRole('button',{name:'Settings'});
-    await settings.click();
+    const settings=page.locator('.execution-task-header').getByRole('button',{name:'Settings'});
     await reportButton.click();
     const frame=page.frameLocator('.report-preview-frame');
     await frame.getByText('Report /api/tasks/second/testcases/root/report-preview',{exact:true}).waitFor();
@@ -85,22 +84,17 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     assert.equal(await table.locator('thead,[draggable=true]').count(),0);
     assert.equal(await page.locator('[data-action=execution-select-all],[data-action=execution-run-one]').count(),0);
     const header = page.locator('.execution-task-header');
-    const positions = await header.locator('.plan-current>span,select,[data-execution-total]').evaluateAll(
+    const positions = await header.locator('.plan-current>span,select,[data-action=execution-pin],[popovertarget]').evaluateAll(
       items=>items.map(item=>item.getBoundingClientRect().left));
-    assert.ok(positions[0]<positions[1] && positions[1]<positions[2]);
+    assert.ok(positions[0]<positions[1] && positions[1]<positions[2] && positions[2]<positions[3]);
     const heading=header.locator('.plan-current>span');
     assert.equal(await heading.textContent(),'Execution');
     assert.deepEqual(await heading.evaluate(el=>{
       const css=getComputedStyle(el);
       return [css.color,css.borderRightWidth];
     }),['rgb(16, 42, 67)','1px']);
-    const muted='rgb(95, 114, 134)';
-    assert.deepEqual(await header.locator('.execution-duration').evaluate(el=>[
-      getComputedStyle(el).color,getComputedStyle(el.querySelector('svg')).stroke,
-      getComputedStyle(el.querySelector('strong')).color
-    ]),[muted,muted,muted]);
-    assert.ok(await header.evaluate(el=>Math.abs(el.getBoundingClientRect().right-
-      parseFloat(getComputedStyle(el).paddingRight)-el.querySelector('.execution-duration').getBoundingClientRect().right)<1));
+    const strip=page.locator('.execution-results[aria-current=true]');
+    assert.equal(await strip.locator('.execution-duration svg').count(),1);
     assert.deepEqual(await table.locator('.execution-folder-name svg').first().evaluate(el=>{
       const css=getComputedStyle(el);
       return [css.stroke,css.fill];
@@ -116,18 +110,13 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     assert.equal(await caseFilter.evaluate(el=>getComputedStyle(el).textAlign),'left');
     const white='rgb(255, 255, 255)';
     assert.equal(await caseFilter.evaluate(el=>getComputedStyle(el).backgroundColor),white);
-    const strip=page.locator('.execution-results');
-    assert.equal(await strip.locator('strong').innerText(),'Results');
-    assert.equal(await strip.getAttribute('aria-label'),'Task Results');
-    assert.deepEqual(await strip.locator('strong,span').evaluateAll(labels=>
-      labels.map(el=>getComputedStyle(el).color)),['rgb(16, 42, 67)',...Array(5).fill('rgb(78, 100, 117)')]);
-    assert.deepEqual(await strip.locator('b').evaluateAll(counts=>Object.fromEntries(
-      counts.map(el=>[el.parentElement.className,getComputedStyle(el).color]))),{
-      passed:'rgb(23, 99, 65)',failed:'rgb(163, 38, 50)','c-pass':'rgb(119, 82, 10)',
-      block:'rgb(0, 0, 0)',tbd:'rgb(82, 100, 119)'
-    });
-    assert.deepEqual(await strip.locator('b').evaluateAll(counts=>
-      counts.map(el=>getComputedStyle(el).backgroundColor)),Array(5).fill(white));
+    assert.equal(await page.getByRole('group',{name:'Task Results'}).count(),1);
+    assert.deepEqual(await strip.locator('.monitor-count').evaluateAll(items=>items.map(el=>el.title.split(' · ')[0])),
+      ['PASS','C-PASS','FAIL','Block','NR']);
+    assert.ok(await strip.locator('.monitor-count,.monitor-count b').evaluateAll(items=>items.every(el=>{
+      const style=getComputedStyle(el);
+      return style.backgroundColor==='rgba(0, 0, 0, 0)' && style.textDecorationLine==='none';
+    })));
     if(await page.evaluate(()=>CSS.supports('appearance:base-select'))){
       await caseFilter.click();
       const offsets=await caseFilter.locator('option').evaluateAll(options=>options.map(option=>{
@@ -138,7 +127,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
       assert.deepEqual(offsets,[10,10,10]);
       await page.keyboard.press('Escape');
     }
-    const actual=header.locator('[data-execution-total]');
+    const actual=strip.locator('[data-execution-total]');
     const nr=table.locator('[data-execution-case=first] [data-action=execution-annotation]');
     assert.match(await nr.getAttribute('aria-label'),/^Result Annotation: NR · /);
     assert.ok(await nr.locator('svg').isVisible());
@@ -147,32 +136,21 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     assert.equal(await header.getByText(/estimate/i).count(),0);
     assert.equal(await table.locator('[data-execution-case=root] [data-execution-time]').innerText(),'00:01:30');
     assert.equal(await table.locator('[data-execution-case=first] [data-execution-time]').innerText(),'--:--:--');
-    const headerBox=await header.boundingBox();
+    const headerBox=await strip.boundingBox();
     const toolbarBox=await page.locator('.execution-toolbar').boundingBox();
-    assert.ok(Math.abs(toolbarBox.y-headerBox.y-headerBox.height)<1,'Toolbar directly follows the header');
+    assert.ok(Math.abs(toolbarBox.y-headerBox.y-headerBox.height)<1,'Toolbar directly follows the monitor');
     const originalViewport=page.viewportSize();
     for(const width of [668,1024,1110,1440,1920]){
       await page.setViewportSize({...originalViewport,width});
       const [controls,logHeader,cases,logBody]=await Promise.all(
         ['.execution-toolbar','.execution-log-pane header','.execution-case-scroll','.execution-log-body'].map(selector=>page.locator(selector).boundingBox()));
       assert.ok(Math.abs(controls.y-logHeader.y)<=1,'Test log header aligns with the toolbar');
-      assert.ok(Math.abs(controls.height-logHeader.height)<=1,'Both panel headers have the same height');
-      assert.ok(Math.abs(cases.y-logBody.y)<=1,'Case list and log body start on the same line');
-      const totals=await page.locator('.execution-results').boundingBox();
-      const gaps=await page.locator('.execution-results strong').evaluate(label=>{
-        const text=document.createRange();
-        text.selectNodeContents(label);
-        const divider=label.getBoundingClientRect().right;
-        const pass=label.parentElement.querySelector('.passed').getBoundingClientRect();
-        return [divider-parseFloat(getComputedStyle(label).borderRightWidth)-text.getBoundingClientRect().right,
-          pass.left-divider];
-      });
-      const gap=width<=980?7:width<=1155?10:16;
-      assert.ok(gaps.every(value=>Math.abs(value-gap)<0.5),
-        'Results and PASS gaps at '+width+'px: '+gaps);
+      assert.equal(controls.y+controls.height,cases.y);
+      assert.equal(logHeader.y+logHeader.height,logBody.y);
+      const totals=await strip.boundingBox();
+      assert.equal(totals.height,32);
       const summary=await page.locator('.execution-log-summary').boundingBox();
-      assert.equal(totals.y,summary.y);
-      assert.equal(totals.height,summary.height);
+      assert.equal(cases.y,summary.y);
       assert.deepEqual(await title.evaluate(el=>{
         const style=getComputedStyle(el);
         return [style.fontSize,style.lineHeight,style.fontWeight];
@@ -181,25 +159,26 @@ test('Execution projects the Plan order onto scope and selects folder contents',
         items=>items.map(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el).borderBottomWidth]));
       assert.deepEqual(styles,[
         ['rgb(228, 240, 249)','1px'],['rgb(255, 255, 255)','0px'],
-        ['rgba(0, 0, 0, 0)','0px'],['rgba(0, 0, 0, 0)','0px']
+        ['rgba(0, 0, 0, 0)','1px'],['rgba(0, 0, 0, 0)','0px']
       ]);
       assert.ok(await title.evaluate(el=>el.scrollWidth<=el.clientWidth));
       const params=await page.locator('.execution-log-title .case-parameters').boundingBox();
       const download=await page.locator('[data-execution-export]').boundingBox();
       assert.ok(params.y+params.height<=summary.y && download.y>=summary.y);
-      assert.equal(params.x,download.x);assert.equal(params.width,download.width);
+      assert.equal(params.x+params.width,download.x+download.width);
+      const report=await reportButton.boundingBox();
+      assert.ok(report.x+report.width<download.x && report.y===download.y);
       assert.ok(totals.y>=(await settings.boundingBox()).y+30 && totals.y+totals.height<=cases.y);
       assert.equal(await page.locator('.execution-results .tbd b').innerText(),'3');
-      assert.equal(await strip.locator('.tbd b').evaluate(el=>getComputedStyle(el).fontSize),width<=1010?'12px':'15px');
-      // Exercise the same CSS with and without Running, without changing live counts.
-      for(const running of [false,true]){
-        const layout=await strip.evaluate((el,running)=>{
+      // Four digits must fit each judgement even while running.
+      {
+        const layout=await strip.evaluate(el=>{
           const probe=el.cloneNode(true);
           probe.style.cssText='position:absolute;visibility:hidden;width:'+el.getBoundingClientRect().width+'px';
           el.parentElement.append(probe);
           try {
             const group=probe.querySelector('.execution-result-counts');
-            if(running)group.insertAdjacentHTML('beforeend','<span class="running">Running <b>1</b></span>');
+            probe.querySelector('.monitor-state').textContent='Running';
             const digits=[...group.querySelectorAll('b')];
             const widths=digits.map(b=>b.getBoundingClientRect().width);
             digits.forEach(b=>b.textContent='8888');
@@ -209,13 +188,13 @@ test('Execution projects the Plan order onto scope and selects folder contents',
               fits:probe.scrollWidth<=probe.clientWidth
             };
           } finally { probe.remove(); }
-        },running);
+        });
         assert.ok(layout.stable && layout.rows===1,'Four digits on one line at '+width+'px');
-        if(!running || width>=981)assert.ok(layout.fits,'All counts fit at '+width+'px');
+        assert.ok(layout.fits,'All counts fit at '+width+'px');
       }
       const runBox=await page.locator('[data-action=run]').boundingBox();
       const settingsBox=await settings.boundingBox();
-      assert.ok(settingsBox.x+settingsBox.width<runBox.x && Math.abs(settingsBox.y-runBox.y)<1);
+      assert.ok(settingsBox.x>runBox.x && settingsBox.y+settingsBox.height<=totals.y);
       assert.equal(await page.locator('.execution-log-pane').evaluate(el=>getComputedStyle(el).borderLeftWidth),'1px');
       assert.ok(controls.x+controls.width<=logHeader.x && controls.y+controls.height<=cases.y+1);
       for(const b of await page.locator('.execution-toolbar').getByRole('button').all()){
@@ -226,7 +205,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
       await settings.click();
       const popup=await page.locator('#execution-settings-menu').boundingBox();
       const trigger=await settings.boundingBox();
-      assert.ok(popup && Math.abs(popup.x-trigger.x)<2 && Math.abs(popup.y-trigger.y-trigger.height)<6,
+      assert.ok(popup && Math.abs(popup.x+popup.width-trigger.x-trigger.width)<2 && Math.abs(popup.y-trigger.y-trigger.height)<6,
         JSON.stringify({width,trigger,popup}));
       await page.keyboard.press('Escape');
     }
@@ -235,6 +214,9 @@ test('Execution projects the Plan order onto scope and selects folder contents',
       await Promise.all([page.waitForResponse(r=>r.url().endsWith('/selection')),action()]);
     };
     const folder = table.locator('[data-execution-folder=folder]');
+    await page.mouse.move(0,0);
+    const folderBackground=row=>row.locator('td').first().evaluate(td=>getComputedStyle(td).backgroundColor);
+    assert.equal(await folderBackground(table.locator('[data-execution-folder=""]')),await folderBackground(folder));
     const rootBox=table.locator('[data-execution-folder=""] input');
     const count=table.locator('.repository-folder-count');
     assert.equal(await count.innerText(),'(3)');
@@ -351,7 +333,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
       const title=row.querySelector('.execution-title'),suffix=row.querySelector('.execution-suffix');
       return [row.offsetHeight,title.scrollWidth>title.clientWidth,getComputedStyle(suffix).fontSize,
         row.cells[1].offsetWidth,getComputedStyle(row.cells[1]).fontSize,row.cells[2].offsetWidth];
-    }),[28,true,'10px',60,'11px',38]);
+    }),[26,true,'10px',60,'11px',38]);
     async function treeOffsets(view) {
       const positions={};
       for(const [kind,ids] of [['folder',['','folder','nested']],['case',['root','first','leaf']]]){

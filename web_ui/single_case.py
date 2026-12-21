@@ -1,6 +1,5 @@
 """Repository imports and independent Plan scripts. Reading metadata never runs code."""
 import ast
-import inspect
 import hashlib
 import json
 import logging
@@ -72,17 +71,8 @@ def metadata(source, *, authoring=False):
             if field in spec and not isinstance(spec[field], str):
                 raise ps.StateError(f'Parameter {key}.{field} must be text')
     validate_settings(meta, {key: spec['default'] for key, spec in parameters.items()})
-    functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'execute']
-    if len(functions) != 1:
-        raise ps.StateError('Define one synchronous execute(client, context=None) function')
-    args = functions[0].args
-    names = [arg.arg for arg in args.posonlyargs + args.args]
-    if not names or names[0] != 'client' or 'context' not in names:
-        raise ps.StateError('execute must accept client and context')
-    # Required extra arguments would make the declared runtime interface unusable.
-    required = names[:len(names) - len(args.defaults)]
-    if any(name not in ('client', 'context', 'preset') for name in required) or any(default is None for default in args.kw_defaults):
-        raise ps.StateError('execute has unsupported required arguments')
+    import case_recovery
+    case_recovery.validate(meta, tree)
     return meta
 
 
@@ -217,7 +207,7 @@ def definition(root, tc):
     return dict(**tc.to_dict(), source=source, metadata=meta, **source_dates(meta), settings=json.loads(tc.settings_json or '{}'))
 
 
-def execute_script(root, module_path, client, context):
+def execute_script(root, module_path, client, context, *, snapshot=None, recovery=None):
     path = Path(root).joinpath(*module_path.split('.')).with_suffix('.py').resolve()
     if not path.is_relative_to(Path(root).resolve()):
         raise ps.StateError('Invalid script path')
@@ -228,15 +218,11 @@ def execute_script(root, module_path, client, context):
     previous = sys.modules.get(module_path)
     sys.modules[module_path] = module
     try:
-        exec(compile(path.read_text(encoding='utf-8'), str(path), 'exec'), module.__dict__)
-        kwargs = {'context': context}
-        # Stored Plan copies can still use the earlier single-file entry point.
-        if 'preset' in inspect.signature(module.execute).parameters:
-            kwargs['preset'] = (context.get('case_settings') or {}).get('preset')
-        log = (context or {}).get('log')
-        if hasattr(log, 'declare_methods'):
-            log.declare_methods(getattr(module, 'TEST_CASE', {}).get('test_method') or [])
-        module.execute(client, **kwargs)
+        source = snapshot if snapshot is not None else path.read_text(encoding='utf-8')
+        metadata(source)
+        exec(compile(source, str(path), 'exec'), module.__dict__)
+        import case_recovery
+        return case_recovery.run_module(module, client, context, recovery)
     finally:
         if previous is None:
             sys.modules.pop(module_path, None)
@@ -878,12 +864,6 @@ def register(app, runtime):
             raise ps.StateError('This configuration already has a copy at the repository version.', 409)
         meta = metadata(reference.source_text)
         current = json.loads(tc.settings_json or '{}')
-        # Upgrade the RF-01-005 field only when adopting its renamed declaration.
-        if (previous_meta['name'].split()[:1] == ['RF-01-005']
-                and set(previous_meta.get('parameters', {})) == {'preset'}
-                and set(meta.get('parameters', {})) == {'expected_redfish_version'}
-                and 'preset' in current):
-            current.setdefault('expected_redfish_version', current['preset'])
         settings = {}
         for key, spec in meta.get('parameters', {}).items():
             value = current.get(key, spec['default'])
@@ -1290,15 +1270,20 @@ def register(app, runtime):
         if tc.plan_id != plan_id or tc.script_kind != 'single':
             raise ps.StateError('Single-file Plan Test Case not found', 404)
         result = definition(runtime['MAIN_PROGRAM_DIR'], tc)
-        result['editing_locked'] = bool(s.query(TaskTestCase).filter_by(testcase_id=tc_id, status='Running').first())
+        result['editing_locked'] = legacy_running(s,tc_id)
         return definition_response(result)
+
+    def legacy_running(s,tc_id):
+        from models import ExecutionBatch
+        return s.query(TaskTestCase).outerjoin(ExecutionBatch,ExecutionBatch.task_id==TaskTestCase.task_id).filter(
+            TaskTestCase.testcase_id==tc_id,TaskTestCase.status=='Running',ExecutionBatch.task_id.is_(None)).first() is not None
 
     @route('/api/plans/<plan_id>/testcases/<tc_id>/definition', ['PUT'])
     def single_update(s, data, plan_id, tc_id):
         tc = ps.require(s, TestCase, tc_id)
         if tc.plan_id != plan_id or tc.script_kind != 'single':
             raise ps.StateError('Single-file Plan Test Case not found', 404)
-        if s.query(TaskTestCase).filter_by(testcase_id=tc_id, status='Running').first():
+        if legacy_running(s,tc_id):
             raise ps.StateError('This Test Case is running. Stop or finish execution before editing.', 409)
         if data.get('settings_revision') != (tc.settings_revision or 0):
             raise ps.StateError('The Plan Test Case changed. Reload before saving.', 409)

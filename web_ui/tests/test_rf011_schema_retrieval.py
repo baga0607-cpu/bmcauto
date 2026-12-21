@@ -1,4 +1,6 @@
 """Offline RF-01-011 checks; no production DB or network access."""
+from types import SimpleNamespace
+from case_recovery import run_module
 import ast
 import contextlib
 from datetime import datetime, timezone
@@ -80,10 +82,10 @@ class FragmentTest(unittest.TestCase):
         self_outer = self
         with patch.object(socket.socket, "connect", side_effect=AssertionError("No network")),              patch.object(requests, "Session", Session), contextlib.redirect_stdout(io.StringIO()) as console:
             if expected == "Pass":
-                case.execute(None, context)
+                run_module(case, None, context)
             else:
                 with self.assertRaises(case.CaseFailure if expected == "Fail" else RuntimeError):
-                    case.execute(None, context)
+                    run_module(case, None, context)
         self.assertEqual(context["case_result"]["status"], expected)
         self.assertEqual(context["_tc_status"], "PASS" if expected == "Pass" else "FAIL")
         self.assertTrue(context["case_result"]["reason"])
@@ -161,7 +163,7 @@ class FragmentTest(unittest.TestCase):
             Description="Use #/Name as an example", WebsiteUri="https://external.invalid/#anchor",
             Actions={"#Reset": {"target": ROOT + "#/Danger"}})}, "Fail")
         self.assertEqual(result["observations"]["fragment_count"], 0)
-        self.assertIn("No applicable", result["reason"])
+        self.assertIn("Applicable fragment references found", result["reason"])
         self.assertEqual(len(calls), 1)
 
     def test_target_fetch_strips_fragment_and_caches(self):
@@ -333,7 +335,7 @@ class FragmentTest(unittest.TestCase):
             self.run_case({}, "Error")
         self.run_case({}, "Fail", settings={})
         _, _, _, output = self.run_case(self.fixture(), platform_log=False)
-        self.assertIn("method_results", output)
+        self.assertIn("Final result", output)
 
 
 if __name__ == "__main__":

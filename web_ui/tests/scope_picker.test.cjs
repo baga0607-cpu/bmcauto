@@ -19,7 +19,7 @@ test('Both Scope pickers toggle independently, select descendants and save only 
   await post('/api/plans/'+plan_id+'/folders',{name:'Empty'});
   const cases=[];
   for(const name of ['A','B']){
-    const repo=await post('/api/repository/testcases',{source:"TEST_CASE = {'name':'"+name+"'}\ndef execute(client, context=None): pass\n"});
+    const repo=await post('/api/repository/testcases',{source:"TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name':'"+name+"'}\ndef run(ctx): pass\n"});
     const result=await post('/api/plans/'+plan_id+'/import-cases',{kind:'case',source_type:'repository',case_ids:[repo.id],target_folder_id:nested.id});
     cases.push(result.added[0].id);
   }

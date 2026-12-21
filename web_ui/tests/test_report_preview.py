@@ -46,7 +46,7 @@ class ReportPreviewTest(unittest.TestCase):
         self.assertNotIn('<dt>Note</dt>', html)
         self.assertIn('<section class="test-data"><h3>Test Data</h3>', html)
         self.assertIn('<section class="test-information"><h3>Test Information</h3>', html)
-        for value in ('<td>Step 1 | Checkpoint A</td>', '<td class="result-text"><span class="judgement-text">', 'Actual: &quot;1.20.0&quot;', 'Preview tester', 'BMC: 1.0', 'Case &lt;0&gt;'):
+        for value in ('<td>Step 1 | Checkpoint A</td>', '<td class="result-text"><span class="judgement-text">', '&quot;recorded&quot;: &quot;1.20.0&quot;', 'Preview tester', 'BMC: 1.0', 'Case &lt;0&gt;'):
             self.assertIn(value, html)
         for value in ('Case &lt;1&gt;', 'Task Two', 'NEVER-EXPORT-THIS-PASSWORD', '<script', 'href="logs/', 'print-report'):
             self.assertNotIn(value, html)
@@ -69,12 +69,8 @@ class ReportPreviewTest(unittest.TestCase):
             row = session.query(TaskTestCase).filter_by(task_id='task1', testcase_id='case-0').one()
             result = json.loads(row.result_json)
             methods = result['report_definition']['test_method']
-            result['report_definition']['test_method'] = [
-                {key: value for key, value in item.items() if key != 'type'}
-                for item in methods if item['type'] != 'Record'
-            ]
-            row.result_json = json.dumps(result)
-            session.commit()
+            self.assertTrue(methods)
+            self.assertTrue(all('type' not in step for step in methods))
         html = self.get_preview().get_json()['html']
         labels = ('Step 1 | Action', 'Step 1 | Outcome', 'Step 1 | Checkpoint A', 'Step 2 | Action')
         positions = [html.index(f'<td>{label}</td>') for label in labels]

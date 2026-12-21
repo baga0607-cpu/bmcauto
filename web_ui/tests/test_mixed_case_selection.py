@@ -11,7 +11,7 @@ class MixedSelectionTest(unittest.TestCase):
         self.assertEqual(response.status_code,status,response.get_json())
         return response.get_json()
     def case(self,name,folder=None):
-        return self.post('/api/repository/testcases',{'source':"TEST_CASE={'name':%r}\ndef execute(client, context=None, preset=None): pass\n"%name,'folder_id':folder})['id']
+        return self.post('/api/repository/testcases',{'source':"TEST_CASE={'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name':%r}\ndef run(ctx): pass\n"%name,'folder_id':folder})['id']
     def folder(self,name,parent=None,plan=None):
         url='/api/plans/'+plan+'/folders' if plan else '/api/repository/folders'
         return self.post(url,{'name':name,'parent_id':parent})['id']

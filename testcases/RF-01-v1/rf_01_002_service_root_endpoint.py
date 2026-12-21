@@ -1,7 +1,6 @@
 TEST_CASE = {
-    "modified_at": "2026-12-07T14:15:13.077070+08:00",
-    "modify_from": "2026-12-07T09:48:52.689598+08:00",
-    "change_summary": ["Remove the estimated test duration from case metadata."],
+    "schema_version": 1,
+    "modified_at": "2026-12-21T14:58:27.605022+08:00",
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.6",
@@ -93,34 +92,37 @@ def run(ctx):
     with ctx.step(1) as step:
         response = step.redfish.get(ENDPOINT, redirects="same_origin", timeout=15)
         status = response.status_code
-        if hasattr(step, "operation_result"):
-            step.operation_result(actual={"final_uri": getattr(response, "uri", ENDPOINT), "status": status})
+        step.operation_result(actual={"final_uri": getattr(response, "uri", ENDPOINT), "status": status})
         step.checkpoint("http_status", judgement="PASS" if status == 200 else "FAIL",
                         expected=200, actual=status)
     if status != 200:
+        for number in range(2, 6):
+            ctx.skip_step(number, "Not executed", f"Expected HTTP 200, received {status}.")
         return
     with ctx.step(2) as step:
         try:
             body = json.loads(response.text)
         except ValueError:
             reason = "Response body cannot be parsed as JSON."
-            if hasattr(step, "operation_result"):
-                step.operation_result(failure=reason)
+            step.operation_result(failure=reason)
             step.checkpoint("json_parseable", judgement="FAIL", actual="Parse failed", reason=reason)
             step.checkpoint("top_level_object", judgement="Not executed", reason=reason)
+            for number in range(3, 6):
+                ctx.skip_step(number, "Not executed", reason)
             return
-        if hasattr(step, "operation_result"):
-            step.operation_result(actual={"top_level_type": type(body).__name__})
+        step.operation_result(actual={"top_level_type": type(body).__name__})
         step.checkpoint("json_parseable", judgement="PASS", actual="Parsed")
         step.checkpoint("top_level_object", judgement="PASS" if isinstance(body, dict) else "FAIL",
                         expected="JSON object", actual=type(body).__name__)
     if not isinstance(body, dict):
+        for number in range(3, 6):
+            ctx.skip_step(number, "Not executed", "Expected a JSON object.")
         return
     observations = {}
     with ctx.step(3) as step:
         value = body.get("@odata.type")
         present = "@odata.type" in body
-        _operation(step, actual={"present": present, "value": _safe(value)})
+        step.operation_result(actual={"present": present, "value": _safe(value)})
         type_expected = "@odata.type exists and is a string"
         if isinstance(value, str):
             step.checkpoint("odata_type_is_string", judgement="PASS", expected=type_expected, actual=value)
@@ -138,7 +140,7 @@ def run(ctx):
     with ctx.step(4) as step:
         value = body.get("@odata.id")
         present = "@odata.id" in body
-        _operation(step, actual={"present": present, "value": _safe(value)})
+        step.operation_result(actual={"present": present, "value": _safe(value)})
         id_expected = "@odata.id exists and is a string"
         if isinstance(value, str):
             step.checkpoint("odata_id_is_string", judgement="PASS", expected=id_expected, actual=value)
@@ -154,10 +156,12 @@ def run(ctx):
 
     with ctx.step(5) as step:
         present = "RedfishVersion" in body
-        _operation(step, actual={"present": present})
+        step.operation_result(actual={"present": present})
         if present:
             observations["RedfishVersion"] = _safe(body["RedfishVersion"])
         step.record(observations.get("RedfishVersion", "Not present"))
+    return observations
+
 
 ENDPOINT = "/redfish/v1/"
 
@@ -170,14 +174,3 @@ def _safe(value):
     if isinstance(value, list):
         return [_safe(item) for item in value]
     return value
-
-
-def _operation(step, **detail):
-    if hasattr(step, "operation_result"):
-        step.operation_result(**detail)
-
-
-def execute(client, context=None):
-    from case_v1_context import run_case
-    return run_case(TEST_CASE, run, context, CaseFailure,
-                        [(5, 'Record the `RedfishVersion` value, or record "Not present" if the property is absent.')])

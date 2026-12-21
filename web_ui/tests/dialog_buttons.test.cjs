@@ -62,7 +62,7 @@ test('dialog commands keep page styles isolated and preserve safe keyboard order
   const {plan_id} = await post('/api/create_plan',{project:'Dialogs',sku_id:'a',plan_name:'Dialog Plan'});
   const projects = await (await page.request.get('/api/projects')).json();
   const project = projects.projects.find(p => p.name === 'Dialogs');
-  const source = 'TEST_CASE = {"name":"Case A","modified_at":"2026-12-01T00:00:00+08:00"}\ndef execute(client, context=None): pass\n';
+  const source = 'TEST_CASE = {"schema_version":1,"test_method":[{"step_number":1,"step":"Probe"}],"name":"Case A","modified_at":"2026-12-01T00:00:00+08:00"}\ndef run(ctx): pass\n';
   const repo = await post('/api/repository/testcases',{source});
   await post('/api/plans/'+plan_id+'/repository/testcases',{repository_id:repo.id});
   await page.goto('/#/project/'+project.id+'/plans');
@@ -117,7 +117,7 @@ test('Check Version and Case History use the same neutral Close hover', async t 
   await saveProjectSkus(page,'Hover');
   const {plan_id} = await post('/api/create_plan',{project:'Hover',sku_id:'a',plan_name:'Hover plan'});
   const repo = await post('/api/repository/testcases',{
-    source:'TEST_CASE = {"name":"Hover case","modified_at":"2026-12-01T00:00:00+08:00"}\ndef execute(client, context=None): pass\n'
+    source:'TEST_CASE = {"schema_version":1,"test_method":[{"step_number":1,"step":"Probe"}],"name":"Hover case","modified_at":"2026-12-01T00:00:00+08:00"}\ndef run(ctx): pass\n'
   });
   await post('/api/plans/'+plan_id+'/repository/testcases',{repository_id:repo.id});
   const {projects} = await (await page.request.get('/api/projects')).json();

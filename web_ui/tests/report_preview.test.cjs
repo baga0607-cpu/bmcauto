@@ -39,11 +39,9 @@ const {chromium}=require(process.env.BMC_PLAYWRIGHT_MODULE||'playwright');
   if(local)await page.locator('[data-execution-case=c0]').focus();
   else await page.locator('[data-action=select-result][data-id=c0]').click();
   const opener=page.locator('[data-action=execution-report-preview][data-id=c0]');
-  const settings=page.locator('.execution-toolbar').getByRole('button',{name:'Settings',exact:true});
-  if(local)await settings.click();
   await opener.waitFor();
   if(local){
-   assert.equal(await page.locator('.execution-toolbar [data-action=execution-report-preview]').count(),1);
+   assert.equal(await page.locator('.execution-log-summary [data-action=execution-report-preview]').count(),1);
    assert.equal(await page.locator('.execution-case-row [data-action=execution-report-preview],[data-action=execution-log]').count(),0);
   }
   await opener.click();
@@ -79,9 +77,9 @@ const {chromium}=require(process.env.BMC_PLAYWRIGHT_MODULE||'playwright');
   await dialog.locator('[data-preview-refresh]').click();await frame.locator('.method-table').waitFor();
   await frame.locator('.method-table caption').click();
   await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});
-  assert.equal(await (local?settings:opener).evaluate(e=>e===document.activeElement),true);
+  assert.equal(await opener.evaluate(e=>e===document.activeElement),true);
   // Closing a pending request must never reopen or replace a later Case preview.
-  hold=true;if(local)await settings.click();await opener.click();await page.getByRole('status').filter({hasText:'Loading report preview'}).waitFor();
+  hold=true;await opener.click();await page.getByRole('status').filter({hasText:'Loading report preview'}).waitFor();
   await page.locator('[data-preview-close]').click();
   if(local){
    await page.locator('#execution-task-select').selectOption('b');
@@ -90,7 +88,6 @@ const {chromium}=require(process.env.BMC_PLAYWRIGHT_MODULE||'playwright');
    await page.locator('#execution-tab-b').click();
    await page.locator('[data-action=select-result][data-id=c0]').click();
   }
-  if(local)await settings.click();
   await page.locator('[data-action=execution-report-preview][data-id=c0]').click();
   await page.frameLocator('.report-preview-frame').getByText('Test B',{exact:true}).waitFor();
   if(release)release();

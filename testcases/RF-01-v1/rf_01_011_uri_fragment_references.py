@@ -1,7 +1,6 @@
 TEST_CASE = {
-    "modified_at": "2026-12-07T14:15:13.219258+08:00",
-    "modify_from": "2026-12-07T09:48:52.724515+08:00",
-    "change_summary": ["Remove the estimated test duration from case metadata."],
+    "schema_version": 1,
+    "modified_at": "2026-12-21T14:48:02.213923+08:00",
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.1 (fragment references)",
@@ -630,8 +629,3 @@ def _evaluate(flow):
 def run(ctx):
     with ExitStack() as stack:
         return _evaluate(_Steps(ctx, stack))
-
-
-def execute(client, context=None):
-    from case_v1_context import run_case
-    return run_case(TEST_CASE, run, context, CaseFailure)

@@ -22,7 +22,7 @@ test('Check Version previews selected Plan cases, updates them together and link
   const pending = [], nameById = new Map();
   for (const name of ['Synthetic A','Synthetic B','Already current']) {
     const declaration = {name,modified_at:old};
-    const source = () => 'TEST_CASE = '+JSON.stringify(declaration)+'\ndef execute(client, context=None): pass\n';
+    const source = () => 'TEST_CASE = '+JSON.stringify({schema_version:1,test_method:[{step_number:1,step:"Probe"}],...declaration})+'\ndef run(ctx): pass\n';
     const repo = await request('post','/api/repository/testcases',{source:source()});
     const tc = await request('post',plan+'/repository/testcases',{repository_id:repo.id});
     if (name==='Already current') continue;

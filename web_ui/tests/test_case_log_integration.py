@@ -23,9 +23,9 @@ class CaseLogIntegrationTest(unittest.TestCase):
             return {name.split('_',1)[1]:[archive.read(name)] for name in archive.namelist()}
 
     def test_source_block_survives_runner_and_storage(self):
-        source = """TEST_CASE = {'name': 'Unsupported archive fixture', 'parameters': {}}
-def execute(client, context=None, preset=None):
-    context['_tc_status'] = 'BLOCK'
+        source = """TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name': 'Unsupported archive fixture', 'parameters': {}}
+def run(ctx):
+    ctx.block('Unsupported archive')
 """
         row = self.run_source(source, {}, expected='Block')
         self.assertEqual(row['result']['log_records'][-1]['status'], 'Block')
@@ -148,9 +148,9 @@ def execute(client, context=None, preset=None):
         checks = {r['checkpoint_id']: r['result'] for r in steps if 'checkpoint_id' in r}
         self.assertEqual(checks['service_root_type_format']['status'], 'FAIL')
         self.assertEqual(checks['service_root_uri_exact']['status'], 'FAIL')
-        record, = [r['result'] for r in steps if r['method_type'] == 'Record']
+        record, = [r['result'] for r in steps if r['step_number'] == 5]
         self.assertEqual(record['status'], 'COMPLETED')
-        self.assertEqual(record['actual'], 123)
+        self.assertEqual(record['actual']['recorded'], 123)
         self.assertEqual(record['step_number'], 5)
 
     def test_completed_get_with_404_keeps_operation_actual_in_both_outputs(self):
@@ -208,15 +208,15 @@ def execute(client, context=None, preset=None):
         row = self.run_source(source, 'not JSON', expected='Failed')
         records = row['result']['log_records']
         actions = {r['step_number']: r['result']['status'] for r in records if r.get('method_type') == 'Action'}
-        self.assertEqual(actions, {2: 'FAILED', 3: 'Skip'})
+        self.assertEqual(actions, {2: 'FAILED', 3: 'Not executed'})
         checks = {r['checkpoint_id']: r['result']['status'] for r in records if r.get('method_type') == 'Checkpoint'}
         self.assertEqual(checks, {
             'http_status': 'PASS',
             'json_parseable': 'FAIL',
-            'top_level_object': 'Skip',
-            'v1_present': 'Skip',
-            'v1_string': 'Skip',
-            'v1_uri': 'Skip',
+            'top_level_object': 'Not executed',
+            'v1_present': 'Not executed',
+            'v1_string': 'Not executed',
+            'v1_uri': 'Not executed',
         })
         self.assertEqual(next(r for r in records if r['kind'] == 'http')['step_number'], 1)
 
@@ -241,7 +241,7 @@ def execute(client, context=None, preset=None):
             self.assertEqual(embedded, (self.root / 'logs' / name).read_text(encoding='utf-8'))
 
     def test_platform_english_preserves_source_and_device_chinese(self):
-        source = "TEST_CASE = {'name': '中文測項', 'parameters': {}}\ndef execute(client, context=None, preset=None):\n    print('測項原文')\n    client.get('/redfish/v1/')\n"
+        source = "TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name': '中文測項', 'parameters': {}}\ndef run(ctx):\n    print('測項原文')\n    ctx.client.get('/redfish/v1/')\n    with ctx.step(1) as step:\n        step.checkpoint('probe','PASS',actual=200)\n"
         row = self.run_source(source, {'設備回應': '保留原文'})
         self.assertIn('測項原文', row['log_text'])
         self.assertIn('設備回應', row['log_text'])
@@ -252,14 +252,14 @@ def execute(client, context=None, preset=None):
         self.assertEqual(attachments[row['result']['log_files']['test']], [row['log_text'].encode('utf-8')])
 
     def test_sdk_proxy_body_is_in_the_single_test_log(self):
-        source = "TEST_CASE = {'name': 'SDK proxy', 'parameters': {}}\ndef execute(client, context=None, preset=None): client.get('/redfish/v1/')\n"
+        source = "TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name': 'SDK proxy', 'parameters': {}}\ndef run(ctx):\n    ctx.client.get('/redfish/v1/')\n    with ctx.step(1) as step:\n        step.checkpoint('probe','PASS',actual=200)\n"
         row = self.run_source(source, {'unique_protocol_body': 'retained'})
         self.assertIn('unique_protocol_body', row['log_text'])
         self.assertIn('retained', row['log_text'])
         self.assertEqual(len(list((self.root / 'logs').glob('*.log'))), 1)
 
     def test_old_split_evidence_has_one_complete_log_attachment(self):
-        source = "TEST_CASE = {'name': 'Legacy log', 'parameters': {}}\ndef execute(client, context=None, preset=None): pass\n"
+        source = "TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name': 'Legacy log', 'parameters': {}}\ndef run(ctx):\n    with ctx.step(1) as step:\n        step.checkpoint('probe','PASS',actual=200)\n"
         row = self.run_source(source, {})
         with api.DbSession() as session:
             saved = session.query(api.TaskTestCase).filter_by(task_id='task1', testcase_id=row['id']).one()
@@ -283,13 +283,15 @@ def execute(client, context=None, preset=None):
                 self.assertEqual(row['result']['log_records'][-1]['status'], status)
 
     def test_legacy_print_source_has_buffered_output_and_final_result(self):
-        source = """TEST_CASE = {'name': 'Legacy print', 'parameters': {}}
-def execute(client, context=None, preset=None):
+        source = """TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name': 'Legacy print', 'parameters': {}}
+def run(ctx):
     print('first', end='')
     print(' line')
     print()
     print('  indented')
     print('tail', end='')
+    with ctx.step(1) as step:
+        step.checkpoint('probe','PASS',actual='OK')
 """
         row = self.run_source(source, {})
         self.assertIn('first line\n\n', row['log_text'])
@@ -299,8 +301,11 @@ def execute(client, context=None, preset=None):
     def test_report_step_contract_survives_execution_and_export(self):
         source=(Path(__file__).resolve().parents[2]/'test_assets/examples/report_step_case.py').read_text(encoding='utf-8')
         row=self.run_source(source,{})
-        step=next(r for r in row['result']['log_records'] if r['kind']=='step')
-        self.assertEqual((step['step'],step['criteria'],step['result']),('GET /redfish/v1/','HTTP status equals 200',{'actual':200,'status':'PASS'}))
+        records = row['result']['log_records']
+        action = next(r for r in records if r.get('method_type') == 'Action')
+        check = next(r['result'] for r in records if r.get('checkpoint_id') == 'http_status')
+        self.assertEqual(action['step'], 'GET /redfish/v1/')
+        self.assertEqual((check['expected'], check['actual'], check['status']), (200, 200, 'PASS'))
         self.assertIn('Verify the Service Root',row['result']['report_definition']['description'])
         attachments = self.report_attachments()
         self.assertEqual(attachments[row['result']['log_files']['test']],[row['log_text'].encode('utf-8')])

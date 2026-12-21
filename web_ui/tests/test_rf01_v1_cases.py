@@ -1,5 +1,8 @@
 """Offline execution of the thirteen v1 authoring deliverables through the production entry point."""
+from types import SimpleNamespace
+from case_recovery import run_module
 import io
+import json
 import runpy
 import socket
 import unittest
@@ -51,12 +54,19 @@ class AuthorCaseTest(unittest.TestCase):
             self.assertFalse(options["allow_redirects"])
             return routes[urlsplit(url).path]
 
+        events = []
+        def persist(event):
+            events.append(json.loads(json.dumps(event, allow_nan=False)))
+
         with patch.object(socket.socket, "connect", side_effect=AssertionError("Network disabled")), \
              patch.object(requests.Session, "get", get):
             try:
-                case["execute"](None, context)
+                run_module(SimpleNamespace(**case), None, context, ([], persist))
             except case["CaseFailure"]:
                 self.assertEqual(expected, "Fail")
+        self.assertNotIn("execute", case)
+        self.assertEqual(definition["schema_version"], 1)
+        self.assertTrue(any(e["type"] == "checkpoint" for e in events))
         result = context["case_result"]
         self.assertEqual(result["status"], expected, result["reason"])
         self.assertEqual({key for item in definition["test_method"] for key in item.get("checkpoints", {})},

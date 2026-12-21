@@ -1,12 +1,6 @@
-import json
-import re
-from collections import deque
-from urllib.parse import urljoin, urlsplit, urlunsplit, unquote
-
 TEST_CASE = {
-    "modified_at": "2026-12-04T17:09:37.040150+08:00",
-    "modify_from": "2026-11-26T05:00:54.277898+00:00",
-    "change_summary": ["Use the named Plan parameter interface. Test steps and verdicts are unchanged."],
+    "schema_version": 1,
+    "modified_at": "2026-12-21T14:48:02.213923+08:00",
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.1 (fragment references)",
@@ -24,7 +18,6 @@ TEST_CASE = {
     "test_method": [
         {
             "step_number": 1,
-            "type": "Action",
             "step": "Prepare a read-only traversal of the service.",
             "checkpoints": {
                 "task_origin_available": {
@@ -34,7 +27,6 @@ TEST_CASE = {
         },
         {
             "step_number": 2,
-            "type": "Command",
             "step": "GET discoverable local resources and collection pages from /redfish/v1/. Do not invoke Actions or fetch external services.",
             "route": "bmc_redfish",
             "checkpoints": {
@@ -45,7 +37,6 @@ TEST_CASE = {
         },
         {
             "step_number": 3,
-            "type": "Action",
             "step": "Resolve each fragment as a JSON Pointer and classify its target using advertised schemas with per-run caching.",
             "checkpoints": {
                 "applicable_fragment_references_found": {
@@ -57,7 +48,8 @@ TEST_CASE = {
                 "scope_sufficient_for_pass": {
                     "expected": "Verify that the assessment includes:\n- All items within the discovered scope.\n- The schema evidence required to classify the references.\n\nProject coverage policy: incomplete scope or schema evidence prevents PASS."
                 }
-            }
+            },
+            "route": "bmc_redfish"
         }
     ],
     "automation": "automatic",
@@ -74,157 +66,91 @@ TEST_CASE = {
     }
 }
 
-
-from result_policy import declared_method_items
-
-_METHOD_ITEMS = dict(declared_method_items(TEST_CASE["test_method"]))
-
-
-def _route_host(context):
-    from redfish_route import RedfishRoute
-    declaration = TEST_CASE["command_routes"]["bmc_redfish"]
-    try:
-        return RedfishRoute(dict(context, log=context.get("log")), declaration).host
-    except (KeyError, TypeError, AttributeError, IndexError) as error:
-        raise ValueError("Invalid Task BMC LAN port settings") from error
+import json
+import re
+from collections import deque
+from urllib.parse import urljoin, urlsplit, urlunsplit, unquote
+from contextlib import ExitStack
+from functools import partial
 
 
 class CaseFailure(AssertionError):
     """Non-program failure with an actionable reason."""
 
 
-_METHOD_CHECKS = [('Task\\ origin\\ available', 'task_origin_available'),
+_CHECKS = [('Task\\ origin\\ available', 'task_origin_available'),
  ('Traversal\\ evidence\\ available', 'traversal_complete'),
  ('Traversal\\ complete', 'traversal_complete'),
  ('Applicable\\ fragment\\ references\\ found', 'applicable_fragment_references_found'),
  ('Fragment\\ reference\\ validation', 'fragment_reference_validation'),
  ('Scope\\ sufficient\\ for\\ Pass', 'scope_sufficient_for_pass')]
 
+class _Steps:
+    def __init__(self, ctx, stack):
+        self.ctx = ctx
+        self.stack = stack
+        self.number = None
+        self.step = None
+        self.seen = set()
+        self.visited = set()
+        self.failed = False
 
-def _method_emit(context, index, status, **detail):
-    item = _METHOD_ITEMS[index]
-    identity = {"checkpoint_id": index} if item["type"] == "Checkpoint" else {"method_index": index}
-    result = dict(**identity, step_number=item["step_number"], type=item["type"],
-                  status=status, **detail)
-    result = json.loads(json.dumps(result, ensure_ascii=False), parse_constant=lambda value: value)
-    context.setdefault("_method_results", []).append(result)
-    logger = context.get("log")
-    if callable(getattr(logger, "method_item", None)):
-        logger.method_item(item, result)
-    elif callable(getattr(logger, "step", None)):
-        logger.step(item["step"], None, result)
-    else:
-        print(json.dumps({"method": item, "result": result}, ensure_ascii=False))
+    def begin_step(self, number):
+        if self.number != number:
+            self.stack.close()
+            self.step = self.stack.enter_context(self.ctx.step(number))
+            self.number = number
+            self.visited.add(number)
 
+    def checkpoint(self, key, judgement, **detail):
+        self.seen.add(key)
+        self.failed |= judgement == "FAIL"
+        self.step.checkpoint(key, judgement=judgement, **detail)
 
-def _report_flush(context, status=None, reason=None):
-    phase = context.get("_method_phase")
-    if phase is None:
-        return
-    pending = context.get("_method_pending", [])
-    requests = context.get("_method_http", [])
-    index = next(i for i, item in _METHOD_ITEMS.items()
-                 if item["step_number"] == phase and item["type"] in ("Command", "Action"))
-    failed_parse = any(label in ("Valid JSON", "Valid XML", "XML parser safety boundary")
-                       and result["status"] == "FAIL" for _, label, result in pending)
-    skipped = context.pop("_method_action_skip", None)
-    outcome = ("Skip" if skipped else "ERROR" if status == "Error" else "FAILED" if failed_parse
-               or status == "Fail" and not pending else "COMPLETED")
-    detail = {"actual": {"responses": requests} if requests else "Operation completed"}
-    if outcome in ("FAILED", "ERROR", "Skip"):
-        detail = {"reason": skipped or reason or "Response parsing did not complete"}
-    _method_emit(context, index, outcome, **detail)
-    for index, label, result in pending:
-        _method_emit(context, index, **result)
-    context["_method_phase"] = None
-    context["_method_pending"], context["_method_http"] = [], []
+    def get(self, uri, *, headers, auth=None):
+        options = {"headers": headers, "timeout": 15}
+        if auth:
+            options["auth"] = auth
+        return self.step.redfish.get(uri, **options)
 
+    def finish(self, status, reason, observations):
+        for item in TEST_CASE["test_method"]:
+            number = item["step_number"]
+            if number not in self.visited and hasattr(self.ctx, "skip_step"):
+                judgement = "Skip" if status == "C-PASS" else "Not executed"
+                self.ctx.skip_step(number, judgement, reason)
+                continue
+            for key in item.get("checkpoints", {}):
+                if key in self.seen:
+                    continue
+                self.begin_step(number)
+                applicable = status not in ("Pass", "C-PASS")
+                self.checkpoint(key, "Not executed" if applicable else "Skip",
+                                reason=reason if applicable or status == "C-PASS" else "No applicable item was observed.")
+        if status == "Error":
+            raise RuntimeError(reason)
+        if status == "Fail" and not self.failed:
+            raise CaseFailure(reason)
+        if status == "Block":
+            self.ctx.block(reason)
+        return observations
 
-def _report_begin(context, number):
-    if context.get("_method_phase") == number:
-        return
-    _report_flush(context)
-    context["_method_phase"] = number
-    context.setdefault("_method_visited", set()).add(number)
-    context["_method_pending"], context["_method_http"] = [], []
-    item = next(item for item in _METHOD_ITEMS.values()
-                if item["step_number"] == number and item["type"] in ("Command", "Action"))
-    if context.get("log") is not None:
-        context["log"].section(f'Step {number} | {item["type"]} | {item["step"]}')
-
-
-def _log(context, method, *args, **kwargs):
-    if method == "section":
-        number = kwargs.pop("report_step", None)
-        if number is not None:
-            _report_begin(context, number)
-        return
-    if method == "check":
-        import re
-        label, passed = args
-        index = next((index for pattern, index in _METHOD_CHECKS if re.fullmatch(pattern, label)), None)
-        if index is None:
-            raise RuntimeError("No declared Checkpoint for " + label)
-        phase = _METHOD_ITEMS[index]["step_number"]
-        if context.get("_method_phase") != phase:
-            _report_begin(context, phase)
-        note = kwargs.get("note")
-        status = kwargs.pop("judgement", None) or ("C-PASS" if passed and note else "PASS" if passed else "FAIL")
-        result = {"status": status, "expected": kwargs.get("expected", True),
-                  "actual": {"source": label, "value": kwargs.get("actual", bool(passed))}}
-        if note and status == "C-PASS":
-            result["note"] = note
-        if kwargs.get("reason"):
-            result["reason"] = kwargs["reason"]
-        elif status == "FAIL":
-            result["reason"] = f"{label}: expected {result['expected']!r}, observed {result['actual']['value']!r}."
-        context.setdefault("_method_pending", []).append((index, label, result))
-        return
-    if method == "http":
-        context.setdefault("_method_http", []).append({"method": args[0], "uri": args[1], "status": args[2]})
-    logger = context.get("log")
-    if logger is not None:
-        return getattr(logger, method)(*args, **kwargs)
-    print(json.dumps({"event": method, "details": args, **kwargs}, ensure_ascii=False))
-
-
-def _finish(context, status, reason, evidence, observations):
-    _report_flush(context, status, reason)
-    results = context.setdefault("_method_results", [])
-    for index, item in _METHOD_ITEMS.items():
-        if item["type"] == "Record" and item.get("observation") in observations:
-            _method_emit(context, index, "COMPLETED", actual=observations[item["observation"]])
-    observed = {result.get("checkpoint_id", result.get("method_index")) for result in results}
-    for index, item in _METHOD_ITEMS.items():
-        if index not in observed:
-            skip_reason = ("No applicable item was encountered for this check."
-                           if item["step_number"] in context.get("_method_visited", set()) and status == "Pass"
-                           else "Prerequisite was unavailable or execution ended: " + reason)
-            _method_emit(context, index, "Skip", reason=skip_reason)
-    notes = list(dict.fromkeys(result["note"] for result in results if result["status"] == "C-PASS"))
-    if status == "Pass" and any(result["status"] in ("FAIL", "FAILED", "ERROR") for result in results):
-        status, reason = "Fail", "A required method item failed; see its recorded result"
-    elif status == "Pass" and notes:
-        status = "C-PASS"
-    note = "\n".join(notes) if status == "C-PASS" else ""
-    context["case_result"] = dict(status=status, reason=reason, note=note, evidence=evidence,
-                                  observations=observations, method_results=results)
-    context["_tc_status"] = {"Pass": "PASS", "C-PASS": "C-PASS", "Block": "BLOCK"}.get(status, "FAIL")
-    if context.get("log") is not None:
-        context["log"].finish(status, reason, **({"note": note} if note else {}))
-    else:
-        print(json.dumps(context["case_result"], ensure_ascii=False))
-    if status == "Fail":
-        raise CaseFailure(reason)
-    if status == "Error":
-        raise RuntimeError(reason)
+    def check(self, label, passed, **detail):
+        key = next(key for pattern, key in _CHECKS if re.fullmatch(pattern, label))
+        number = next(item["step_number"] for item in TEST_CASE["test_method"] if key in item.get("checkpoints", {}))
+        self.begin_step(number)
+        status = detail.pop("judgement", None) or ("C-PASS" if passed and detail.get("note") else "PASS" if passed else "FAIL")
+        detail = {name: value for name, value in detail.items() if value is not None}
+        detail["actual"] = {"source": label, "value": detail.get("actual", passed)}
+        if status == "FAIL" and not detail.get("reason"):
+            detail["reason"] = f"{label} did not meet the declared expectation."
+        self.checkpoint(key, status, **detail)
 
 
 def _origin(url):
     value = urlsplit(url)
     return (value.scheme.lower(), value.hostname,
             value.port or (443 if value.scheme == "https" else 80))
-
 
 
 def _url(reference, base):
@@ -256,16 +182,16 @@ def _reject_json_constant(value):
     raise ValueError("Non-finite JSON constant: " + value)
 
 
-def _fetch(session, url, conf, origin, context, evidence, cache, schema_guard=None, revalidate=False):
+def _fetch(session, url, origin, evidence, cache, schema_guard=None, revalidate=False):
     chain = []
     current = url
-    request_headers = {"Accept": "application/json"}
+    request_headers = {'Accept': 'application/json'}
     if revalidate:
-        request_headers["Cache-Control"] = "no-cache"
+        request_headers['Cache-Control'] = 'no-cache'
     try:
         for hop in range(6):
             if current in chain:
-                raise CaseFailure("Redirect loop detected")
+                raise CaseFailure('Redirect loop detected')
             if current in cache:
                 result = cache[current]
                 if isinstance(result, Exception):
@@ -274,46 +200,40 @@ def _fetch(session, url, conf, origin, context, evidence, cache, schema_guard=No
                     cache[alias] = result
                 return result
             chain.append(current)
-            response = session.get(current, headers=request_headers,
-                                   verify=conf.get("verify_ssl", False), timeout=15,
-                                   allow_redirects=False)
-            headers = {k: v for k, v in response.headers.items()
-                       if k.lower() not in ("set-cookie", "authorization", "x-auth-token")}
-            evidence.append({"uri": current, "status": response.status_code,
-                             "headers": headers, "body": response.text})
-            _log(context, "http", "GET", current, response.status_code, headers,
-                 response.text, request_headers=request_headers)
+            response = session(current, headers=request_headers)
+            headers = {k: v for k, v in response.headers.items() if k.lower() not in ('set-cookie', 'authorization', 'x-auth-token')}
+            evidence.append({'uri': current, 'status': response.status_code, 'headers': headers})
             if response.status_code in (301, 302, 307, 308):
-                location = response.headers.get("Location")
+                location = response.headers.get('Location')
                 if not location:
-                    raise CaseFailure("Redirect response has no Location")
+                    raise CaseFailure('Redirect response has no Location')
                 try:
                     target = _url(location, current)
                 except ValueError:
-                    raise CaseFailure("Redirect URL is invalid") from None
+                    raise CaseFailure('Redirect URL is invalid') from None
                 if schema_guard:
                     target = schema_guard(target)
                 elif _origin(target) != origin:
-                    raise CaseFailure("Redirect leaves Task origin; credentials were not forwarded")
-                if "/Actions/" in urlsplit(target).path or urlsplit(target).path.endswith("/Actions"):
-                    raise CaseFailure("Redirect to an Action endpoint was not followed")
+                    raise CaseFailure('Redirect leaves Task origin; credentials were not forwarded')
+                if '/Actions/' in urlsplit(target).path or urlsplit(target).path.endswith('/Actions'):
+                    raise CaseFailure('Redirect to an Action endpoint was not followed')
                 if hop == 5:
-                    raise CaseFailure("Redirect limit exceeded (5 redirects)")
+                    raise CaseFailure('Redirect limit exceeded (5 redirects)')
                 current = target
                 continue
             if response.status_code != 200:
-                raise CaseFailure(f"Expected HTTP status = 200; Received HTTP status = {response.status_code}")
+                raise CaseFailure(f'Expected HTTP status = 200; Received HTTP status = {response.status_code}')
             try:
                 body = json.loads(response.text, parse_constant=_reject_json_constant, object_pairs_hook=_unique_object)
             except ValueError:
-                raise CaseFailure("Response body is not valid JSON") from None
+                raise CaseFailure('Response body is not valid JSON') from None
             if not isinstance(body, dict):
-                raise CaseFailure("Response body is not a JSON object")
-            result = current, body
+                raise CaseFailure('Response body is not a JSON object')
+            result = (current, body)
             for alias in chain:
                 cache[alias] = result
             return result
-        raise CaseFailure("Redirect could not complete")
+        raise CaseFailure('Redirect could not complete')
     except Exception as error:
         for attempted in chain:
             cache[attempted] = error
@@ -338,7 +258,6 @@ def _has_page_cycle(edges):
             if incoming[target] == 0:
                 ready.append(target)
     return removed != len(incoming)
-
 
 
 def _pointer_tokens(fragment):
@@ -558,183 +477,155 @@ def instance_value(document, path):
     return document
 
 
-def execute(client, context=None):
-    if not isinstance(context, dict):
-        raise RuntimeError("BMCAgent did not supply a dictionary execution context")
-    logger = context.get("log")
-    if callable(getattr(logger, "declare_methods", None)):
-        logger.declare_methods(TEST_CASE["test_method"])
+def _evaluate(flow):
     evidence = []
-    observations = {"resources": [], "references": [], "results": [], "excluded": [],
-                    "unread": [], "scope": "Local structured links and explicit Uri/URI fragment properties"}
-    _log(context, "section", "Task connection settings", report_step=1)
-    conf = context.get("redfish")
+    observations = {'resources': [], 'references': [], 'results': [], 'excluded': [], 'unread': [], 'scope': 'Local structured links and explicit Uri/URI fragment properties'}
+    flow.begin_step(1)
     try:
-        if not isinstance(conf, dict):
-            raise ValueError("Missing Task settings")
-        host = _url(_route_host(context), "")
+        host = _url(flow.ctx.route_origin('bmc_redfish'), '')
         origin = _origin(host)
     except (ValueError, TypeError):
-        return _finish(context, "Fail", "Task BMC URL is missing or invalid", evidence, observations)
+        return flow.finish('Fail', 'Task BMC URL is missing or invalid', observations)
     try:
         import requests
     except ImportError:
-        return _finish(context, "Error", "Required requests package is unavailable", evidence, observations)
-    _log(context, "check", "Task origin available", True, expected="HTTP(S) origin",
-         actual=urlunsplit((urlsplit(host).scheme, urlsplit(host).netloc, "", "", "")))
-    root = _url("/redfish/v1/", host)
-    queue, scheduled, cache = deque([root]), {root}, {}
-    bodies, aliases, edges = {}, {}, set()
-    errors = observations["unread"]
+        return flow.finish('Error', 'Required requests package is unavailable', observations)
+    flow.check('Task origin available', True, expected='HTTP(S) origin', actual=urlunsplit((urlsplit(host).scheme, urlsplit(host).netloc, '', '', '')))
+    root = _url('/redfish/v1/', host)
+    queue, scheduled, cache = (deque([root]), {root}, {})
+    bodies, aliases, edges = ({}, {}, set())
+    errors = observations['unread']
     failures = []
 
     def unread(uri, reason):
-        errors.append({"uri": uri, "reason": reason})
-        _log(context, "check", "Traversal evidence available", False,
-             expected="Readable in-scope JSON document", actual=errors[-1])
-
-    _log(context, "section", "Resource and fragment discovery", report_step=2)
+        errors.append({'uri': uri, 'reason': reason})
+        flow.check('Traversal evidence available', False, expected='Readable in-scope JSON document', actual=errors[-1])
+    flow.begin_step(2)
     try:
-        with requests.Session() as session, requests.Session() as schema_session:
-            schema_session.trust_env = False
-            schema_session.auth = None
-            schema_cache = {}
-            observations["schema_requests"] = []
-            session.trust_env = False
-            session.auth = (conf.get("username", ""), conf.get("password", ""))
+        session = flow.get
+        schema_session = partial(flow.get, auth='none')
+        schema_cache = {}
+        observations['schema_requests'] = []
 
-            def get_document(uri):
-                if _origin(uri) != origin:
-                    raise CaseFailure("External schema or target is not fetched")
-                if "/Actions/" in urlsplit(uri).path or urlsplit(uri).path.endswith("/Actions"):
-                    raise CaseFailure("Action endpoint is not fetched")
-                try:
-                    return _fetch(session, uri, conf, origin, context, evidence, cache)
-                except requests.RequestException as error:
-                    raise CaseFailure("HTTP request could not complete (" + type(error).__name__ + ")") from None
+        def get_document(uri):
+            if _origin(uri) != origin:
+                raise CaseFailure('External schema or target is not fetched')
+            if '/Actions/' in urlsplit(uri).path or urlsplit(uri).path.endswith('/Actions'):
+                raise CaseFailure('Action endpoint is not fetched')
+            try:
+                return _fetch(session, uri, origin, evidence, cache)
+            except requests.RequestException as error:
+                raise CaseFailure('HTTP request could not complete (' + type(error).__name__ + ')') from None
 
-            def get_schema(uri):
-                requested = uri
-                item = {"requested_uri": requested, "cache": "per-run"}
-                observations["schema_requests"].append(item)
-                try:
-                    local = _origin(uri) == origin
-                    if not local:
-                        uri = _trusted_schema_url(uri)
-                    item.update(fetch_uri=uri, cache_hit=uri in schema_cache,
-                                freshness="per-run retrieval; unversioned documents revalidated")
-                    result = _fetch(session if local else schema_session, uri,
-                                    conf if local else {"verify_ssl": True},
-                                    origin, context, evidence, schema_cache,
-                                    schema_guard=_trusted_schema_url if not local else None,
-                                    revalidate=not bool(re.search(r"\.v[0-9]+_[0-9]+_[0-9]+\.json$", urlsplit(uri).path)))
-                    item["resolved_uri"] = result[0]
-                    return result
-                except (CaseFailure, ValueError, requests.RequestException) as error:
-                    item["reason"] = str(error)
-                    raise CaseFailure("Schema evidence unavailable; schema=" + requested +
-                                      "; cause=" + str(error)) from None
-
-            while queue:
-                requested = queue.popleft()
-                try:
-                    final, body = get_document(requested)
-                except CaseFailure as error:
-                    unread(requested, str(error))
+        def get_schema(uri):
+            requested = uri
+            item = {'requested_uri': requested, 'cache': 'per-run'}
+            observations['schema_requests'].append(item)
+            try:
+                local = _origin(uri) == origin
+                if not local:
+                    uri = _trusted_schema_url(uri)
+                item.update(fetch_uri=uri, cache_hit=uri in schema_cache, freshness='per-run retrieval; unversioned documents revalidated')
+                result = _fetch(session if local else schema_session, uri, origin, evidence, schema_cache, schema_guard=_trusted_schema_url if not local else None, revalidate=not bool(re.search('\\.v[0-9]+_[0-9]+_[0-9]+\\.json$', urlsplit(uri).path)))
+                item['resolved_uri'] = result[0]
+                return result
+            except (CaseFailure, ValueError, requests.RequestException) as error:
+                item['reason'] = str(error)
+                raise CaseFailure('Schema evidence unavailable; schema=' + requested + '; cause=' + str(error)) from None
+        while queue:
+            requested = queue.popleft()
+            try:
+                final, body = get_document(requested)
+            except CaseFailure as error:
+                unread(requested, str(error))
+                continue
+            aliases[requested] = final
+            if final in bodies:
+                continue
+            bodies[final] = body
+            observations['resources'].append(final)
+            if requested == root and (not (isinstance(body.get('@odata.type'), str) and re.fullmatch('#ServiceRoot(?:\\.v[0-9]+_[0-9]+_[0-9]+)?\\.ServiceRoot', body['@odata.type']))):
+                unread(final, 'Starting endpoint does not identify ServiceRoot')
+            for kind, raw, path in _links(body):
+                source = {'source': final, 'field': _field(path), 'uri': raw}
+                if kind == 'excluded':
+                    observations['excluded'].append(dict(source, reason='Actions subtree'))
                     continue
-                aliases[requested] = final
-                if final in bodies:
-                    continue
-                bodies[final] = body
-                observations["resources"].append(final)
-                if requested == root and not (
-                        isinstance(body.get("@odata.type"), str) and re.fullmatch(
-                            r"#ServiceRoot(?:\.v[0-9]+_[0-9]+_[0-9]+)?\.ServiceRoot", body["@odata.type"])):
-                    unread(final, "Starting endpoint does not identify ServiceRoot")
-                for kind, raw, path in _links(body):
-                    source = {"source": final, "field": _field(path), "uri": raw}
-                    if kind == "excluded":
-                        observations["excluded"].append(dict(source, reason="Actions subtree"))
-                        continue
-                    try:
-                        target = _url(raw, final)
-                    except (ValueError, TypeError):
-                        unread(final, "Invalid reference at " + _field(path))
-                        continue
-                    if _origin(target) != origin:
-                        observations["excluded"].append(dict(source, reason="External service or anchor"))
-                        continue
-                    if "/Actions/" in urlsplit(target).path or urlsplit(target).path.endswith("/Actions"):
-                        observations["excluded"].append(dict(source, reason="Action endpoint"))
-                        continue
-                    if isinstance(raw, str) and "#" in raw and kind != "page":
-                        observations["references"].append(dict(source, path=list(path), target=target,
-                                                               fragment=raw.partition("#")[2]))
-                    if kind == "page":
-                        edges.add((final, target))
-                    if target not in scheduled:
-                        scheduled.add(target)
-                        queue.append(target)
-            if _has_page_cycle({(aliases.get(a, a), aliases.get(b, b)) for a, b in edges}):
-                unread(root, "Collection pagination cycle detected")
-            _log(context, "check", "Traversal complete", not errors,
-                 expected="No unread resources or pages", actual={"unread": errors, "excluded": observations["excluded"]})
-            _log(context, "section", "Fragment target and schema validation", report_step=3)
-            _log(context, "check", "Applicable fragment references found", bool(observations["references"]),
-                 expected="At least one applicable local reference", actual=len(observations["references"]))
-            for ref in observations["references"]:
-                result = {"source": ref["source"], "field": ref["field"], "uri": ref["uri"]}
-                stage = "pointer"
                 try:
-                    final, document = get_document(ref["target"])
-                    target_value = _resolve_pointer(document, ref["fragment"])
-                    result["pointer_resolved"] = True
-                    # Header lookup uses the actual source response, not a guessed schema name.
-                    source_http = next(item for item in evidence if item["uri"] == ref["source"]
-                                       and item["status"] == 200)
-                    header = next((v for k, v in source_http["headers"].items() if k.lower() == "link"), "")
-                    stage = "schema"
-                    result["declared_type"] = bodies[ref["source"]].get("@odata.type")
-                    schema_uri = _url(_schema_link(header), ref["source"])
-                    result["schema"] = schema_uri
-                    kind = _schema_kind(schema_uri, tuple(ref["path"]), bodies[ref["source"]], get_schema)
-                    result["schema"] = schema_uri
-                    result["property_kind"] = kind
-                    stage = "identity"
-                    if kind == "resource":
-                        identifier = target_value.get("@odata.id") if isinstance(target_value, dict) else None
-                        if not isinstance(identifier, str) or not identifier:
-                            raise CaseFailure("Reference property target has no resource identifier")
-                        identity_uri = _url(identifier, final)
-                        identity_fragment = identifier.partition("#")[2]
-                        identity_final, identity_doc = get_document(identity_uri)
-                        if identity_final != final or _pointer_tokens(identity_fragment) != _pointer_tokens(ref["fragment"]):
-                            raise CaseFailure("Target @odata.id does not identify the referenced resource")
-                        _resolve_pointer(identity_doc, identity_fragment)
-                    result["passed"] = True
-                except (CaseFailure, ValueError, TypeError) as error:
-                    result.update(passed=False, reason=str(error), failure_stage=stage,
-                                  failure_category="schema_evidence" if stage == "schema" else "reference_validation")
-                    failures.append(result)
-                observations["results"].append(result)
-                _log(context, "check", "Fragment reference validation", result["passed"],
-                     expected="Existing pointer target and schema-appropriate resource identity", actual=result)
-            observations["resource_response_count"] = len(bodies)
-            observations["fragment_count"] = len(observations["references"])
-            observations["traversal_complete"] = not errors
-            _log(context, "check", "Scope sufficient for Pass", not errors,
-                 expected="Complete discovered scope", actual=errors)
+                    target = _url(raw, final)
+                except (ValueError, TypeError):
+                    unread(final, 'Invalid reference at ' + _field(path))
+                    continue
+                if _origin(target) != origin:
+                    observations['excluded'].append(dict(source, reason='External service or anchor'))
+                    continue
+                if '/Actions/' in urlsplit(target).path or urlsplit(target).path.endswith('/Actions'):
+                    observations['excluded'].append(dict(source, reason='Action endpoint'))
+                    continue
+                if isinstance(raw, str) and '#' in raw and (kind != 'page'):
+                    observations['references'].append(dict(source, path=list(path), target=target, fragment=raw.partition('#')[2]))
+                if kind == 'page':
+                    edges.add((final, target))
+                if target not in scheduled:
+                    scheduled.add(target)
+                    queue.append(target)
+        if _has_page_cycle({(aliases.get(a, a), aliases.get(b, b)) for a, b in edges}):
+            unread(root, 'Collection pagination cycle detected')
+        flow.check('Traversal complete', not errors, expected='No unread resources or pages', actual={'unread': errors, 'excluded': observations['excluded']})
+        flow.begin_step(3)
+        flow.check('Applicable fragment references found', bool(observations['references']), expected='At least one applicable local reference', actual=len(observations['references']))
+        for ref in observations['references']:
+            result = {'source': ref['source'], 'field': ref['field'], 'uri': ref['uri']}
+            stage = 'pointer'
+            try:
+                final, document = get_document(ref['target'])
+                target_value = _resolve_pointer(document, ref['fragment'])
+                result['pointer_resolved'] = True
+                source_http = next((item for item in evidence if item['uri'] == ref['source'] and item['status'] == 200))
+                header = next((v for k, v in source_http['headers'].items() if k.lower() == 'link'), '')
+                stage = 'schema'
+                result['declared_type'] = bodies[ref['source']].get('@odata.type')
+                schema_uri = _url(_schema_link(header), ref['source'])
+                result['schema'] = schema_uri
+                kind = _schema_kind(schema_uri, tuple(ref['path']), bodies[ref['source']], get_schema)
+                result['schema'] = schema_uri
+                result['property_kind'] = kind
+                stage = 'identity'
+                if kind == 'resource':
+                    identifier = target_value.get('@odata.id') if isinstance(target_value, dict) else None
+                    if not isinstance(identifier, str) or not identifier:
+                        raise CaseFailure('Reference property target has no resource identifier')
+                    identity_uri = _url(identifier, final)
+                    identity_fragment = identifier.partition('#')[2]
+                    identity_final, identity_doc = get_document(identity_uri)
+                    if identity_final != final or _pointer_tokens(identity_fragment) != _pointer_tokens(ref['fragment']):
+                        raise CaseFailure('Target @odata.id does not identify the referenced resource')
+                    _resolve_pointer(identity_doc, identity_fragment)
+                result['passed'] = True
+            except (CaseFailure, ValueError, TypeError) as error:
+                result.update(passed=False, reason=str(error), failure_stage=stage, failure_category='schema_evidence' if stage == 'schema' else 'reference_validation')
+                failures.append(result)
+            observations['results'].append(result)
+            flow.check('Fragment reference validation', result['passed'], expected='Existing pointer target and schema-appropriate resource identity', actual=result)
+        observations['resource_response_count'] = len(bodies)
+        observations['fragment_count'] = len(observations['references'])
+        observations['traversal_complete'] = not errors
+        flow.check('Scope sufficient for Pass', not errors, expected='Complete discovered scope', actual=errors)
     except CaseFailure:
         raise
     except Exception as error:
-        observations["pending"] = list(queue)
-        return _finish(context, "Error", "Unexpected program error (" + type(error).__name__ + ")",
-                       evidence, observations)
-    if not observations["references"]:
-        reason = "No applicable fragment property references were found"
+        observations['pending'] = list(queue)
+        return flow.finish('Error', 'Unexpected program error (' + type(error).__name__ + ')', observations)
+    if not observations['references']:
+        reason = 'No applicable fragment property references were found'
     elif failures or errors:
-        reason = f"Fragment validation failures: {len(failures)}; traversal issues: {len(errors)}"
+        reason = f'Fragment validation failures: {len(failures)}; traversal issues: {len(errors)}'
     else:
         reason = f"Validated {len(observations['references'])} fragment references in the discovered scope"
-    passed = bool(observations["references"]) and not failures and not errors
-    return _finish(context, "Pass" if passed else "Fail", reason, evidence, observations)
+    passed = bool(observations['references']) and (not failures) and (not errors)
+    return flow.finish('Pass' if passed else 'Fail', reason, observations)
+
+
+def run(ctx):
+    with ExitStack() as stack:
+        return _evaluate(_Steps(ctx, stack))

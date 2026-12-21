@@ -1,4 +1,6 @@
 """Offline contracts for RF-01-001/002 Step/Checkpoint/Record evidence."""
+from types import SimpleNamespace
+from case_recovery import run_module
 import ast
 import contextlib
 import importlib.util
@@ -63,10 +65,10 @@ class MethodItemsTest(unittest.TestCase):
         with patch.object(socket.socket, "connect", side_effect=AssertionError("No network")), \
              patch.object(requests, "Session", Session):
             if expected == "Pass":
-                module.execute(None, context)
+                run_module(module, None, context)
             else:
                 with self.assertRaises(module.CaseFailure if expected == "Fail" else RuntimeError):
-                    module.execute(None, context)
+                    run_module(module, None, context)
         self.assertEqual(context["case_result"]["status"], expected)
         rows = [r for r in logger.records if r["kind"] == "step"]
         declared = dict(declared_method_items(module.TEST_CASE["test_method"]))
@@ -106,7 +108,7 @@ class MethodItemsTest(unittest.TestCase):
                 self.assertNotIn("criteria", item)
                 self.assertNotIn("id", item)
                 self.assertNotIn("step_id", item)
-                self.assertIn(item["type"], ("Command", "Action", "Checkpoint", "Record"))
+                self.assertNotIn("type", item)
                 self.assertIsInstance(item["step_number"], int)
             declarations = dict(declared_method_items(meta["test_method"]))
             parse_key = "json_parseable"
@@ -121,14 +123,15 @@ class MethodItemsTest(unittest.TestCase):
             self.assertNotIn("C2a", log)
             self.assertIn("Judgement: PASS", log)
             self.assertNotIn("Criteria:", log)
-        self.assertFalse(any(r["type"] == "Record" for r in CASES[0].TEST_CASE["test_method"]))
+        self.assertFalse(any(r["type"] == "Record" for _, r in declared_method_items(CASES[0].TEST_CASE["test_method"])))
 
     def test_missing_v1_does_not_fail_dependent_checkpoints(self):
         rows, _, _, _ = self.run_case(0, [response({})], "Fail")
         self.assertEqual(rows["C3a"]["status"], "FAIL")
         for key in ("C3b", "C3c"):
-            self.assertEqual(rows[key]["status"], "Skip")
-            self.assertIn("v1 is missing", rows[key]["reason"])
+            self.assertEqual(rows[key]["status"], "Not executed")
+        self.assertIn("v1 property is missing", rows["C3b"]["reason"])
+        self.assertIn("No v1 string is available", rows["C3c"]["reason"])
 
     def test_v1_type_and_value_have_separate_attribution(self):
         for value, failed in [(123, "C3b"), ("/redfish/v1", "C3c")]:
@@ -136,27 +139,27 @@ class MethodItemsTest(unittest.TestCase):
             self.assertEqual(rows[failed]["status"], "FAIL")
             self.assertEqual(rows["C2b"]["status"], "PASS")
             if failed == "C3b":
-                self.assertEqual(rows["C3c"]["status"], "Skip")
+                self.assertEqual(rows["C3c"]["status"], "Not executed")
 
     def test_parse_failure_and_top_level_type(self):
         for i in range(2):
             rows, _, _, _ = self.run_case(i, [response("invalid JSON")], "Fail")
             self.assertEqual(rows["S2"]["status"], "FAILED")
             self.assertEqual(rows["C2a"]["status"], "FAIL")
-            self.assertEqual(rows["C2b"]["status"], "Skip" if i == 0 else "Not executed")
+            self.assertEqual(rows["C2b"]["status"], "Not executed")
             for body in ([], None, "42", '"hello"'):
                 rows, _, _, _ = self.run_case(i, [response(body)], "Fail")
                 self.assertEqual(rows["C2a"]["status"], "PASS")
                 self.assertEqual(rows["C2b"]["status"], "FAIL")
-                self.assertEqual(rows["S3"]["status"], "Skip" if i == 0 else "Not executed")
+                self.assertEqual(rows["S3"]["status"], "Not executed")
 
     def test_independent_002_checks_and_record_survive_failure(self):
         body = {"@odata.type": "#Wrong.Type", "@odata.id": "/wrong", "RedfishVersion": 123}
         rows, ctx, _, _ = self.run_case(1, [response(body)], "Fail")
         self.assertEqual(rows["C3b"]["status"], "FAIL")
         self.assertEqual(rows["C4b"]["status"], "FAIL")
-        self.assertEqual(rows["R5"]["status"], "COMPLETED")
-        self.assertEqual(rows["R5"]["actual"], 123)
+        self.assertEqual(rows["S5"]["status"], "COMPLETED")
+        self.assertEqual(rows["S5"]["actual"]["recorded"], 123)
         expected_reasons = [
             "The @odata.type value does not match either accepted ServiceRoot type format.",
             "The @odata.id value must equal /redfish/v1/ exactly, including the trailing slash.",
@@ -173,14 +176,14 @@ class MethodItemsTest(unittest.TestCase):
             self.assertEqual(rows[key]["status"], "FAIL")
         for key in ("C3b", "C4b"):
             self.assertEqual(rows[key]["status"], "Not executed")
-        self.assertEqual(rows["R5"]["actual"], "Not present")
+        self.assertEqual(rows["S5"]["actual"]["recorded"], "Not present")
 
     def test_002_blocked_items_keep_the_prerequisite_reason(self):
         scenarios = [
             (response(GOOD[1], 404), "C1", "404",
-             ("S2", "C2a", "C2b", "S3", "C3a", "C3b", "S4", "C4a", "C4b", "S5", "R5")),
+             ("S2", "C2a", "C2b", "S3", "C3a", "C3b", "S4", "C4a", "C4b", "S5")),
             (response("invalid JSON"), "C2a", "cannot be parsed as JSON",
-             ("C2b", "S3", "C3a", "C3b", "S4", "C4a", "C4b", "S5", "R5")),
+             ("C2b", "S3", "C3a", "C3b", "S4", "C4a", "C4b", "S5")),
             (response({"@odata.id": "/redfish/v1/", "RedfishVersion": "1.18.0"}),
              "C3a", "@odata.type is missing", ("C3b",)),
         ]
@@ -195,17 +198,17 @@ class MethodItemsTest(unittest.TestCase):
                     self.assertIn(reason, rows[key]["reason"])
                     self.assertNotIn("actual", rows[key])
                 if failed == "C3a":
-                    for key in ("S3", "S4", "S5", "R5"):
+                    for key in ("S3", "S4", "S5"):
                         self.assertEqual(rows[key]["status"], "COMPLETED")
                     self.assertEqual([rows[k]["status"] for k in ("C4a", "C4b")], ["PASS", "PASS"])
-                    self.assertEqual(rows["R5"]["actual"], "1.18.0")
+                    self.assertEqual(rows["S5"]["actual"]["recorded"], "1.18.0")
 
     def test_record_never_judges_value_or_presence(self):
         for value in (None, False, 0, "", "1.2.3", {"unusual": True}, float("nan"), float("inf")):
             rows, _, _, _ = self.run_case(1, [response(dict(GOOD[1], RedfishVersion=value))])
-            self.assertEqual(rows["R5"]["status"], "COMPLETED")
+            self.assertEqual(rows["S5"]["status"], "COMPLETED")
         rows, _, _, _ = self.run_case(1, [response(GOOD[1])])
-        self.assertEqual(rows["R5"]["actual"], "Not present")
+        self.assertEqual(rows["S5"]["actual"]["recorded"], "Not present")
 
     def test_accepted_service_root_types(self):
         for kind in ("#ServiceRoot.ServiceRoot", "#ServiceRoot.v99_23_17.ServiceRoot"):
@@ -216,7 +219,7 @@ class MethodItemsTest(unittest.TestCase):
             rows, _, _, _ = self.run_case(i, [response(GOOD[i], 404)], "Fail")
             self.assertEqual(rows["S1"]["status"], "COMPLETED")
             self.assertEqual(rows["C1"]["status"], "FAIL")
-            self.assertEqual(rows["S2"]["status"], "Skip" if i == 0 else "Not executed")
+            self.assertEqual(rows["S2"]["status"], "Not executed")
 
     def test_redirect_guards_and_request_contract(self):
         for i in range(2):
@@ -229,7 +232,7 @@ class MethodItemsTest(unittest.TestCase):
                 rows, _, _, calls = self.run_case(i, [response("", 302, {"Location": location})], "Fail")
                 self.assertEqual(len(calls), 1)
                 self.assertEqual(rows["S1"]["status"], "FAILED")
-                self.assertEqual(rows["C1"]["status"], "Skip" if i == 0 else "Not executed")
+                self.assertEqual(rows["C1"]["status"], "Not executed")
             self.run_case(i, [response("", 301)], "Fail")
 
     def test_failure_error_dependency_and_sensitive_headers(self):
@@ -245,13 +248,10 @@ class MethodItemsTest(unittest.TestCase):
                 "Authorization": "private-auth", "Set-Cookie": "private-cookie",
                 "X-Auth-Token": "private-token", "Content-Type": "application/json"})])
             self.assertNotIn("private-", log)
-            if i == 0:
-                self.assertEqual(context["case_result"]["evidence"][0]["source_step"], 1)
-            else:
-                self.assertNotIn("evidence", context["case_result"])
-                hop, = [r for r in context["log"].records if r["kind"] == "http"]
-                self.assertEqual((hop["step_number"], hop["evidence_id"], hop["status"]), (1, 1, 200))
-                self.assertEqual(json.loads(hop["body"]), GOOD[i])
+            self.assertNotIn("evidence", context["case_result"])
+            hop, = [r for r in context["log"].records if r["kind"] == "http"]
+            self.assertEqual((hop["step_number"], hop["evidence_id"], hop["status"]), (1, 1, 200))
+            self.assertEqual(json.loads(hop["body"]), GOOD[i])
 
     def test_legacy_log_adapter(self):
         for i in range(2):

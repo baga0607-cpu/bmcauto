@@ -7,7 +7,7 @@ class ParameterCompletionTest(unittest.TestCase):
     setUp=fixtures.SingleCaseRepositoryTest.setUp
     def create(self):
         meta={'name':'Parameters','automation':'semi_automatic','parameters':{'text':{'type':'string','default':''},'count':{'type':'integer','default':0},'enabled':{'type':'boolean','default':False}}}
-        source='TEST_CASE='+repr(meta)+'\ndef execute(client, context=None, preset=None): pass\n'
+        source='TEST_CASE='+repr(dict(meta,schema_version=1,test_method=[dict(step_number=1,step='Probe')]))+'\ndef run(ctx): pass\n'
         repo=self.client.post('/api/repository/testcases',json={'source':source}).get_json()
         response=self.client.post('/api/plans/a/repository/testcases',json={'repository_id':repo['id']})
         self.assertEqual(response.status_code,201,response.get_json());return response.get_json()

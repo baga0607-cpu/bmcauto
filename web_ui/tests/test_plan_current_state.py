@@ -23,7 +23,7 @@ class CurrentStateTest(unittest.TestCase):
     def tearDown(self):
         self.patch.stop(); self.main_patch.stop(); self.engine.dispose(); self.tmp.cleanup()
     def import_case(self, plan, name, folder):
-        source = "TEST_CASE={'name':%r}\ndef execute(client, context=None, preset=None): pass\n" % name
+        source = "TEST_CASE={'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name':%r}\ndef run(ctx): pass\n" % name
         row = self.client.post('/api/repository/testcases',json={'source':source}).get_json()
         return self.client.post('/api/plans/'+plan+'/repository/testcases',
                                 json={'repository_id':row['id'],'folder_path':folder})
@@ -88,7 +88,7 @@ class CurrentStateTest(unittest.TestCase):
             'verification.offline_failure':types.SimpleNamespace(execute=fail_step,STEP_NAME='Offline failure'),
             'testcase_database.steps.common.final_judgement':types.SimpleNamespace(execute=final_step),
         }
-        Path(self.tmp.name, 'a', 'case.py').write_text("TEST_CASE={'name':'Failure fixture'}\ndef execute(client, context=None, preset=None): raise RuntimeError('Deliberate offline failure')\n", encoding='utf-8')
+        Path(self.tmp.name, 'a', 'case.py').write_text("TEST_CASE={'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name':'Failure fixture'}\ndef run(ctx): raise RuntimeError('Deliberate offline failure')\n", encoding='utf-8')
         Path(self.tmp.name,'config.yaml').write_text('redfish: {host: sandbox.invalid, username: test, password: test}')
         def execute(session_id):
             token=self.client.post('/api/tasks/t/execution/start',json={'selected_testcase_ids':['a']}).get_json()['execution_token']
@@ -234,7 +234,7 @@ class CurrentStateTest(unittest.TestCase):
         for identity in ('a', 'b'):
             folder = Path(self.tmp.name, identity)
             folder.mkdir(exist_ok=True)
-            (folder / 'case.py').write_text("TEST_CASE={'name':'Fixture'}\ndef execute(client, context=None, preset=None): pass\n", encoding='utf-8')
+            (folder / 'case.py').write_text("TEST_CASE={'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name':'Fixture'}\ndef run(ctx): pass\n", encoding='utf-8')
         with self.Session() as s:
             s.add_all([TestCase(system_id='a',plan_id='p',display_name='A',script_path='a',script_kind='single'),TestCase(system_id='b',plan_id='p',display_name='B',script_path='b',script_kind='single'),TestCase(system_id='foreign',plan_id='q',display_name='Foreign',script_path='foreign'),Task(environment_config='{"host":"https://example.invalid","username":"test","password":"test"}', id='t',plan_id='p',name='Task')]); s.commit()
         return self.client.post('/api/tasks/t/testcases/import',json={'testcases':[{'id':'a'},{'id':'b'}]})

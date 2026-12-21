@@ -6,18 +6,20 @@ const path = require('node:path');
 const {chromium} = require('playwright');
 
 // Each browser scenario receives a fresh Flask service, SQLite database and script root.
-async function isolatedBrowserPage(t) {
+async function isolatedBrowserPage(t, {redfishFixture}={}) {
   const root = path.resolve(__dirname, '../..');
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'bmc-ui-'));
   const scripts = path.join(temp, 'scripts');
   await fs.mkdir(scripts);
+  if(redfishFixture)await fs.writeFile(path.join(scripts,'redfish.py'),redfishFixture);
   const python = process.env.PYTHON || (process.platform === 'win32'
     ? path.join(root, '.venv/Scripts/python.exe') : 'python3');
   const server = spawn(python, ['-u', '-c', [
     'import sys, threading',
     'from app import app',
     'from werkzeug.serving import make_server',
-    "server = make_server('127.0.0.1', 0, app)",
+    // Live SSE readers must not block the Task controls or the attention poll.
+    "server = make_server('127.0.0.1', 0, app, threaded=True)",
     'def stop_on_eof():',
     '    sys.stdin.read()',
     '    server.shutdown()',

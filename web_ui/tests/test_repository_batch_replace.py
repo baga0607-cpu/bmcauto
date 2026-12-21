@@ -26,7 +26,7 @@ class RepositoryBatchReplaceTest(unittest.TestCase):
 
     @staticmethod
     def source(metadata):
-        return f'TEST_CASE = {metadata!r}\ndef execute(client, context=None): pass\n'
+        return f'TEST_CASE = {dict(metadata, schema_version=1, test_method=[dict(step_number=1,step='Probe')])!r}\ndef run(ctx): pass\n'
 
     def file(self, name, *, version=NEXT):
         candidate = dict(name=name, modify_from=BASE, modified_at=version,

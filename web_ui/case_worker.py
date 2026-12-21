@@ -9,7 +9,8 @@ from types import SimpleNamespace
 from case_log import CaseLog, PrintLogWriter
 
 
-def execute(config, emit, receive):
+def run_worker(config, emit, receive):
+    import case_recovery
     import redfish
     import single_case as sc
     import urllib3
@@ -20,6 +21,11 @@ def execute(config, emit, receive):
     settings = config['settings']
     name = config['name']
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+    def persist(payload):
+        emit(dict(type='persist',payload=payload))
+        if receive() is not True:
+            raise case_recovery.Interrupted('Recovery record not acknowledged.')
 
     def prompt(text=''):
         emit({'type': 'input_required', 'text': text})
@@ -32,47 +38,66 @@ def execute(config, emit, receive):
         log = CaseLog(output, emit)
         log.section('Platform connection')
         original_input = builtins.input
+        clients = {}
         client = None
         reason = 'Execution finished'
         verdict = None
         with redirect_stdout(writer):
             builtins.input = prompt
             try:
-                emit({'type': 'status', 'text': f"Connecting to BMC: {conf['host']}..."})
-                client = redfish.redfish_client(base_url=conf['host'], username=conf['username'],
-                    password=conf['password'], default_prefix='/redfish/v1',
-                    cafile=True if conf.get('verify_ssl') else None, timeout=15, max_retry=3)
-                client.login(auth='basic')
-                emit({'type': 'status', 'text': f"[OK] Connected to BMC: {conf['host']}"})
-                client = WebLoggingRedfishClient(client, api_file=output,
-                    msg_queue=SimpleNamespace(put=emit), environment=environment)
+                routes = case_recovery.preflight(config) if 'snapshot' in config else {None: conf['host']}
+                for host in dict.fromkeys(routes.values()):
+                    emit({'type': 'status', 'text': f"Connecting to BMC: {host}..."})
+                    raw = redfish.redfish_client(base_url=host, username=conf['username'],
+                        password=conf['password'], default_prefix='/redfish/v1',
+                        cafile=True if conf.get('verify_ssl') else None, timeout=15, max_retry=3)
+                    clients[host] = WebLoggingRedfishClient(raw, api_file=output,
+                        msg_queue=SimpleNamespace(put=emit), environment=environment)
+                    raw.login(auth='basic')
+                    emit({'type': 'status', 'text': f"[OK] Connected to BMC: {host}"})
+                client = next(iter(clients.values()), None)
                 context = dict(environment, _session_id=config['session_id'], _tc_status='PASS',
                                log=log, case_settings=settings)
                 emit({'type': 'case_start', 'case_name': name})
                 try:
-                    sc.execute_script(config['root'], config['module'], client, context)
+                    if 'snapshot' in config:
+                        context['_redfish_routes'] = {key: clients[host] for key, host in routes.items()}
+                        sc.execute_script(config['root'], config['module'], client, context,
+                                          snapshot=config['snapshot'], recovery=(config['history'],persist))
+                    else:
+                        sc.execute_script(config['root'], config['module'], client, context)
                     verdict = {'PASS':'PASS', 'BLOCK':'BLOCK', 'CP':'C-PASS', 'C-PASS':'C-PASS'}.get(context.get('_tc_status'), 'FAIL')
                     emit({'type': 'case_done', 'case_name': name, 'result': verdict})
+                except case_recovery.Interrupted as error:
+                    reason=str(error)
+                    emit(dict(type='error',text=reason))
+                    return 'interrupted', None
                 except Exception as error:
                     verdict, reason = 'FAIL', str(error)
                     emit({'type': 'case_done', 'case_name': name, 'result': verdict, 'error': reason})
                 emit({'type': 'done', 'text': 'Test Case execution finished.'})
                 return 'done', verdict
             except Exception as error:
+                if 'snapshot' in config:
+                    reason=str(error) if isinstance(error,case_recovery.Interrupted) else 'Redfish connection or authentication failed. Check Connection and Retry.'
+                    emit(dict(type='error',text=reason))
+                    return 'interrupted', None
                 reason = f'[FAIL] Connection failed: {error}'
                 emit({'type': 'error', 'text': reason})
                 return 'error', None
             finally:
                 try:
-                    if client is not None:
-                        print('  [Console] Logging out and closing connections...')
-                        client.logout()
-                except Exception:
-                    pass
+                    for connection in clients.values():
+                        try:
+                            print('  [Console] Logging out and closing connections...')
+                            connection.logout()
+                        except Exception:
+                            pass
                 finally:
                     builtins.input = original_input
                     writer.flush()
-                    log.finish({'PASS':'Pass','BLOCK':'Block','CP':'C-PASS','C-PASS':'C-PASS'}.get(verdict,'Fail'), reason)
+                    fallback = 'Interrupted' if 'snapshot' in config and verdict is None else 'Fail'
+                    log.finish({'PASS':'Pass','BLOCK':'Block','CP':'C-PASS','C-PASS':'C-PASS'}.get(verdict,fallback), reason)
 
 
 if __name__ == '__main__':
@@ -105,5 +130,5 @@ if __name__ == '__main__':
         output.write((json.dumps(event) + '\n').encode('ascii'))
         output.flush()
 
-    state, verdict = execute(config, emit, lambda: json.loads(sys.stdin.buffer.readline()))
+    state, verdict = run_worker(config, emit, lambda: json.loads(sys.stdin.buffer.readline()))
     emit({'type': 'worker_exit', 'state': state, 'verdict': verdict})

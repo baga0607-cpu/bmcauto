@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+from case_recovery import run_module
 """CP/Skip contracts with synthetic responses and disposable databases only."""
 import importlib.util
 import io
@@ -32,7 +34,7 @@ def execute(status=404, body=None):
     context = {'log': log, 'redfish': {'host': 'https://bmc.invalid'}}
     with patch.object(requests.Session, 'get', return_value=response):
         try:
-            case.execute(None, context)
+            run_module(case, None, context)
         except (case.CaseFailure, RuntimeError):
             if context.get('case_result', {}).get('status') not in ('Fail', 'Error'):
                 raise
@@ -110,13 +112,10 @@ class ConditionalPipelineTest(unittest.TestCase):
     run_source = integration.CaseLogIntegrationTest.run_source
 
     def test_runner_persists_cp_and_requires_note(self):
-        source = """TEST_CASE={'name':'CP fixture','parameters':{}}
-def execute(client,context=None,preset=None):
-    item={'step_number':1,'type':'Checkpoint','step':'Optional endpoint'}
-    result=dict(item,method_index=0,status='C-PASS',note='Optional endpoint absent',actual=404)
-    context['log'].method_item(item,result)
-    context['log'].finish('C-PASS','Accepted absence',note='Optional endpoint absent')
-    context['_tc_status']='C-PASS'
+        source = """TEST_CASE={'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name':'CP fixture','parameters':{}}
+def run(ctx):
+    with ctx.step(1) as step:
+        step.checkpoint('probe', 'C-PASS', note='Optional endpoint absent', actual=404)
 """
         row = self.run_source(source,{},expected='C-PASS')
         self.assertEqual(row['status'],'C-PASS')

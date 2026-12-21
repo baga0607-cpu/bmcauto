@@ -173,7 +173,7 @@ class MethodExportTest(unittest.TestCase):
             self.assertNotIn('Source: S2', html)
             self.assertNotIn('C2a', html)
             self.assertNotIn('RECORDED', html)
-            self.assertIn('Actual: &quot;1.20.0&quot;', html)
+            self.assertIn('&quot;recorded&quot;: &quot;1.20.0&quot;', html)
             self.assertIn('&lt;script&gt;', html)
             self.assertNotIn('response <script>', html)
             target = os.environ.get('BMC_REPORT_QA_DIR')

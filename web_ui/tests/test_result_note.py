@@ -33,15 +33,12 @@ class NotePipelineTest(unittest.TestCase):
             self.assertIsNone(row.result_note)
 
     def test_note_survives_runner_storage_summary_manual_override_and_clears_on_rerun(self):
-        source = '''TEST_CASE = {'name': 'Optional entry', 'parameters': {}}
-def execute(client, context=None, preset=None):
-    log = context['log']
-    log.check('Optional entry', True, expected=200, actual=404, note='Not required; HTTP 404 accepted')
-    log.step('Read optional entry', '200 preferred', 'PASS', note='Not required; HTTP 404 accepted')
-    log.finish('Pass', 'Optional entry absent', note='Not required; HTTP 404 accepted')
-    context['_tc_status'] = 'PASS'
+        source = '''TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name': 'Optional entry', 'parameters': {}}
+def run(ctx):
+    with ctx.step(1) as step:
+        step.checkpoint('probe', 'C-PASS', expected=200, actual=404, note='Not required; HTTP 404 accepted')
 '''
-        row = self.run_source(source, {})
+        row = self.run_source(source, {}, expected='C-PASS')
         note = 'Not required; HTTP 404 accepted'
         self.assertEqual(row['note'], note)
         self.assertEqual(row['result']['note'], note)

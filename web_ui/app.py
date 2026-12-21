@@ -23,6 +23,8 @@ from sqlalchemy.orm import sessionmaker
 from models import Base, TestCase, PlanSubfolder, Task, TaskTestCase, Project, ProjectPlan, Category, PlanningTask
 import sqlite3
 import plan_state as ps
+from models import ExecutionBatch
+import execution_batch as batches
 import plan_history
 import case_history as ch
 import single_case as sc
@@ -327,7 +329,9 @@ def get_projects():
                     locked=any(task['execution_active'] for task in tasks)))
             projects.append(dict(id=project.id, name=project.name, plans=plans, skus=tm.skus_for(s, project),
                                  planning_task_count=s.query(PlanningTask).filter_by(project_id=project.id).count()))
-        return jsonify(projects=projects)
+        response=jsonify(projects=projects)
+        response.headers['X-BMCAgent-Execution']='managed'
+        return response
 
 
 # The frontend save_projects API is a legacy from when projects.json was the source of truth.
@@ -813,7 +817,19 @@ def handle_input():
     session_id = data.get("session_id")
     value = data.get("value", "")
     if session_id and session_id in run_sessions:
-        if run_sessions[session_id].get('input_prompt') is None:
+        run=run_sessions[session_id]
+        if run.get('managed'):
+            with DbSession() as s:
+                ps.begin_write(s)
+                task=s.get(Task,run['task_id'])
+                batch=s.get(ExecutionBatch,run['task_id'])
+                if (not task or task.execution_worker_id!=session_id or task.execution_stop_requested
+                        or not batch or not batch.prompt_id or batch.prompt_id!=data.get('prompt_id')):
+                    return jsonify(error='This request is no longer waiting for input.'),409
+                batch.phase='Running'
+                batch.prompt=batch.prompt_id=None
+                s.commit()
+        elif run.get('input_prompt') is None:
             return jsonify(error='This execution is not waiting for input.'), 409
         run_sessions[session_id]['input_prompt'] = None
         run_sessions[session_id]["input_queue"].put(value)
@@ -848,7 +864,10 @@ def get_active_runs():
 # ============================================================================
 @app.route("/api/run", methods=["POST"])
 def run_testcase():
-    data = request.json
+    return launch_case(request.json)
+
+
+def launch_case(data, managed=False):
     session_id = data.get("session_id") or f"run_{uuid.uuid4()}"
     if session_id in run_sessions:
         return jsonify(error="Execution session ID has already been used"), 409
@@ -866,6 +885,9 @@ def run_testcase():
         session = ps.request_session(DbSession)
         try:
             task = ps.require(session, Task, task_id)
+            batch = session.get(ExecutionBatch,task_id)
+            if managed != bool(batch):
+                raise ps.StateError('This Task is managed by the server.',409)
             task_log_name = task.name
             membership = session.query(TaskTestCase).filter_by(task_id=task_id, testcase_id=testcase_id).first()
             if membership is None: raise ps.StateError("Execution cannot add Task scope")
@@ -878,7 +900,18 @@ def run_testcase():
             if tc.plan_id != task.plan_id: raise ps.StateError('Test Case belongs to another Plan')
             case_revision = tc.settings_revision or 0
             case_modified_at = tc.modified_at
-            if tc.script_kind == 'single':
+            if managed:
+                definition = batch.snapshots[batch.cursor]
+                if definition['id']!=testcase_id or batch.phase!='Running':
+                    raise ps.StateError('Task cursor changed.',409)
+                case_settings, case_revision = definition['settings'], definition['revision']
+                case_modified_at,case_module = definition['modified_at'],definition['module']
+                tc_name, single_execution = definition['name'],True
+                history = batches.events(session,batch,testcase_id)
+                prior_log = batches.log_text(batch,WORKSPACE_DIR)
+                recovery = batch.recovery
+                prior_duration = membership.duration_ms or 0
+            elif tc.script_kind == 'single':
                 definition = sc.definition(MAIN_PROGRAM_DIR, tc)
                 case_settings = sc.validate_settings(definition['metadata'], definition['settings'])
                 case_module = tc.script_path + '.case'
@@ -916,6 +949,7 @@ def run_testcase():
         "task_id": task_id,
         "testcase_id": testcase_id,
         "execution_token": execution_token,
+        "session_id":session_id, "managed":managed,
     }
 
     if project_id:
@@ -926,6 +960,8 @@ def run_testcase():
         original_put = msg_queue.put
         def put_msg(msg):
             if session_id in run_sessions:
+                if managed and msg and msg.get('type') in ('input_required','input_resolved'):
+                    batches.record(DbSession,run_sessions[session_id],msg)
                 if msg is not None:
                     run_sessions[session_id]["activity_at"] = time.time()
                     msg["activity_at_ms"] = int(run_sessions[session_id]["activity_at"] * 1000)
@@ -947,13 +983,20 @@ def run_testcase():
         log_header = (f"=== Web UI Run Log ===\nTask: {task_log_name}\nTask ID: {task_id}\n"
                       f"TestCase: {tc_name}\nTestCase ID: {testcase_id}\nTimestamp: {timestamp}\n"
                       + "=" * 40 + "\n\n")
+        if managed:
+            if prior_log: result_file.write(prior_log+'\n=== Recovery ===\n')
         result_file.write(log_header)
         result_file.close()
+        if managed:
+            batches.record(DbSession,run_sessions[session_id],dict(type='log_path',name=log_files['test']))
         msg_queue.put({'type': 'log', 'text': log_header[:-1]})
         run = run_sessions[session_id]
         config = dict(environment=environment, settings=case_settings, module=case_module,
                       session_id=session_id, name=tc_name, root=MAIN_PROGRAM_DIR,
                       framework_root=str(Path(BASE_DIR).parent / 'main_program'), log_path=result_log_path)
+        if managed:
+            config.update(snapshot=definition['source'],metadata=definition['metadata'],history=history,recovery=recovery)
+            run['record']=lambda event:batches.record(DbSession,run,event)
         context = {}
         duration_ms = None
         try:
@@ -964,6 +1007,8 @@ def run_testcase():
                     state, verdict = run_case_worker(config, run, msg_queue.put)
                 finally:
                     duration_ms = (time.monotonic_ns() - started_ns) // 1_000_000
+                    if managed:
+                        duration_ms += prior_duration
                     run['duration_ms'] = duration_ms
                 run['status'] = state
                 context['_tc_status'] = verdict
@@ -981,6 +1026,8 @@ def run_testcase():
                 if stopped or not any(r['kind'] == 'finish' for r in case_log.records):
                     verdict = context.get('_tc_status') if run['status'] == 'done' else None
                     status = 'Stopped' if stopped else {'PASS':'Pass','BLOCK':'Block','CP':'C-PASS','C-PASS':'C-PASS'}.get(verdict, 'Fail')
+                    if managed and not stopped and run['status'] in ('error','interrupted'):
+                        status = 'Interrupted'
                     errors = [e.get('error') or e.get('text') for e in run['log_history'] if e.get('error') or e['type'] == 'error']
                     reason = 'Execution stopped by operator' if stopped else next((e for e in reversed(errors) if e), 'Execution finished')
                     case_log.recover_open_step(reason, stopped=stopped)
@@ -989,6 +1036,10 @@ def run_testcase():
                 footer = '\n' + '=' * 40 + f'\n=== End of Log ===\nTime: {end_time}\n'
                 output.write(footer)
                 msg_queue.put({'type': 'log', 'text': footer[:-1]})
+            if managed and not stopped and run['status'] in ('interrupted','error'):
+                run['interruption']=next((m.get('text') for m in reversed(run['log_history']) if m.get('type')=='error'),
+                                         'Worker interrupted. Verify connections and retry.')
+                return
             if task_id:
                 result_session = DbSession()
                 try:
@@ -1023,12 +1074,26 @@ def run_testcase():
                         result_data.update(modified_at=case_modified_at, plan_settings_revision=case_revision,
                                            settings=case_settings, log_files=log_files,
                                            report_definition={key:definition['metadata'].get(key) for key in ('description', 'test_method', 'spec_ref', 'test_type', 'compliance')})
+                        if managed:
+                            batch=result_session.get(ExecutionBatch,task_id)
+                            result_data['recovery']=batches.events(result_session,batch,testcase_id,False)
+                            result_data['report_definition']=batches.report_definition(
+                                result_data['report_definition'],batches.events(result_session,batch,testcase_id))
+                            current=ps.require(result_session,TestCase,testcase_id)
+                            if json.loads(current.settings_json or '{}')!=case_settings:
+                                saved.mark_for_retest('Parameter Modified')
+                            if sc.script_file(MAIN_PROGRAM_DIR,current).read_text(encoding='utf-8')!=definition['source']:
+                                saved.mark_for_retest('Case Modified')
+                            if not stopped or run.get('stop_scope')=='case': batches.advance(batch)
                         saved.result_json = json.dumps(result_data, ensure_ascii=False)
                     result_session.commit()
                 except Exception as persistence_error:
                     result_session.rollback()
                     run_sessions[session_id]["status"] = "error"
                     msg_queue.put({"type": "error", "text": f"Result persistence failed: {persistence_error}"})
+                    if managed:
+                        run['interruption']='Could not save the result. Verify the DUT before retrying.'
+                        return
                     try:
                         ps.begin_write(result_session)
                         ps.save_result(result_session, task_id, {"id": testcase_id, "execution_token": execution_token, "status": "Failed", "result": {"error": str(persistence_error)}, "duration_ms": duration_ms})
@@ -1055,7 +1120,12 @@ def run_testcase():
             if task.execution_worker_id != session_id: raise ps.StateError("Worker admission changed", 409)
             task.execution_worker_id = None
             run = run_sessions[session_id]
-            if (task.execution_stop_requested or run["status"] == "error"
+            if managed and not task.execution_stop_requested and (run.get('interruption') or run['status']=='error'):
+                row=release_session.query(TaskTestCase).filter_by(task_id=task_id,testcase_id=testcase_id).one()
+                row.duration_ms=run.get('duration_ms',row.duration_ms)
+                batches.pause(release_session, task, release_session.get(ExecutionBatch,task_id),
+                              run.get('interruption','Execution worker failed.'))
+            elif (task.execution_stop_requested or run["status"] == "error"
                     or (run.get("stop_requested") and run.get("stop_scope") != "case")):
                 ps.finish_execution(release_session, task_id, execution_token)
             release_session.commit()
@@ -1072,7 +1142,7 @@ def run_testcase():
             execute_in_thread()
         except Exception as error:
             run_sessions[session_id]["status"] = "error"
-            if task_id:
+            if task_id and not managed:
                 with DbSession() as failed_session:
                     try:
                         ps.begin_write(failed_session)
@@ -1136,6 +1206,8 @@ def stop_testcase():
             with DbSession() as stop_session:
                 try:
                     ps.begin_write(stop_session)
+                    if run.get('managed'):
+                        raise ps.StateError('Stop this Task from Execution.',409)
                     ps.check_execution_token(ps.require(stop_session, Task, run["task_id"]), data.get("execution_token"))
                     if data.get("execution_token") != run.get("execution_token"): raise ps.StateError("Stale execution", 409)
                 except ps.StateError as error:
@@ -1150,25 +1222,26 @@ def stop_testcase():
 # ============================================================================
 @app.route("/api/stream/<session_id>", methods=["GET"])
 def stream_results(session_id):
-    if session_id not in run_sessions:
+    run = run_sessions.get(session_id)
+    if run is None:
         return jsonify({"error": "Execution session not found"}), 404
 
     sub_queue = queue.Queue()
-    run_sessions[session_id]["listeners"].append(sub_queue)
+    run["listeners"].append(sub_queue)
 
     def generate():
         try:
             # 1. 先回放歷史日誌快照
-            history = list(run_sessions[session_id].get("log_history", []))
+            history = list(run.get("log_history", []))
             for h_msg in history:
                 if h_msg.get('type') in ('input_required', 'input_resolved'): continue
                 yield f"data: {json.dumps(h_msg, ensure_ascii=False)}\n\n"
 
-            pending = run_sessions[session_id].get('input_prompt')
+            pending = run.get('input_prompt')
             if pending is not None:
                 yield f"data: {json.dumps({'type': 'input_required', 'text': pending}, ensure_ascii=False)}\n\n"
 
-            if run_sessions[session_id].get('closed'):
+            if run.get('closed'):
                 yield f"data: {json.dumps({'type': 'end'})}\n\n"
                 return
             # 2. 監聽後續即時廣播
@@ -1182,8 +1255,8 @@ def stream_results(session_id):
                 except queue.Empty:
                     yield f"data: {json.dumps({'type': 'heartbeat'})}\n\n"
         finally:
-            if session_id in run_sessions and sub_queue in run_sessions[session_id]["listeners"]:
-                run_sessions[session_id]["listeners"].remove(sub_queue)
+            if sub_queue in run["listeners"]:
+                run["listeners"].remove(sub_queue)
 
     return Response(generate(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

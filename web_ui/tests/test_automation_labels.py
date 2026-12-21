@@ -9,7 +9,7 @@ class AutomationLabelsTest(unittest.TestCase):
  definition=fixtures.SingleCaseRepositoryTest.definition
 
  def source(self,mode):
-  return "TEST_CASE="+repr({'name':'Classified '+mode,'automation':mode,'parameters':{}})+"\ndef execute(client,context=None,preset=None): pass\n"
+  return "TEST_CASE="+repr({'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name':'Classified '+mode,'automation':mode,'parameters':{}})+"\ndef run(ctx): pass\n"
 
  def test_declared_types_and_legacy_are_read_without_execution(self):
   self.assertEqual(api.sc.metadata(fixtures.SOURCE)['automation'],'unclassified')
@@ -19,7 +19,7 @@ class AutomationLabelsTest(unittest.TestCase):
    data=self.client.get('/api/repository/testcases/'+result.get_json()['id']).get_json()
    self.assertEqual(data['metadata']['automation'],mode)
   for value in ['invalid','unclassified',None,True]:
-   source="TEST_CASE="+repr({'name':'Invalid','automation':value,'parameters':{}})+"\ndef execute(client,context=None,preset=None): pass\n"
+   source="TEST_CASE="+repr({'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name':'Invalid','automation':value,'parameters':{}})+"\ndef run(ctx): pass\n"
    self.assertEqual(self.client.post('/api/repository/testcases',json={'source':source}).status_code,400)
 
  def test_plan_and_task_preserve_declaration_after_repository_removal(self):

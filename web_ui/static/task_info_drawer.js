@@ -7,7 +7,7 @@ window.TaskInfoDrawer = (() => {
   const form = () => query('form');
   const snapshot = () => form() ? JSON.stringify({fields:[...new FormData(form()).entries()],firmware:[...form().querySelectorAll('[data-fw-component],[data-fw-version]')].map(input => input.value)}) : '';
   const dirty = () => Boolean(host && baseline !== snapshot());
-  const locked = () => page === 'connection' ? task.execution_active : task.locked;
+  const locked = () => page === 'connection' ? task.execution_active && task.execution_phase!=='Interrupted' : task.locked;
   let collapsedFolders = new Set();
 
   function scopeTree(plan, included) {
@@ -290,6 +290,13 @@ window.TaskInfoDrawer = (() => {
         const included = new Set(summary.testcases.map(c => c.id));
         content.innerHTML = '<form>' + services.scopeToolsMarkup() + scopeTree(plan, included) + '</form>';
         updateCount();
+      }
+      if (page==='connection' && task.execution_phase==='Interrupted') {
+        for (const field of content.querySelectorAll('[name=lan_ip],[name=lan_channel],[name=cs_host],[name=console_port],[name=dut_os_host_ip],[data-add-port],[data-remove-port]')) {
+          if (field.matches('input')) field.readOnly=true;
+          else field.disabled=true;
+        }
+        content.insertAdjacentHTML('afterbegin','<p class="notice">Interrupted. DUT addresses and Console Port remain reserved.</p>');
       }
       if (form() && locked()) {
         const fieldset = document.createElement('fieldset');

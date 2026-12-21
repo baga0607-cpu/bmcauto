@@ -74,7 +74,10 @@ def save(task, value, session):
     from plan_state import StateError
     if json.loads(task.task_metadata or '{}').get('task_status') == 'Deleted':
         raise StateError('This Task is Deleted and cannot be edited.', 409)
-    if task.execution_active: raise StateError('This Task is executing. Connection settings are locked.', 409)
+    from models import ExecutionBatch
+    batch = session.get(ExecutionBatch, task.id) if task.execution_active else None
+    if task.execution_active and (not batch or batch.phase != 'Interrupted'):
+        raise StateError('This Task is executing. Connection settings are locked.', 409)
     previous = normalize(task.environment_config)
     if isinstance(value, dict) and 'lan_ports' not in value and 'redfish' not in value:
         value = dict(value)
@@ -85,7 +88,12 @@ def save(task, value, session):
         value.setdefault('dut_os_ssh_port', previous['dut_os_ssh_port'])
     try: settings = normalize(value)
     except ValueError as error: raise StateError(str(error))
-    if normalize(task.environment_config) != settings:
+    if batch:
+        allowed = {'username','password','verify_ssl','cs_username','cs_password','cs_port',
+                   'dut_os_username','dut_os_password','dut_os_ssh_port','dut_os_prompt_regex'}
+        if any(previous[k] != v and k not in allowed for k,v in settings.items()):
+            raise StateError('DUT identity and console resources are locked until Stop.',409)
+    elif previous != settings:
         for row in session.query(TaskTestCase).filter_by(task_id=task.id):
             if row.result_json or row.executed_at: row.mark_for_retest('Connection Modified')
     task.environment_config = json.dumps(settings, ensure_ascii=False)

@@ -39,12 +39,12 @@ assert.equal(await parameters.count(),1);
 assert.equal(await parameters.isHidden(),true);
 assert.equal(await page.locator('.execution-case-table thead').count(),0);
 assert.equal(await page.locator('.execution-case-row').first().locator('td').count(),3);
-assert.equal(await page.locator('.execution-toolbar [data-action=execution-report-preview]').count(),1);
+assert.equal(await page.locator('.execution-log-summary [data-action=execution-report-preview]').count(),1);
 assert.equal(await page.locator('.execution-case-row [data-action=execution-report-preview],[data-action=execution-log]').count(),0);
 const toolbar=page.getByRole('toolbar',{name:'Task controls'});
-const settings=toolbar.getByRole('button',{name:'Settings',exact:true});
-const menu=toolbar.getByRole('group',{name:'Settings',exact:true});
-assert.deepEqual(await toolbar.getByRole('button').allTextContents(),['Clear selection','Settings','Run 0']);
+const settings=page.getByRole('button',{name:'Settings',exact:true});
+const menu=page.getByRole('group',{name:'Settings',exact:true});
+assert.deepEqual(await toolbar.getByRole('button').allTextContents(),['Clear selection','Run 0']);
 const run=toolbar.locator('[data-action=run]');
 const white='rgb(255, 255, 255)',blue='rgb(0, 66, 128)',red='rgb(174, 40, 56)';
 const colors=(button,border=false)=>button.evaluate(async (el,border)=>{
@@ -77,19 +77,19 @@ for(const selector of ['#execution-task-select','#execution-filter']){
  assert.deepEqual(await colors(selected),['rgb(198, 225, 245)','rgb(32, 52, 72)']);
  await page.keyboard.press('Escape');
 }
-const totals=toolbar.locator('.execution-results');
+const totals=page.locator('.execution-results[aria-current=true]');
 assert.equal(await totals.locator('.tbd b').innerText(),'50');
 await settings.press('Enter');
 assert.deepEqual(await colors(settings),[blue,white]);
 assert.equal(await settings.evaluate(el=>getComputedStyle(el).outlineOffset),'-3px');
-assert.deepEqual(await menu.getByRole('button').allTextContents(),['Scope','Connection','DUT Config','Report']);
-assert.equal(await menu.getByRole('button',{name:'Report'}).isDisabled(),true);
+assert.deepEqual(await menu.getByRole('button').allTextContents(),['Scope','Connection','DUT Config']);
+assert.equal(await page.getByRole('button',{name:'Report'}).isDisabled(),true);
 await invert(menu.getByRole('button',{name:'Scope'}),white,blue);
 await page.keyboard.press('Escape');
 assert.equal(await menu.isVisible(),false);
 assert.equal(await run.locator('svg[aria-hidden=true]').count(),1);
 assert.equal(await settings.locator('svg[aria-hidden=true]').count(),2);
-assert.equal(await menu.locator('button svg').count(),0);
+assert.equal(await page.locator('#execution-settings-menu button svg').count(),3);
 assert.equal(await toolbar.locator('.execution-filter svg[aria-hidden=true]').count(),2);
 assert.equal(await page.getByRole('link',{name:'Test Plans',exact:true}).count(),0);assert.equal(await page.getByRole('link',{name:'Task Info',exact:true}).count(),0);assert.equal(await page.locator('.execution-summary,.case-editor').count(),0);
 // Saving a row dialog redraws the same Task. Keep the operator's place in the list.
@@ -178,7 +178,7 @@ await selectRow('c0');
 await page.waitForFunction(()=>document.querySelector('[data-execution-events] td:last-child')?.textContent==='Other Task evidence');
 assert.deepEqual(await page.locator('[data-execution-events] tr td').allTextContents(),['—','Other Task evidence']);
 const list=await scroller.boundingBox(),pane=await page.locator('.execution-log-pane').boundingBox();assert.ok(list.x+list.width<=pane.x+1);
-assert.equal(list.width,579);
+assert.ok(Math.abs(list.width/(list.width+pane.width)-0.44)<0.001);
 assert.equal(await page.locator('.execution-log-pane select,[data-execution-export-format]').count(),0);
 const logHeading=page.locator('.execution-log-pane header h2[data-execution-log-case]');
 assert.equal(await logHeading.textContent(),b.testcases[0].tc_name);
@@ -202,7 +202,7 @@ await page.locator('.plan-parameters-dialog [name="p:timeout"]:enabled').waitFor
 await page.locator('#execution-task-select').selectOption('a');await page.locator('#execution-panel[data-execution-task-id=a]').waitFor();
 const caseRow=id=>page.locator('[data-execution-case="'+id+'"]');
 async function expectPreview(id){
- await page.waitForFunction(id=>document.querySelector('.execution-toolbar [data-action=execution-report-preview]')?.dataset.id===id,id);
+ await page.waitForFunction(id=>document.querySelector('.execution-log-summary [data-action=execution-report-preview]')?.dataset.id===id,id);
  assert.equal(await page.locator('[data-execution-log-case]').textContent(),cases.find(c=>c.id===id).tc_name);
 }
 await caseRow('c49').focus();
@@ -213,7 +213,7 @@ const writesBeforeRun=selectionWrites();
 await page.locator('[data-action=run]').click();await page.waitForFunction(()=>window.streams.length===1);assert.equal(selection.length,47);assert.equal(await page.locator('.execution-toolbar [data-action=run]').count(),0);assert.equal(await page.locator('.execution-toolbar [data-action=stop]').count(),1);assert.equal(await page.locator('.execution-case-table :is([data-action=execution-run-one],[data-action=execution-stop-one],[data-action=run],[data-action=stop])').count(),0);assert.equal(await page.locator('[data-action=execution-select-none]').isDisabled(),true);assert.ok(await parameters.isEnabled());
 const runningStatus=page.locator('[data-execution-case=c0] button.status');
 await expectPreview('c0');
-assert.equal(await totals.locator('.running b').innerText(),'1');
+assert.equal(await totals.locator('.monitor-state').innerText(),'Running');
 assert.ok(await toolbar.locator('.execution-actions [data-action=stop]').isVisible());
 await invert(toolbar.locator('[data-action=stop]'),red,white);
 assert.equal(await toolbar.locator('.execution-run-count').count(),0);
@@ -295,7 +295,7 @@ const statusStyles=await page.locator('.execution-case-table button.status').eva
  return [box.width,box.height,glyph.width,glyph.height,css.alignItems,css.justifyContent,b.closest('tr').getBoundingClientRect().height];
 }));
 assert.ok(statusStyles.length>0);
-for(const style of statusStyles)assert.deepEqual(style,[28,28,17,17,'center','center',28]);
+for(const style of statusStyles)assert.deepEqual(style,[28,26,17,17,'center','center',26]);
 await Promise.all([page.waitForResponse(r=>r.url().endsWith('/selection')),page.locator('[data-action=execution-select-none]').click()]);
 await selectRow('c0');await page.locator('.execution-toolbar [data-action=run]').click();await page.waitForFunction(()=>window.streams.length===5);assert.deepEqual(selection,['c0']);
 await Promise.all([page.waitForResponse(r=>r.url().endsWith('/tasks/a/execution/stop')),page.locator('[data-action=stop]').click()]);await page.evaluate(()=>window.streams.at(-1).onmessage({data:JSON.stringify({type:'end'})}));await page.waitForFunction(()=>document.querySelector('.execution-toolbar [data-action=run]') && !document.querySelector('.execution-toolbar [data-action=run]').disabled);

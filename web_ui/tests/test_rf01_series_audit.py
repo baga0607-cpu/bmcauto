@@ -1,4 +1,6 @@
 """Offline RF-01 series audit; no DUT or formal workspace access."""
+from types import SimpleNamespace
+from case_recovery import run_module
 import ast
 import importlib.util
 import io
@@ -51,7 +53,7 @@ class SeriesAudit(unittest.TestCase):
                 return value
         error = None
         with patch.object(socket.socket,'connect',side_effect=AssertionError('No network')),patch.object(requests,'Session',Session),patch('builtins.input',return_value='1.20.0'):
-            try:module.execute(None,ctx)
+            try:run_module(module, None, ctx)
             except (AssertionError,RuntimeError) as exc:error=exc
         self.assertIn('case_result',ctx, str(error))
         self.assertEqual(ctx['case_result']['status'],expected,(ctx['case_result'],str(error)))
@@ -90,12 +92,11 @@ class SeriesAudit(unittest.TestCase):
                 meta=ast.literal_eval(next(n.value for n in tree.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='TEST_CASE' for t in n.targets)))
                 steps=[]
                 for item in meta['test_method']:
-                    self.assertIn(item['type'],('Command','Action','Checkpoint','Record'))
+                    self.assertNotIn('type', item)
                     self.assertNotIn('id',item)
                     self.assertNotIn('criteria',item)
                     self.assertNotIn('step_id',item)
-                    if item['type'] in ('Command','Action'):steps.append(item['step_number'])
-                    else:self.assertEqual(item['step_number'],steps[-1])
+                    steps.append(item['step_number'])
                 self.assertEqual(steps,list(range(1,len(steps)+1)))
                 self.assertTrue(meta['description'])
                 self.assertNotRegex(Path(module.__file__).read_text(encoding='utf-8'),r'"(?:CP|NOT_RUN|NOT_EVALUATED|NOT_RECORDED|RECORDED)"')

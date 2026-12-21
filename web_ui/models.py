@@ -190,6 +190,30 @@ class Task(Base):
     execution_stop_requested = Column(Boolean, nullable=False, default=False)
 
 
+class ExecutionBatch(Base):
+    """One durable queue per active Task. Definitions are immutable until release."""
+    __tablename__ = 'execution_batches'
+    task_id = Column(String(100), ForeignKey('tasks.id', ondelete='CASCADE'), primary_key=True)
+    phase = Column(String(24), nullable=False, default='Running')
+    cursor = Column(Integer, nullable=False, default=0)
+    attempt = Column(Integer, nullable=False, default=0)
+    snapshots = Column(JSON, nullable=False)
+    reason = Column(Text)
+    prompt_id = Column(String(36))
+    prompt = Column(Text)
+    log_name = Column(Text)
+    recovery = Column(String(24))
+
+
+class ExecutionEvent(Base):
+    __tablename__ = 'execution_events'
+    id = Column(Integer, primary_key=True)
+    task_id = Column(String(100), ForeignKey('execution_batches.task_id', ondelete='CASCADE'), index=True, nullable=False)
+    case_id = Column(String(36), nullable=False)
+    attempt = Column(Integer, nullable=False)
+    payload = Column(JSON, nullable=False)
+
+
 class DutCapture(Base):
     __tablename__ = 'task_dut_captures'
     id = Column(Integer, primary_key=True)

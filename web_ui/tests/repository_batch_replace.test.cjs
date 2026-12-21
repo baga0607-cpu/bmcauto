@@ -11,7 +11,7 @@ test('Replace previews every file and links each Activity Log row to its Case Hi
     if (day === 2) Object.assign(fields, {
       modify_from:'2026-12-01T10:00:00+08:00', change_summary:['Revise '+name]
     });
-    return 'TEST_CASE = '+JSON.stringify(fields)+'\ndef execute(client, context=None): pass\n';
+    return 'TEST_CASE = '+JSON.stringify({schema_version:1,test_method:[{step_number:1,step:"Probe"}],...fields})+'\ndef run(ctx): pass\n';
   }
   for (const name of names) {
     const added = await page.request.post(collection, {data:{source:source(name,1)}});

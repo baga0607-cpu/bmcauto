@@ -87,6 +87,11 @@ def run_case_worker(config, run, emit):
                         if not run['stop_requested']:
                             send(True)
                         continue
+                    if kind == 'persist':
+                        run['record'](event['payload'])
+                        if not run['stop_requested']:
+                            send(True)
+                        continue
                     if kind == 'worker_exit':
                         outcome = event['state'], event['verdict']
                         break

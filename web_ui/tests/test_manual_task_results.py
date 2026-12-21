@@ -27,7 +27,7 @@ class ManualResultTest(unittest.TestCase):
             for identity in ('a','b','foreign'):
                 s.get(TestCase,identity).script_kind='single'
                 directory=Path(self.tmp.name,identity);directory.mkdir()
-                (directory/'case.py').write_text("TEST_CASE={'name':'Fixture'}\ndef execute(client, context=None, preset=None): pass\n",encoding='utf-8')
+                (directory/'case.py').write_text("TEST_CASE={'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name':'Fixture'}\ndef run(ctx): pass\n",encoding='utf-8')
             plan_state.replace_scope(s, 't', ['a', 'b'])
             s.commit()
         app = Flask(__name__)

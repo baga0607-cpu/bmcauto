@@ -18,34 +18,17 @@ Open http://127.0.0.1:5000. The service binds to localhost with debug and reload
 1. Create a Project and a Test Plan for a SKU or test scope.
 2. In Test Case Repository, import one `.py` per standard Test Case. Each import receives a UTC timestamp as its source version.
 3. Add Repository cases to the Plan. The Plan owns independent Python files and editable parameters.
-4. Adapt test parameters or Python source in the Plan. The source version stays fixed; all Tasks use the latest Plan definition. Existing evidence remains readable with a rerun notice.
-5. Create a Task and save its scope. Run checked cases and inspect execution/API logs. Operator input waits until a response or stop request. Use Resume monitoring after a browser refresh.
-6. Generate the current Task PDF report.
+4. Configure Task connections and select cases from the Plan. Each managed run uses a snapshot of its source and parameters. Changes to shared Plan parameters apply to subsequent runs.
+5. Run the selected cases in Execution. Pin other Tasks to monitor them together. Tasks with independent DUT resources may run concurrently. Closing the browser leaves managed runs active.
+6. Select a case to inspect its Test Log and open Report from the log toolbar.
 
-Open each Task and configure its BMC and optional console/DUT connections in Connection settings before running tests. Settings are saved independently for each Task, and locked while that Task is executing. The global config.yaml is no longer used by Task execution. The running Test Case cannot be edited. Active execution also locks Plan structure and Task scope. Test Plan documents and Final Report consolidation are pending the report-format decision.
+See the [current handoff](HANDOFF.md) for known recovery limitations. Before updating a populated installation, back up its database and Plan files. Existing sources that still declare `execute()` need migration. The local development history reset described in the handoff was a one-time operation.
 
 ## Single-file interface
 
-A file declares literal `TEST_CASE` metadata and a synchronous `execute(client, context, preset)` function:
+Declare literal `TEST_CASE` metadata with integer `schema_version` 1 and a nonempty list of numbered steps in `test_method`. Define a single synchronous `run(ctx)`. Read Plan parameters from `ctx.parameters`. Use `with ctx.step(n) as step` and report each declared check through `step.checkpoint(...)`.
 
-```python
-TEST_CASE = {
-    "name": "Service root check",
-    "automation": "automatic",
-    "parameters": {
-        "preset": {"type": "string", "default": "/redfish/v1/", "label": "Request path"},
-        "expected_status": {"type": "integer", "default": 200, "label": "Expected HTTP status"}
-    }
-}
-
-def execute(client, context=None, preset=None):
-    response = client.get(preset)
-    assert response.status == context["case_settings"]["expected_status"]
-```
-
-Declare `TEST_CASE["automation"]` as `"automatic"` or `"semi_automatic"`. Repository, Plan and Task show Automatic or Semi-automatic badges. Omitted declarations show Unclassified for compatibility; explicit unsupported values are rejected. Classification is read without executing or inspecting behavior and does not restrict execution. Plan copies retain the declaration; changing classification requires importing a new Repository source generation.
-
-Supported parameter types are string, integer, number and boolean. Metadata is parsed without running the source. `preset` is passed to execute; the complete saved parameter dictionary is available as `context['case_settings']`. A case signals failure by raising an exception or setting `context['_tc_status'] = 'FAIL'`.
+See the [author guide](docs/case-py-author-guide-v1.md) and [single-file example](test_assets/examples/report_step_case.py) for the complete declaration and reporting API.
 
 ## Source and runtime layout
 
@@ -75,8 +58,3 @@ BMC is the fixed root in the single Repository directory/Test Case list. Use eac
 In a Plan, select Add from Repository, select a directory, then Add folder to Plan. This copies the selected directory and its full subtree into the Plan with independent Python files/settings. Existing Plan case names are skipped with a count. Later Repository changes do not update existing Plan copies.
 
 The Chinese Repository list supports folder collapse and mixed batch selection. Batch-selected directories/cases can be dragged together or deleted after confirmation. Confirm deletion is left of Cancel.
-
-
-### Per-step report output
-
-Test authors should follow [Step / Criteria / Result output](docs/agents/report-step-output.md) and the [single-file example](test_assets/examples/report_step_case.py). Missing report values display —; DUT Configuration remains a label only.

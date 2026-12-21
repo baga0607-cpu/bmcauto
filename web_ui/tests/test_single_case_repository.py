@@ -16,13 +16,17 @@ import plan_state as ps
 from models import Base, Project, ProjectPlan, TestCase, Task, TaskTestCase, RepositoryCase
 
 SOURCE = """TEST_CASE = {
+    'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],
     'name': 'Service entry', 'description': 'Read an entry',
     'parameters': {'preset': {'type':'string', 'default':'/redfish/v1/'},
                    'expected': {'type':'integer', 'default':200}}
 }
-def execute(client, context=None, preset=None):
+def run(ctx):
+    client, preset = ctx.client, ctx.parameters.get('preset')
     client.get(preset)
-    assert context['case_settings']['expected'] == 200
+    assert ctx.parameters['expected'] == 200
+    with ctx.step(1) as step:
+        step.checkpoint('probe', 'PASS', actual='OK')
 """
 
 
@@ -355,7 +359,7 @@ class SingleCaseRepositoryTest(unittest.TestCase):
         marker=self.root/'executed'
         response=self.client.post('/api/repository/testcases',json={'source':f"open({str(marker)!r}, 'w').write('executed')\n"+SOURCE})
         self.assertEqual(response.status_code,201); self.assertFalse(marker.exists())
-        for source in ('TEST_CASE = make_case()',SOURCE.replace("'type':'integer'","'type':'invalid'"),SOURCE.replace('def execute','async def execute')):
+        for source in ('TEST_CASE = make_case()',SOURCE.replace("'type':'integer'","'type':'invalid'"),SOURCE.replace('def run','async def run')):
             response=self.client.post('/api/repository/testcases',json={'source':source})
             self.assertEqual(response.status_code,400,response.get_json())
 

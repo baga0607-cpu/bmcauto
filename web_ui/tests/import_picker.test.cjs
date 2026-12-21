@@ -22,7 +22,7 @@ test('Import picker copies checked structure and separates disclosure from selec
   for (const name of ['A','B']) {
     cases.push(await post('/api/repository/testcases', {
       folder_id:folder.id,
-      source:"TEST_CASE = {'name': '"+name+"'}\ndef execute(client, context=None): pass\n"
+      source:"TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name': '"+name+"'}\ndef run(ctx): pass\n"
     }));
   }
   await page.goto('/#/project/'+projects[0].id+'/plan/'+plan_id);

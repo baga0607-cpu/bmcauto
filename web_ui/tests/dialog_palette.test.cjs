@@ -25,7 +25,7 @@ async function fixture(t,caseName='Palette case',planName='Palette Plan',testMet
   const definition={name:caseName,automation:'semi_automatic',modified_at:'2026-12-01T00:00:00+08:00',parameters:{value:{type:'string',description:'The expected value.',reference:'Read the release note.',default:'abc'}}};
   if(testMethod)definition.test_method=testMethod;
   if(parameters)definition.parameters=parameters;
-  const source='TEST_CASE = '+JSON.stringify(definition).replace('"default":false','"default":False')+'\ndef execute(client, context=None): pass\n';
+  const source='TEST_CASE = '+JSON.stringify({schema_version:1,test_method:[{step_number:1,step:"Probe"}],...definition}).replace('"default":false','"default":False')+'\ndef run(ctx): pass\n';
   const repo=await post('/api/repository/testcases',{source});
   const tc=await post('/api/plans/'+plan_id+'/repository/testcases',{repository_id:repo.id});
   const folder=await post('/api/plans/'+plan_id+'/folders',{name:'Folder'});
@@ -349,7 +349,7 @@ test('Plan header switches Project and SKU, and its toolbar acts on the selected
 });
 
 test('Labeled Plan commands omit tooltips and offer independent code and step commands',async t=>{
-  const {page,base,tc,folder}=await fixture(t,'Preview case','Preview Plan',[{step_1:'Read the version'}]);
+  const {page,base,tc,folder}=await fixture(t,'Preview case','Preview Plan',[{step_number:1,step:'Read the version'}]);
   await page.setViewportSize({width:1440,height:800});
   await page.goto(base+'/plans');
   const bar=page.locator('#plan-command-bar');
@@ -371,7 +371,7 @@ test('Labeled Plan commands omit tooltips and offer independent code and step co
   for(let i=0;i<2;i++){
     await code.click();
     await preview.locator('pre').waitFor();
-    assert.match(await preview.innerText(),/def execute/);
+    assert.match(await preview.innerText(),/def run/);
     await open();
     assert.equal(await code.getAttribute('aria-pressed'),'true');
     assert.equal(await step.getAttribute('aria-pressed'),'false');
@@ -561,6 +561,8 @@ test('Plan toolbar fits the workspace and folder selection only marks explicit r
     assert.equal(await selected.getAttribute('data-plan-folder'),id);
     assert.equal(await tree.locator('.repo-selected').count(),1);
   }
+  const folderBackground=id=>folderRow(id).locator('td').first().evaluate(td=>getComputedStyle(td).backgroundColor);
+  assert.equal(await folderBackground(''),await folderBackground(folder.id));
   await folderRow(folder.id).click({modifiers:['Control']});
   assert.equal(await selected.count(),2);
   await page.setViewportSize({width:800,height:800});
@@ -787,7 +789,7 @@ test('Plan and Repository start at 42:58 and keep independent preview widths unt
 });
 
 test('Repository toolbar groups actions, follows the preview and fits a resized tree',async t=>{
-  const {page,repo}=await fixture(t,'RF-01-005 Protocol Version','Palette Plan',[{step_1:'Read the version'}]);
+  const {page,repo}=await fixture(t,'RF-01-005 Protocol Version','Palette Plan',[{step_number:1,step:'Read the version'}]);
   await page.goto('/#/repository');
   const bar=page.locator('#repository-command-bar'),trigger=bar.locator('summary');
   const preview=page.locator('#repository-preview'),tree=page.locator('#repository-panel .repository-list');
@@ -836,7 +838,7 @@ test('Repository toolbar groups actions, follows the preview and fits a resized 
   await trigger.hover();
   await cmd('Show Python Code').click();
   await preview.locator('pre').waitFor();
-  assert.match(await preview.innerText(),/def execute/);
+  assert.match(await preview.innerText(),/def run/);
   await trigger.hover();
   await cmd('Show Test Step').press('Enter');
   await preview.getByText('Read the version',{exact:true}).waitFor();
@@ -872,7 +874,7 @@ test('Repository folder, replacement, history and deletion palettes',async t=>{
   await menu('repo-replace');await inspect([D,S]);
   const replacement={name:'Palette case',modified_at:'2026-12-03T00:00:00+08:00',modify_from:repo.modified_at,change_summary:['Review']};
   await modal.locator('input[type=file]').setInputFiles({name:'palette.py',mimeType:'text/x-python',
-    buffer:Buffer.from('TEST_CASE = '+JSON.stringify(replacement)+'\ndef execute(client, context=None): pass\n')});
+    buffer:Buffer.from('TEST_CASE = '+JSON.stringify({schema_version:1,test_method:[{step_number:1,step:"Probe"}],...replacement})+'\ndef run(ctx): pass\n')});
   await modal.locator('[data-action=repo-confirm]:enabled').waitFor();await inspect([D,S]);
   await checkCommands(page,modal,[S],'[data-toggle-diff]');await action('repo-close');
   await menu('view-parameters');await inspect([S]);await action('repo-close');
@@ -934,7 +936,7 @@ test('Task Info Scope uses Plan rows and a compact All/Clear control',async t=>{
   const {page,base,plan_id,task}=await fixture(t);
   const name='RF-01-002 '+('Single line case name '.repeat(10)).trim();
   const added=await page.request.post('/api/repository/testcases',{data:{source:
-    'TEST_CASE = '+JSON.stringify({name,automation:'manual'})+'\ndef execute(client, context=None): pass\n'}});
+    'TEST_CASE = '+JSON.stringify({schema_version:1,test_method:[{step_number:1,step:"Probe"}],name,automation:'manual'})+'\ndef run(ctx): pass\n'}});
   assert.ok(added.ok(),await added.text());
   const imported=await page.request.post('/api/plans/'+plan_id+'/repository/testcases',{data:{repository_id:(await added.json()).id}});
   assert.ok(imported.ok(),await imported.text());
@@ -1191,10 +1193,11 @@ test('Execution, reports, floating viewer and parameter editor palettes',async t
   const parameters=await checkParameters(page,header,'rgb(0, 66, 128)');
   const upper=await parameters.boundingBox(),lower=await header.locator('[data-execution-export]').boundingBox();
   assert.ok(upper.y+upper.height<=lower.y);
-  assert.equal(upper.x,lower.x);
-  assert.equal(upper.width,lower.width);
+  assert.equal(upper.x+upper.width,lower.x+lower.width);
+  const caseReport=await header.locator('[data-action=execution-report-preview]').boundingBox();
+  assert.ok(caseReport.x+caseReport.width<lower.x && caseReport.y===lower.y);
   for(const [name,roles] of [['execution-parameters',[P,S]],['execution-scope',[P,S]],['execution-report-preview',[S,S]]]){
-    if(name!=='execution-parameters')await page.getByRole('button',{name:'Settings',exact:true}).click();
+    if(name==='execution-scope')await page.getByRole('button',{name:'Settings',exact:true}).click();
     await action(name);
     await modal.locator('button').last().waitFor();
     if(name==='execution-parameters')await modal.locator('button[type=submit]').waitFor();
@@ -1226,7 +1229,7 @@ test('Execution, reports, floating viewer and parameter editor palettes',async t
 
 test('Plan source import, conflict choices, static dialogs and Repository import results',async t=>{
   const {page,modal,base,repo,tc,action,menu,inspect}=await fixture(t);
-  const versioned = newVersion => 'TEST_CASE = '+JSON.stringify({name:'Palette case',modified_at:newVersion,modify_from:'2026-12-01T00:00:00+08:00',change_summary:['Update']})+'\ndef execute(client, context=None): pass\n';
+  const versioned = newVersion => 'TEST_CASE = '+JSON.stringify({schema_version:1,test_method:[{step_number:1,step:'Probe'}],name:'Palette case',modified_at:newVersion,modify_from:'2026-12-01T00:00:00+08:00',change_summary:['Update']})+'\ndef run(ctx): pass\n';
   const next=versioned('2026-12-02T00:00:00+08:00');
   const res=await page.request.put('/api/repository/testcases/'+repo.id,{data:{previous_modified_at:repo.modified_at,source:next}});
   assert.ok(res.ok(),await res.text());

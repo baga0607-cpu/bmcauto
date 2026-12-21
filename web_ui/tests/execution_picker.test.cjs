@@ -14,7 +14,7 @@ test('Execution checkbox picker preserves selection, preview and exact Run scope
   const folder=await post('/api/plans/'+plan_id+'/folders',{name:'Redfish'});
   const cases=[];
   for(const name of ['A','B']){
-    const repo=await post('/api/repository/testcases',{source:"TEST_CASE = {'name':'"+name+"'}\ndef execute(client, context=None): pass\n"});
+    const repo=await post('/api/repository/testcases',{source:"TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name':'"+name+"'}\ndef run(ctx): pass\n"});
     const copied=await post('/api/plans/'+plan_id+'/import-cases',{kind:'case',source_type:'repository',case_ids:[repo.id],target_folder_id:folder.id});
     cases.push(copied.added[0].id);
   }
@@ -66,7 +66,7 @@ test('Execution checkbox picker preserves selection, preview and exact Run scope
   const rowA=a.locator('xpath=ancestor::tr');
   const hit=await rowB.locator('.execution-case-check').boundingBox();
   const square=await b.boundingBox();
-  assert.deepEqual([square.width,square.height,hit.width,hit.height],[17,17,32,28]);
+  assert.deepEqual([square.width,square.height,hit.width,hit.height],[17,17,32,26]);
   assert.deepEqual(await b.evaluate(el=>{
     const css=getComputedStyle(el);
     return [css.borderTopWidth,css.borderRadius];

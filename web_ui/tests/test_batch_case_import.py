@@ -8,7 +8,7 @@ class BatchCaseImportTest(unittest.TestCase):
     setUp = fixtures.SingleCaseRepositoryTest.setUp
 
     def repository_case(self, name):
-        source = "TEST_CASE = {'name': %r}\ndef execute(client, context=None, preset=None): pass\n" % name
+        source = "TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name': %r}\ndef run(ctx): pass\n" % name
         response = self.client.post('/api/repository/testcases', json={'source': source})
         self.assertEqual(response.status_code, 201, response.get_json())
         return response.get_json()['id']
@@ -83,7 +83,7 @@ class BatchCaseImportTest(unittest.TestCase):
                     for name in ('Power', 'Event')]
         ids = []
         for name, folder in zip(('A', 'B'), branches):
-            source = "TEST_CASE = {'name': %r}\ndef execute(client, context=None): pass\n" % name
+            source = "TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name': %r}\ndef run(ctx): pass\n" % name
             ids.append(self.client.post('/api/repository/testcases', json={'source':source, 'folder_id':folder}).json['id'])
         existing = self.repository_case('Existing')
         self.request([existing])

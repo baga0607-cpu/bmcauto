@@ -141,6 +141,8 @@ def task_list(session, status=None):
     for (task_id,) in session.query(TaskTestCase.task_id):
         counts[task_id] = counts.get(task_id, 0) + 1
     locked = {task.plan_id for task, _, _ in rows if task.execution_active}
+    from execution_batch import overview
+    phases = overview(session)
     labels = {p.id: {s['id']: s['full_name'] for s in skus_for(session, p)} for p in session.query(Project)}
     result = []
     for task, plan, project in rows:
@@ -152,6 +154,7 @@ def task_list(session, status=None):
                            plan_id=plan.id, plan_name=plan.name,
                            setup=display_setup(task.task_metadata),
                            execution_active=bool(task.execution_active), locked=plan.id in locked,
+                           **phases.get(task.id, {}),
                            scope_count=counts.get(task.id, 0)))
     for task, project in session.query(PlanningTask, Project).join(Project, PlanningTask.project_id == Project.id):
         result.append(dict(id=task.id, name=task.name, task_type='Plan',
@@ -529,7 +532,8 @@ def register(app, runtime):
 
     # Never infer a binding from a display name, including at startup.
     with runtime['DbSession']() as session:
-        changes = ensure_global_names(session)
+        from models import ExecutionBatch
+        changes = [] if session.query(ExecutionBatch).first() else ensure_global_names(session)
         session.commit()
     if changes:
         from pathlib import Path

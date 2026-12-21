@@ -1,4 +1,6 @@
 """RF-01-012 distinguishes coverage failures, unavailable evidence and inapplicability."""
+from types import SimpleNamespace
+from case_recovery import run_module
 import io
 import json
 import runpy
@@ -78,7 +80,7 @@ class RelativeUriCoverageTest(unittest.TestCase):
                 context = {'log': log, 'redfish': {'host': origin}}
                 with patch('requests.Session.get', side_effect=replies) as get:
                     try:
-                        case['execute'](None, context)
+                        run_module(SimpleNamespace(**case), None, context)
                     except case['CaseFailure']:
                         pass
                 self.assertEqual(get.call_count, len(replies))
@@ -185,7 +187,7 @@ class RelativeUriCoverageTest(unittest.TestCase):
                         {'@odata.id': '/redfish/v1/', '@odata.type': '#ServiceRoot.ServiceRoot'}))
                 with patch('requests.Session.get', autospec=True, side_effect=get):
                     try:
-                        case['execute'](None, context)
+                        run_module(SimpleNamespace(**case), None, context)
                     except case['CaseFailure']:
                         pass
                 self.assertEqual(len(visited), 2 if follows else 1)

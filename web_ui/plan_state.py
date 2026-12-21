@@ -236,7 +236,8 @@ def summary(session,task_id,root=None,include_evidence=True):
     return dict(id=task.id,task_id=task.id,name=task.name,plan_id=task.plan_id,execution_active=bool(task.execution_active),setup=display_setup(task.task_metadata),connection_configured=bool(te.normalize(task.environment_config)["host"]),testcases=co.arrange(session,'plan:'+task.plan_id,cases),counts=counts)
 
 def start_execution(session,task_id,ids):
-    task=require(session,Task,task_id); unlocked(session,task.plan_id)
+    task=require(session,Task,task_id)
+    if task.execution_active: raise StateError('Task is already executing.',409)
     if not isinstance(ids,list) or not ids: raise StateError('Select at least one existing Task testcase')
     if len(ids)!=len(set(ids)): raise StateError('Duplicate selection',409)
     rows={r.testcase_id:r for r in session.query(TaskTestCase).filter_by(task_id=task_id)}
@@ -290,8 +291,19 @@ def finish_execution(session,task_id,execution_token):
     task=require(session,Task,task_id)
     check_execution_token(task,execution_token)
     if task.execution_worker_id: raise StateError('Execution worker is still stopping',409)
+    from models import ExecutionBatch, ExecutionEvent
+    batch=session.get(ExecutionBatch,task_id)
     for row in session.query(TaskTestCase).filter_by(task_id=task_id,status='Running'):
-        row.status='TBD'; row.result_json=None; row.result_note=None; row.log_text=None; row.api_log_text=None; row.executed_at=None; row.duration_ms=None
+        row.status='TBD'
+        if batch:
+            import execution_batch
+            history=execution_batch.events(session,batch,row.testcase_id,False)
+            row.result_json=json.dumps(dict(reason='Stopped',recovery=history),ensure_ascii=False)
+        else:
+            row.result_json=None; row.result_note=None; row.log_text=None; row.api_log_text=None; row.executed_at=None; row.duration_ms=None
+    if batch:
+        session.query(ExecutionEvent).filter_by(task_id=task_id).delete()
+        session.delete(batch)
     task.execution_active=False; task.execution_selection=None; task.execution_token=None; task.execution_stop_requested=False
 
 def folder_descendants(session,folder):
@@ -515,9 +527,13 @@ def migrate_current_state(engine,log_path):
                         for f in session.query(PlanFolder).filter_by(plan_id=plan.id):
                             normalize(session.query(TestCase).filter_by(folder_id=f.id).order_by(TestCase.position,TestCase.system_id).all())
                     plan.folders_migrated=True
+                from models import ExecutionBatch, ExecutionEvent
+                import execution_batch
+                ExecutionBatch.__table__.create(conn,checkfirst=True)
+                ExecutionEvent.__table__.create(conn,checkfirst=True)
                 for row in session.query(TaskTestCase):
                     if row.status != 'CP': row.status=canonical_status(row.status)
-                    if row.status=='Running': row.status='TBD'
+                    if row.status=='Running' and not session.get(ExecutionBatch,row.task_id): row.status='TBD'
                     task=session.get(Task,row.task_id); tc=session.get(TestCase,row.testcase_id)
                     if not task or not tc or task.plan_id!=tc.plan_id: raise ValueError(f'Invalid Task ownership {row.task_id}/{row.testcase_id}')
                 session.flush()
@@ -535,7 +551,9 @@ def migrate_current_state(engine,log_path):
                         ancestors.add(cursor.id);cursor=cursor.parent
                 if session.query(TestCase).count()!=original_count: raise ValueError('Testcase count changed during migration')
                 for task in session.query(Task):
+                    if session.get(ExecutionBatch, task.id): continue
                     task.execution_active=False; task.execution_selection=None; task.execution_token=None; task.execution_stop_requested=False; task.execution_worker_id=None
+                execution_batch.restore(session)
                 session.flush()
             conn.exec_driver_sql('CREATE UNIQUE INDEX IF NOT EXISTS uq_task_scope ON task_testcases(task_id,testcase_id)')
             conn.exec_driver_sql('DROP TABLE IF EXISTS task_execution_attempts')
@@ -556,6 +574,8 @@ def request_session(factory):
 def install_routes(app, runtime):
     from flask import request, jsonify, g
     from functools import wraps
+    from models import ExecutionBatch
+    import execution_batch as batches
 
     @app.before_request
     def reserve_plan_write():
@@ -592,6 +612,11 @@ def install_routes(app, runtime):
             if request.endpoint=='run_testcase' and not data.get('task_id'):
                 for plan_id in plans: unlocked(session,plan_id)
             execution={'current_start','current_finish','current_stop','current_case_stop','current_result','save_results','annotate_task_tc','run_testcase','single_update','current_task_settings'}
+            execution.update({'resume_batch','update_selection','current_scope_patch'})
+            if request.endpoint in ('current_finish','current_result','save_results','annotate_task_tc','current_case_stop'):
+                key=args.get('task_id') or data.get('task_id')
+                if key and session.get(ExecutionBatch,key):
+                    raise StateError('Server-managed execution owns this Task.',409)
             if request.endpoint not in execution:
                 for plan_id in plans: unlocked(session,plan_id)
             operation = plan_history.OPERATIONS.get(request.endpoint)
@@ -804,7 +829,7 @@ def install_routes(app, runtime):
     @route('/api/tasks/<task_id>/selection',['PATCH'])
     def update_selection(s,data,task_id):
         task=require(s,Task,task_id)
-        unlocked(s,task.plan_id)
+        batches.assert_idle(task)
         changes=data.get('changes')
         if not isinstance(changes,dict) or any(type(value) is not bool for value in changes.values()):
             raise StateError('Supply testcase IDs and boolean selections')
@@ -819,7 +844,7 @@ def install_routes(app, runtime):
 
     @route('/api/task_testcases/<task_id>/<tc_id>',['PATCH'],endpoint='patch_task_testcase')
     def current_scope_patch(s,data,task_id,tc_id):
-        task=require(s,Task,task_id); unlocked(s,task.plan_id)
+        task=require(s,Task,task_id); batches.assert_idle(task)
         row=s.query(TaskTestCase).filter_by(task_id=task_id,testcase_id=tc_id).first()
         if row is None: raise StateError('Task testcase not found',404)
         if 'selected' in data: row.selected=bool(data['selected'])
@@ -832,6 +857,9 @@ def install_routes(app, runtime):
     @route('/api/tasks/<task_id>/testcases/<tc_id>/logs',['GET'])
     def current_case_logs(s,data,task_id,tc_id):
         task,row,tc=live_task_case(s,task_id,tc_id)
+        batch=s.get(ExecutionBatch,task.id) if task.execution_active else None
+        if batch and batch.phase=='Interrupted' and batches.status(batch)['current_case_id']==tc_id:
+            return jsonify(log_text=batches.log_text(batch,runtime['WORKSPACE_DIR']),api_log_text='',case_name=tc.configured_name)
         if request.args.get('text_only') == '1':
             evidence = json.loads(row.result_json) if row.result_json else {}
             log_name = evidence.get('case_name') or (tc.display_name if row.executed_at or row.log_text else tc.configured_name)
@@ -842,7 +870,15 @@ def install_routes(app, runtime):
     @route('/api/tasks/<task_id>/summary',['GET'])
     def current_summary(s,data,task_id):
         result = summary(s,task_id,runtime['MAIN_PROGRAM_DIR'],include_evidence=False)
-        worker_id = require(s, Task, task_id).execution_worker_id
+        task = require(s, Task, task_id)
+        worker_id = task.execution_worker_id
+        result.update(batches.info(s.get(ExecutionBatch,task_id)))
+        if result.get('execution_phase'):
+            result['execution_id']=task.execution_token
+            if result['execution_phase']=='Interrupted':
+                for item in result['testcases']:
+                    if item['id']==result['current_case_id']: item['status']='Interrupted'
+        result['stop_requested']=bool(task.execution_stop_requested)
         run = runtime['run_sessions'].get(worker_id)
         if run and not run.get('closed') and run.get('activity_at'):
             result['activity'] = dict(session_id=worker_id, case_id=run['testcase_id'],
@@ -854,15 +890,27 @@ def install_routes(app, runtime):
     @route('/api/tasks/<task_id>/results',['GET'],endpoint='load_task_results')
     def current_results(s,data,task_id): return jsonify(summary(s,task_id,runtime['MAIN_PROGRAM_DIR']))
 
+    @route('/api/execution/attention',['GET'])
+    def attention(s,data):
+        items=[]
+        for batch, task in s.query(ExecutionBatch,Task).join(Task,Task.id==ExecutionBatch.task_id).filter(
+                ExecutionBatch.phase.in_(['Waiting','Interrupted'])):
+            item=batch.snapshots[batch.cursor]
+            items.append(dict(id=task.id,name=task.name,case_name=item['name'],**batches.status(batch)))
+        return jsonify(tasks=items)
+
     @route('/api/tasks/<task_id>/execution',['GET'])
     def current_execution(s,data,task_id):
         task=require(s,Task,task_id)
         require(s,ProjectPlan,task.plan_id)
         active=bool(task.execution_active)
-        session_id=next((sid for sid,run in runtime['run_sessions'].items() if run.get('task_id')==task_id and run.get('thread') and run['thread'].is_alive()),None) if active else None
+        batch=s.get(ExecutionBatch,task_id) if active else None
+        sessions=list(runtime['run_sessions'].items()) if active and not batch else []
+        session_id=task.execution_worker_id if batch else next((sid for sid,run in sessions if run.get('task_id')==task_id and run.get('thread') and run['thread'].is_alive()),None)
         return jsonify(task_id=task.id,execution_active=active,execution_token=task.execution_token if active else None,session_id=session_id,
+                       **batches.status(batch),
                        testcase_ids=json.loads(task.execution_selection or '[]'),stop_requested=bool(task.execution_stop_requested),
-                       completed_testcase_ids=[run['testcase_id'] for run in runtime['run_sessions'].values()
+                       completed_testcase_ids=[c['id'] for c in batch.snapshots[:batch.cursor]] if batch else [run['testcase_id'] for _,run in sessions
                            if active and run.get('task_id')==task_id and run.get('execution_token')==task.execution_token
                            and run.get('closed') and run.get('testcase_id')])
 
@@ -888,20 +936,43 @@ def install_routes(app, runtime):
 
     @route('/api/tasks/<task_id>/execution/start',['POST'])
     def current_start(s,data,task_id):
-        require(s,Task,task_id)
-        if s.query(Task).filter_by(execution_active=True).first():
-            raise StateError('Another Task is executing. Finish or stop it before starting a new Task.',409)
+        task=require(s,Task,task_id)
+        batches.assert_idle(task)
+        managed=data.get('managed') is True
         ids=data.get('selected_testcase_ids',data.get('testcase_ids'))
-        if isinstance(ids,list):
-            for identity in ids:
-                tc=require(s,TestCase,identity)
-                if tc.script_kind!='single': raise StateError('Step-based Test Cases are retired. Import a single .py through the Repository.',410)
-                import single_case
-                definition=single_case.definition(runtime['MAIN_PROGRAM_DIR'],tc)
-                single_case.validate_settings(definition['metadata'],definition['settings'])
-        try: te.configuration(require(s,Task,task_id).environment_config,require_host=True)
+        if not isinstance(ids,list) or not ids or not all(isinstance(i,str) for i in ids):
+            raise StateError('Select at least one existing Task testcase')
+        snapshots=[]
+        for identity in ids:
+            tc=require(s,TestCase,identity)
+            if tc.plan_id!=task.plan_id: raise StateError('Test Case belongs to another Plan')
+            if tc.script_kind!='single': raise StateError('Step-based Test Cases are retired. Import a single .py through the Repository.',410)
+            import single_case
+            definition=single_case.definition(runtime['MAIN_PROGRAM_DIR'],tc)
+            settings=single_case.validate_settings(definition['metadata'],definition['settings'])
+            if managed: snapshots.append(batches.freeze(tc, definition, settings))
+        try: te.configuration(task.environment_config,require_host=True)
         except ValueError as error: raise StateError(str(error))
-        token=start_execution(s,task_id,data.get('selected_testcase_ids',data.get('testcase_ids'))); s.commit(); return jsonify(status='ok',task_id=task_id,execution_token=token)
+        collisions=batches.conflicts(s,task)
+        if collisions:
+            return jsonify(error='Another Task is executing with the same resources.',conflicts=collisions),409
+        token=start_execution(s,task_id,ids)
+        if managed:
+            s.add(ExecutionBatch(task_id=task_id,snapshots=snapshots))
+        s.commit()
+        if managed: batches.dispatch(runtime,task_id,token)
+        return jsonify(status='ok',task_id=task_id,execution_token=token,managed=managed)
+
+    @route('/api/tasks/<task_id>/execution/resume',['POST'])
+    def resume_batch(s,data,task_id):
+        task=require(s,Task,task_id)
+        check_execution_token(task,data.get('execution_token'))
+        collisions=batches.conflicts(s, task)
+        if collisions: return jsonify(error='Resource conflict.',conflicts=collisions),409
+        token=batches.resume(s,task,s.get(ExecutionBatch,task_id),data.get('action'),runtime['WORKSPACE_DIR'])
+        s.commit()
+        if token: batches.dispatch(runtime,task_id,token)
+        return jsonify(status='ok')
 
     @route('/api/tasks/<task_id>/execution/result',['POST'])
     def current_result(s,data,task_id):
@@ -938,11 +1009,15 @@ def install_routes(app, runtime):
         task=require(s,Task,task_id)
         check_execution_token(task,data.get('execution_token'))
         task.execution_stop_requested=True
-        active=[r for r in runtime['run_sessions'].values() if r.get('task_id')==task_id and r.get('thread') and r['thread'].is_alive()]
+        active=[r for r in list(runtime['run_sessions'].values()) if r.get('task_id')==task_id and r.get('thread') and r['thread'].is_alive()]
         for run in active:
             request_worker_stop(run)
         if task.execution_worker_id:
             s.commit(); return jsonify(status='stopping')
+        batch=s.get(ExecutionBatch,task_id)
+        if batch and batch.phase=='Interrupted':
+            row=s.query(TaskTestCase).filter_by(task_id=task_id,testcase_id=batch.snapshots[batch.cursor]['id']).one()
+            row.log_text=batches.log_text(batch,runtime['WORKSPACE_DIR'])
         return terminal(s,task_id,data)
 
     @route('/api/results/save',['POST'],endpoint='save_results')

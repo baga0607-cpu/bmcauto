@@ -28,13 +28,13 @@ class SpecPersistenceTest(unittest.TestCase):
     run_source = integration.CaseLogIntegrationTest.run_source
 
     def test_runner_preserves_declared_spec_without_changing_note(self):
-        source = '''TEST_CASE = {'name': 'Spec reference fixture', 'parameters': {},
+        source = '''TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name': 'Spec reference fixture', 'parameters': {},
     'spec_ref': ['DSP0266 v1.25.0 section 6.7 Table 4'], 'test_type': 'compliance'}
-def execute(client, context=None, preset=None):
-    context['log'].finish('Pass', 'Accepted', note='Explicit execution note')
-    context['_tc_status'] = 'PASS'
+def run(ctx):
+    with ctx.step(1) as step:
+        step.checkpoint('probe', 'C-PASS', actual=200, note='Explicit execution note')
 '''
-        row = self.run_source(source, {})
+        row = self.run_source(source, {}, expected='C-PASS')
         self.assertEqual(row['result']['report_definition']['spec_ref'], ['DSP0266 v1.25.0 section 6.7 Table 4'])
         self.assertEqual(row['result']['note'], 'Explicit execution note')
 

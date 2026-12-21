@@ -1,12 +1,6 @@
-import json
-import re
-from collections import deque
-from urllib.parse import urljoin, urlsplit, urlunsplit
-
 TEST_CASE = {
-    "modified_at": "2026-12-04T17:09:37.040150+08:00",
-    "modify_from": "2026-11-26T05:00:54.277898+00:00",
-    "change_summary": ["Use the named Plan parameter interface. Test steps and verdicts are unchanged."],
+    "schema_version": 1,
+    "modified_at": "2026-12-21T14:48:02.213923+08:00",
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.1",
@@ -31,7 +25,6 @@ TEST_CASE = {
     "test_method": [
         {
             "step_number": 1,
-            "type": "Action",
             "step": "Prepare a read-only traversal of the service.",
             "checkpoints": {
                 "service_origin_valid": {
@@ -41,7 +34,6 @@ TEST_CASE = {
         },
         {
             "step_number": 2,
-            "type": "Command",
             "route": "bmc_redfish",
             "step": "GET discoverable local resources and collection pages from /redfish/v1/. Do not invoke Actions or fetch external services. Inspect each response before following same-origin 301, 302, 307 or 308 redirects (maximum five).",
             "checkpoints": {
@@ -55,7 +47,6 @@ TEST_CASE = {
         },
         {
             "step_number": 3,
-            "type": "Action",
             "step": "Classify original Body and GET-response header URI references before resolution.",
             "checkpoints": {
                 "uri_reference_form": {
@@ -74,16 +65,66 @@ TEST_CASE = {
     "parameters": {}
 }
 
+import json
+import re
+from collections import deque
+from urllib.parse import urljoin, urlsplit, urlunsplit
+from contextlib import ExitStack
+
 
 class CaseFailure(AssertionError):
     """Non-program failure with an actionable reason."""
+
+
+class _Steps:
+    def __init__(self, ctx, stack):
+        self.ctx = ctx
+        self.stack = stack
+        self.number = None
+        self.step = None
+        self.seen = set()
+        self.visited = set()
+        self.failed = False
+
+    def begin_step(self, number):
+        if self.number != number:
+            self.stack.close()
+            self.step = self.stack.enter_context(self.ctx.step(number))
+            self.number = number
+            self.visited.add(number)
+
+    def checkpoint(self, key, judgement, **detail):
+        self.seen.add(key)
+        self.failed |= judgement == "FAIL"
+        self.step.checkpoint(key, judgement=judgement, **detail)
+
+    def finish(self, status, reason, observations):
+        for item in TEST_CASE["test_method"]:
+            number = item["step_number"]
+            if number not in self.visited and hasattr(self.ctx, "skip_step"):
+                judgement = "Skip" if status == "C-PASS" else "Not executed"
+                self.ctx.skip_step(number, judgement, reason)
+                continue
+            for key in item.get("checkpoints", {}):
+                if key in self.seen:
+                    continue
+                self.begin_step(number)
+                applicable = status not in ("Pass", "C-PASS")
+                self.checkpoint(key, "Not executed" if applicable else "Skip",
+                                reason=reason if applicable or status == "C-PASS" else "No applicable item was observed.")
+        if status == "Error":
+            raise RuntimeError(reason)
+        if status == "Fail" and not self.failed:
+            raise CaseFailure(reason)
+        if status == "Block":
+            self.ctx.block(reason)
+        return observations
 
 
 def _origin(url):
     value = urlsplit(url)
     return (value.scheme.lower(), value.hostname,
             value.port or (443 if value.scheme == "https" else 80))
-
 
 
 def _url(reference, base):
@@ -100,8 +141,6 @@ def _url(reference, base):
     if origin[2] != (443 if parts.scheme == "https" else 80):
         authority += ":" + str(origin[2])
     return urlunsplit((parts.scheme, authority, parts.path or "/", parts.query, ""))
-
-
 
 
 def _classify(raw):
@@ -254,28 +293,25 @@ def _has_page_cycle(edges):
     return removed != len(incoming)
 
 
+def run(ctx):
+    with ExitStack() as stack:
+        return _evaluate(_Steps(ctx, stack))
 
-def execute(client, context=None):
-    """Inspect service-provided URI strings without synthesizing invalid requests."""
-    if not isinstance(context, dict):
-        raise RuntimeError("BMCAgent did not supply a dictionary execution context")
-    from case_log import ReportedCase
-    report = ReportedCase(context, TEST_CASE, CaseFailure)
+
+def _evaluate(report):
     observations = {"resources": [], "uris": [], "violations": [], "excluded": [], "unread": [],
                     "header_errors": [], "header_syntax_errors": [], "header_observations": [],
                     "scope": "Explicit Body URI fields and observed GET Location/Content-Location/Link headers"}
     report.begin_step(1)
-    from redfish_route import RedfishRoute
     route_name = next(m["route"] for m in TEST_CASE["test_method"] if m.get("step_number") == 2 and "route" in m)
     try:
-        route = RedfishRoute(context, TEST_CASE["command_routes"][route_name])
-        host = _url(route.host, "")
+        host = _url(report.ctx.route_origin(route_name), "")
         origin = _origin(host)
     except (ValueError, TypeError):
         reason = "Task BMC URL is missing or invalid"
         report.checkpoint("service_origin_valid", "FAIL", reason=reason, expected="HTTP(S) origin",
              actual="Missing or invalid Task BMC URL")
-        return report.finish(observations, blocked=reason, operation_failure=reason)
+        return report.finish("Fail", reason, observations)
     report.checkpoint("service_origin_valid", "PASS", expected="HTTP(S) origin",
          actual=urlunsplit((urlsplit(host).scheme, urlsplit(host).netloc, "", "", "")))
     root = _url("/redfish/v1/", host)
@@ -338,7 +374,7 @@ def execute(client, context=None):
 
     report.begin_step(2)
     try:
-        with route.traversal(redirect_statuses=redirect_statuses, max_redirects=5,
+        with report.step.redfish.traversal(redirect_statuses=redirect_statuses, max_redirects=5,
                              allow_target=allow_target, inspect_hop=inspect_hop) as get:
             while queue:
                 requested = queue.popleft()
@@ -404,7 +440,7 @@ def execute(client, context=None):
              actual={"source": "Traversal complete", "value": {"resources": len(resources),
                     "unread": errors, "excluded": observations["excluded"]}})
         if not observations["uris"]:
-            return report.finish(observations, blocked="No service-provided URI evidence was obtained")
+            return report.finish("Block", "No service-provided URI evidence was obtained", observations)
         report.begin_step(3)
         for item in observations["uris"]:
             report.checkpoint("uri_reference_form", "FAIL" if item["issues"] else "PASS", reason=", ".join(item["issues"]),
@@ -432,7 +468,7 @@ def execute(client, context=None):
         raise
     except Exception as error:
         observations["pending"] = list(queue)
-        return report.finish(observations, error="Unexpected program error (" + type(error).__name__ + ")")
+        return report.finish("Error", "Unexpected program error (" + type(error).__name__ + ")", observations)
     summary = (f"Relative references: {relative_count}; relative URI violations: {len(observations['violations'])}; "
                f"Link syntax issues: {len(observations['header_syntax_errors'])}; traversal issues: {len(errors)}")
-    return report.finish(observations, summary=summary)
+    return report.finish("Fail" if report.failed else "Pass", summary, observations)

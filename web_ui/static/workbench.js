@@ -50,6 +50,7 @@ function toast(message, error=false) {
 }
 async function api(url, method='GET', data, signal) {
   const response = await fetch(url, {method,signal,headers:data ? {'Content-Type':'application/json'} : {},body:data ? JSON.stringify(data) : undefined});
+  if(response.headers.get('X-BMCAgent-Execution')==='managed')state.serverExecution=true;
   const result = await response.json().catch(()=>({error:'The service returned an unreadable response.'}));
   if (!response.ok) { const error=new Error(result.error || `Request failed (${response.status}).`); error.status=response.status;error.details=result; throw error; }
   return result;
@@ -115,6 +116,12 @@ function drawTree() {
     id==='execution'?state.route[0]==='execution'||section==='execution':Boolean(project&&section===id)
   )).join(''):'<p class="help">Create a Project to get started.</p>';
   $('#navigation-content').innerHTML=`<nav class="sidebar-navigation" aria-label="Workspace navigation">${navLink('#/dashboard','Dashboard',state.route[0]==='dashboard')}${navLink('#/tasks','Schedule',state.route[0]==='tasks'&&['schedule','my-schedule'].includes(state.managerTab))}${navLink('#/tasks/list','Task',state.route[0]==='tasks'&&['list','my-task','info'].includes(state.managerTab))}${projectLinks}${navLink('#/repository','Repository',state.route[0]==='repository')}</nav>`;
+  if(state.serverExecution){
+    const gear=document.createElement('button');
+    gear.className='notification-options';gear.setAttribute('aria-label','Notification settings');
+    gear.title='Notification settings';gear.innerHTML=icon('gear')+'<span class="sidebar-label">Notifications</span>';
+    gear.onclick=notificationSettings;$('#navigation-content').append(gear);renderAttention();
+  }
 }
 function openProjectPicker() {
   const input=$('#project-search');if(!input)return;
@@ -855,8 +862,9 @@ function caseStepsMarkup(method){
    }
    return groups.map(parts=>'<section class="plan-reading-step">'+parts.join('')+'</section>').join('');
 }
+const caseNameParts=name=>/^([A-Za-z]+(?:-\d+)+)\s+(.+)$/.exec(name);
 function caseListCaption(name, execution=null) {
-    const parts=/^([A-Za-z]+(?:-\d+)+)\s+(.+)$/.exec(name);
+    const parts=caseNameParts(name);
     const code=parts?`<span class="plan-list-code" data-no-translate>${escape(parts[1])}</span>`:'';
     const title=escape(parts?parts[2]:name);
     if(!execution)return `<span class="plan-case-caption"><span>${code}${title}</span></span>`;
@@ -1111,7 +1119,168 @@ async function taskPage(project,plan,task) {
 function taskExecutionContent(project,plan,task){return executionControlsContent(project,plan,task);}
 
 // Execution rows and dialogs retain stable Task/Plan/Case identities across monitoring refreshes.
-function executionBusy(){return Boolean(state.executionStarting||state.activeTask||executionView().available?.some(t=>t.execution_active)||context().task?.execution_active);}
+function monitoredIds(view){
+ const ids=new Set(view.pins);
+ for(const t of view.available||[])if(['Waiting','Interrupted'].includes(t.execution_phase))ids.add(t.id);
+ return ids;
+}
+function resourceConflict(conflicts){
+ const items=conflicts.map(c=>'<div><span>'+escape(c.resource)+' · '+escape(c.address)+'</span><button data-conflict="'+escape(c.task_id)+'">'+escape(c.name)+'</button></div>').join('');
+ const dialog=repoDialog('Resource Conflict','<p>These resources are reserved. Select a Task to view it.</p><div class="execution-matches resource-conflicts">'+items+'</div>');
+ dialog.querySelectorAll('[data-conflict]').forEach(b=>b.onclick=()=>{
+   dialog.close();
+   switchExecutionTask(b.dataset.conflict).catch(e=>toast(e.message,true));
+ });
+}
+async function stopManagedTask(task){
+ const dialog=repoDialog('Stop Execution','<strong data-no-translate>'+escape(task.name)+'</strong><p>Stop this execution and cancel all remaining test cases in this Task?</p>',
+   '<button data-action="repo-close" autofocus>Cancel</button><button class="danger" data-stop-confirm>Stop</button>');
+ dialog.querySelector('[data-stop-confirm]').onclick=async event=>{
+   const control=event.currentTarget;
+   control.disabled=true;
+   try{
+     await api('/api/tasks/'+task.id+'/execution/stop','POST',{execution_token:task.execution_id});
+     task.stop_requested=true;
+     executionPolledAt=0;
+     dialog.close();syncExecutionControls();
+   }catch(error){dialog.querySelector('[role=alert]').textContent=error.message;control.disabled=false;}
+ };
+}
+function resumeManagedTask(task){
+ const current=task.testcases.find(c=>c.id===task.current_case_id);
+ const option=(value,label,checked=false,disabled=false)=>'<label><input type="radio" name="recovery" value="'+value+'" '+(checked?'checked ':'')+(disabled?'disabled':'')+'> '+label+'</label>';
+ const dialog=repoDialog('Resume Execution','<div class="execution-recovery"><strong>'+escape(task.name)+'</strong><span>'+escape(current?.tc_name)+'</span><p>'+escape(task.interruption)+'</p>'+
+   option('checkpoint','Resume from last checkpoint',task.can_resume,!task.can_resume)+
+   option('restart','Restart current test case')+option('skip','Skip current test case (Block)')+
+   '<small>Check that the DUT is ready before restarting or skipping a Case.</small></div>',
+   '<button data-connect>Connection</button><button data-action="repo-close">Cancel</button><button class="primary" data-recover>'+(task.retry?'Retry':'Resume')+'</button>');
+ dialog.querySelector('[data-connect]').onclick=()=>{dialog.close();TaskInfoDrawer.open(task.id,'connection');};
+ dialog.querySelector('[data-recover]').onclick=async event=>{
+   const submit=event.currentTarget,action=dialog.querySelector('[name=recovery]:checked')?.value,alert=dialog.querySelector('[role=alert]');
+   if(!action){alert.textContent='Choose a recovery action.';return;}
+   submit.disabled=true;
+   try{
+     await api('/api/tasks/'+task.id+'/execution/resume','POST',{execution_token:task.execution_id,action});
+      dialog.close();executionPolledAt=0;executionView().inspecting=null;
+      if(context().task?.id===task.id){
+        selectionRevision++;
+        context().task.execution_phase='Running';
+        context().task.execution_id=null;
+        syncExecutionControls();
+        const active=context().task;
+        readExecutionSnapshot(active).then(snapshot=>{
+          if(context().task===active)applyExecutionSnapshot(snapshot);
+        }).catch(()=>{executionPolledAt=0;});
+      }
+     toast(action==='skip'?'Case marked Block.':'Checking required connections…');
+   }catch(error){alert.textContent=error.message;submit.disabled=false;}
+ };
+}
+async function focusRequest(id,caseId){
+ if(!$('#execution-panel')){
+   if(!discard())return;
+   executionView().active=id;state.pendingResponse={id,caseId};
+   location.hash='#/execution';return;
+ }
+ await switchExecutionTask(id,caseId);
+ if(context().task?.id===id)$('.execution-log-pane [name=value]')?.focus();
+}
+const notificationKey='bmc-execution-notifications-v1';
+let preferences={desktop:true,sound:true,repeat:false,minutes:5};
+try{Object.assign(preferences,JSON.parse(localStorage.getItem(notificationKey)||'{}'));}catch{}
+let attention=[],attentionPending=false,audioContext;
+const notified=new Map();
+function renderAttention(){
+ const icon=$('#navigator a[href="#/execution"] .sidebar-icon');
+ if(!icon)return;
+ const count=attention.filter(t=>t.execution_phase==='Waiting').length;
+ let badge=icon.querySelector('.execution-badge');
+ if(!count){badge?.remove();icon.parentElement.title='Execution';return;}
+ if(!badge){badge=document.createElement('span');badge.className='execution-badge';icon.append(badge);}
+ badge.textContent=count>9?'9+':String(count);
+ icon.parentElement.title='Execution · '+count+' waiting';
+}
+function notificationSettings(){
+ const checkbox=(name,label)=>'<label><input name="'+name+'" type="checkbox" '+(preferences[name]?'checked':'')+'> '+label+'</label>';
+ const dialog=repoDialog('Notifications','<div class="execution-recovery">'+checkbox('desktop','Desktop notifications')+checkbox('sound','Notification sound')+checkbox('repeat','Repeat reminder')+
+   '<label>Reminder interval (minutes) <input type="number" name="minutes" min="1" step="1"></label></div>',
+   '<button data-action="repo-close">Cancel</button><button class="primary" data-save-notifications>Save</button>');
+ const minutes=dialog.querySelector('[name=minutes]');minutes.value=preferences.minutes;
+ dialog.querySelector('[data-save-notifications]').onclick=async()=>{
+   if(!minutes.value||!minutes.reportValidity())return;
+   for(const key of ['desktop','sound','repeat'])preferences[key]=dialog.querySelector('[name='+key+']').checked;
+   preferences.minutes=Number(minutes.value);
+   if(preferences.desktop&&window.Notification&&Notification.permission==='default')await Notification.requestPermission();
+   try{localStorage.setItem(notificationKey,JSON.stringify(preferences));}catch{toast('Could not save notification preferences.',true);}
+   if(preferences.desktop&&window.Notification?.permission!=='granted')toast('Desktop notifications require browser permission.',true);
+   dialog.close();
+ };
+}
+document.addEventListener('pointerdown',()=>{
+ if(state.serverExecution&&window.AudioContext&&preferences.sound){
+   audioContext??=new AudioContext();
+   if(audioContext.state==='suspended')audioContext.resume().catch(()=>{});
+ }
+},{passive:true});
+function alertOperator(t){
+ if(preferences.sound&&audioContext?.state==='running'){
+   const o=audioContext.createOscillator(),gain=audioContext.createGain();
+   o.frequency.value=740;gain.gain.value=.09;gain.gain.exponentialRampToValueAtTime(.001,audioContext.currentTime+.5);
+   o.connect(gain).connect(audioContext.destination);o.start();o.stop(audioContext.currentTime+.5);
+ }
+ if(preferences.desktop&&window.Notification?.permission==='granted'){
+   try{
+     const n=new Notification('BMCAgent · Response Required',{body:t.name+'\n'+t.case_name,tag:t.prompt_id,silent:true});
+     n.onclick=()=>{n.close();window.focus();focusRequest(t.id,t.current_case_id).catch(e=>toast(e.message,true));};
+     return n;
+   }catch{}
+ }
+}
+let offlineSince=0;
+function executionConnectivity(online){
+ offlineSince=online?0:offlineSince||Date.now();
+ const panel=$('#execution-panel');
+ if(!panel)return;
+ let notice=panel.querySelector('.execution-offline');
+ if(!online&&!notice){
+   notice=document.createElement('div');notice.className='execution-offline';notice.setAttribute('role','alert');
+   notice.textContent='Connection lost. Reconnecting…';panel.prepend(notice);
+ }
+ if(online)notice?.remove();
+ for(const el of panel.querySelectorAll('.execution-commands,[data-execution-input]'))el.inert=!online;
+}
+async function checkAttention(){
+ if(!state.serverExecution||attentionPending)return;
+ attentionPending=true;
+ try{
+   const {tasks}=await api('/api/execution/attention');
+   if(offlineSince)executionPolledAt=0;
+   executionConnectivity(true);
+   if(JSON.stringify(tasks)!==JSON.stringify(attention))executionPolledAt=0;
+   attention=tasks;
+   renderAttention();
+   for(const [key,entry] of notified)if(!tasks.some(t=>t.prompt_id===key)){entry.notice?.close();notified.delete(key);}
+   for(const t of tasks){
+     if(!t.prompt_id)continue;
+     const last=notified.get(t.prompt_id);
+     if(last&&(!preferences.repeat||Date.now()-last.time<preferences.minutes*60000))continue;
+     const reading=document.hasFocus()&&executionLogPreview?.taskId===t.id&&executionLogPreview.caseId===t.current_case_id;
+     notified.set(t.prompt_id,{time:Date.now(),notice:reading?null:alertOperator(t)});
+   }
+ }catch(error){if(!error.status||error.status>=500)executionConnectivity(false);}
+ finally{attentionPending=false;}
+}
+async function watchAttention(){
+ await checkAttention();
+ const age=offlineSince?(Date.now()-offlineSince)/1000:0;
+ setTimeout(watchAttention,!offlineSince?2000:age<10?1000:age<30?3000:age<60?5000:10000);
+}
+setTimeout(watchAttention,500);
+
+function executionBusy(){
+ return Boolean(state.executionStarting||context().task?.execution_active||
+    (!state.serverExecution&&(state.activeTask||executionView().available?.some(t=>t.execution_active))));
+}
 function executionCases(task){const filter=executionView().filters?.[task.id]||'all';return task.testcases.filter(c=>filter==='all'||(filter==='automatic'?c.automation==='automatic':['semi_automatic','manual'].includes(c.automation)));}
 function executionIconButton(label,action,name,kind='',extra=''){
  return button(icon(name),action,'execution-icon-button '+kind,'title="'+escape(label)+'" aria-label="'+escape(label)+'" '+extra);
@@ -1120,17 +1289,21 @@ function selectedExecutionIds(tree){
  return tree.root.eligible.filter(c=>c.selected).map(c=>c.id);
 }
 function executionRunButton(task,tree){
+ if(task.stop_requested)return button('Stopping…','stop','danger','disabled');
+ if(task.execution_phase==='Interrupted')return button(task.retry?'Retry':'Resume','resume-batch','primary')+button('Stop','stop','danger');
+ if(task.execution_phase==='Running'&&!task.execution_id)return button('Checking…','resume-batch','primary','disabled');
  if(task.execution_active)return button(icon('stop')+'Stop','stop','danger');
  const count=selectedExecutionIds(tree).length;
  return button(icon('play')+'Run <span class="execution-run-count">'+count+'</span>','run','primary',!count||executionBusy()||state.executionSelectionBusy?'disabled':'');
 }
-const executionStatuses={Passed:'PASS',Failed:'FAIL','C-PASS':'C-PASS',Block:'Block',TBD:'NR',Running:'Running'};
+const executionStatuses={Passed:'PASS',Failed:'FAIL','C-PASS':'C-PASS',Block:'Block',TBD:'NR',Interrupted:'Interrupted',Running:'Running'};
 const judgementPaths={
  Passed:'M4.5 12.5l5 5L20 6.5',
  Failed:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9 9l6 6m0-6-6 6',
  'C-PASS':'M10.4 4.1q1.6-2.8 3.2 0l8 14q1.2 2.4-1.7 2.4H4.1q-2.9 0-1.7-2.4z M12 9v4.5m0 3.5v.1',
  Block:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M5.8 18.2 18.2 5.8',
  TBD:'M6 12h12',
+ Interrupted:'M8 5v14M16 5v14',
  Running:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 6v6l4 2'
 };
 function executionCaseName(c){
@@ -1138,16 +1311,172 @@ function executionCaseName(c){
  const base=c.base_name||c.tc_name;
  return {base,suffix,full:base+(suffix?' - '+suffix:'')};
 }
-function executionResults(task){
- // The summary API counts running cases as TBD. Count each Task member once here.
- const counts=new Map(Object.keys(executionStatuses).map(status=>[status,0]));
- for(const c of task.testcases){
-   const status=counts.has(c.status)?c.status:'TBD';
-   counts.set(status,counts.get(status)+1);
+const monitorStatuses=['Passed','C-PASS','Failed','Block','TBD'];
+function judgementIcon(status){
+ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+judgementPaths[status]+'"/></svg>';
+}
+function monitorStatus(c){
+ return Object.hasOwn(executionStatuses,c.status)?c.status:'TBD';
+}
+function executionTaskDetails(task,info){
+ const packages=task.setup?.fw_package;
+ function version(component){
+   const entry=Array.isArray(packages)&&packages.find(item=>item?.component?.trim().toLowerCase()===component);
+   return String(entry?.version??'').trim()||'—';
  }
- return '<strong>Results</strong><div class="execution-result-counts">'+[...counts].map(([status,count])=>
-   status==='Running'&&!count?'':'<span class="'+status.toLowerCase()+'">'+executionStatuses[status]+' <b>'+count+'</b></span>'
- ).join('')+'</div>';
+ const fields=[['Project',info?.project_name||context().project?.name],['SKU',info?.sku_name],
+               ['1BMC/BMConf',version('1bmc')+' / '+version('bmconf')]];
+ return fields.map(([label,value])=>'<span>'+label+' <b data-no-translate>'+escape(value||'—')+'</b></span>').join('');
+}
+function monitorRow(taskId,name,task,current){
+ const id=escape(taskId),label=escape(name);
+ const title=button(label,'execution-switch','monitor-name','data-task="'+id+'" data-no-translate title="'+label+'"');
+ if(!task?.testcases)return title+'<span class="monitor-notice">'+(task===null?'Summary unavailable':'Loading…')+'</span>';
+ // Count the whole scope. The API aggregate folds Running into TBD.
+ const counts={Passed:0,'C-PASS':0,Failed:0,Block:0,TBD:0,Running:0,Interrupted:0};
+ for(const c of task.testcases)counts[monitorStatus(c)]++;
+ const total=task.testcases.length,done=total-counts.Running-counts.TBD-counts.Interrupted;
+ const percent=total?Math.round(100*done/total):0;
+ const status=task.execution_phase||(task.execution_active||counts.Running?'Running':total&&done===total?'Complete':'Stop');
+ const attention=status==='Waiting'||status==='Interrupted';
+ const mark=status==='Waiting'?icon('bell'):status==='Interrupted'?judgementIcon('Interrupted'):status==='Complete'?judgementIcon('Passed'):icon(status==='Running'?'play':'stop');
+ const kind='monitor-state '+status.toLowerCase();
+ const stateLabel=attention?button(mark+status,'execution-attention',kind,'data-task="'+id+'" data-case="'+escape(task.current_case_id)+'"'):'<span class="'+kind+'">'+mark+status+'</span>';
+ const results=monitorStatuses.map(key=>{
+   const description=executionStatuses[key]+' · '+counts[key],kind='monitor-count '+key.toLowerCase();
+   const content='<span class="monitor-icon">'+judgementIcon(key)+'</span><b>'+counts[key]+'</b>';
+   const attrs='title="'+description+'" aria-label="'+label+' · '+description+'"';
+   return key==='Passed'?'<span role="img" class="'+kind+'" '+attrs+'>'+content+'</span>':
+     button(content,'execution-matches',kind,attrs+' data-task="'+id+'" data-result="'+key+'" aria-haspopup="dialog"');
+ }).join('');
+ return title+stateLabel+
+   '<span class="monitor-progress" title="Progress · '+done+' completed · '+counts.Running+' running">'+done+' / '+total+' <strong>'+percent+'%</strong></span>'+
+   '<div class="execution-result-counts">'+results+'</div>'+
+   '<span class="execution-duration" title="Total Duration">'+icon('clock')+'<span>Total Duration</span><strong '+(current?'data-execution-total':'data-peer-total="'+id+'"')+'>'+formatExecutionTime(executionTotal(task))+'</strong></span>';
+}
+function executionMonitor(task){
+ const view=executionView(),global=Boolean($('#execution-panel'));
+ const panel=$('.execution-monitor');
+ if(!panel||!task||panel.dataset.executionTaskId!==task.id)return;
+ const available=new Map(view.available?.map(t=>[t.id,t]));
+ const details=$('.execution-task-details');
+ if(details){
+   const html=executionTaskDetails(task,available.get(task.id));
+   if(details._markup!==html){details.innerHTML=html;details._markup=html;}
+ }
+ const pin=$('[data-action=execution-pin]');
+ if(pin)pin.setAttribute('aria-pressed',String(view.pins.has(task.id)));
+ const ids=[task.id];
+ if(global)for(const id of monitoredIds(view))if(id!==task.id&&available.has(id))ids.push(id);
+ const rows=new Map([...panel.children].map(row=>[row.dataset.monitorTask,row]));
+ for(const [index,id] of ids.entries()){
+   const current=index===0,summary=current?task:view.peers.get(id);
+   const markup=monitorRow(id,summary?.name||available.get(id)?.name,summary,current);
+   let row=rows.get(id);
+   if(!row){
+     row=document.createElement('div');row.className='execution-results';row.dataset.monitorTask=id;
+     if(current)row.setAttribute('aria-current','true');
+     panel.append(row);
+   }
+   rows.delete(id);
+   if(row._markup===markup)continue;
+   const focus=row.contains(document.activeElement)?document.activeElement.dataset:null;
+   row.innerHTML=markup;row._markup=markup;
+   if(focus)$$('button',row).find(b=>b.dataset.action===focus.action&&b.dataset.result===focus.result)?.focus({preventScroll:true});
+ }
+ for(const row of rows.values())row.remove();
+}
+// Background summaries are independent of the selected Task and never request logs.
+function refreshExecutionPeers(){
+ const view=executionView(),panel=$('#execution-panel .execution-monitor');
+ if(!panel)return;
+ const ids=new Set(view.available.map(t=>t.id));
+ for(const id of view.pins)if(!ids.has(id)){view.pins.delete(id);saveExecutionView();}
+ const watched=monitoredIds(view);
+ for(const id of view.peers.keys())if(!watched.has(id)||id===view.active)view.peers.delete(id);
+ for(const id of watched){
+   if(id===view.active||view.pending.has(id))continue;
+   const request=api('/api/tasks/'+encodeURIComponent(id)+'/summary');
+   view.pending.set(id,request);
+   request.then(summary=>{
+     if(summary.id!==id||!Array.isArray(summary.testcases))throw Error('Invalid Task summary');
+     return summary;
+   }).catch(()=>null).then(summary=>{
+     if(view.pending.get(id)!==request)return;
+     view.pending.delete(id);
+     if(!panel.isConnected||!monitoredIds(view).has(id)||id===view.active)return;
+     view.peers.set(id,summary);
+     executionMonitor(context().task);
+   });
+ }
+}
+function openExecutionMatches(id,status){
+ const current=context().task;
+ const task=current?.id===id?current:executionView().peers.get(id);
+ if(!task||!monitorStatuses.includes(status))return;
+ const items=task.testcases.filter(c=>monitorStatus(c)===status);
+ const rows=items.map(c=>{
+   const caption=executionCaseName(c);
+   const parts=caseNameParts(caption.full);
+   return '<div><span class="plan-list-code">'+escape(parts?.[1])+'</span>'+
+     '<button type="button" data-monitor-case="'+escape(c.id)+'">'+escape(parts?.[2]||caption.full)+'</button></div>';
+ }).join('');
+ const dialog=repoDialog(executionStatuses[status]+'．'+task.name,
+   '<div class="execution-matches" data-no-translate>'+(rows||'<p>No matching test cases.</p>')+'</div>');
+ dialog.classList.add('execution-matches-dialog');
+ dialog.querySelector('.execution-matches').onclick=event=>{
+   const entry=event.target.closest('[data-monitor-case]');
+   if(!entry)return;
+   dialog.close();
+   switchExecutionTask(id,entry.dataset.monitorCase).catch(e=>toast(e.message,true));
+ };
+}
+function revealExecutionCase(task,caseId){
+ const view=executionView(),{plan}=context();
+ const tc=plan.testcases.find(c=>c.id===caseId);
+ if(!tc||!task.testcases.some(c=>c.id===caseId))throw Error('This Case is no longer in the Task scope.');
+ if(!executionCases(task).some(c=>c.id===caseId)){
+   view.filters[task.id]='all';
+   $('#execution-filter').value='all';
+ }
+ const collapsed=collapsedExecutionFolders(task);
+ collapsed.delete('');
+ const parents=new Map(plan.folders.map(f=>[f.id,f.parent_id]));
+ for(let id=tc.folder_id;id&&parents.has(id);id=parents.get(id))collapsed.delete(id);
+ saveFolderExpansions();
+ view.cases[task.id]=caseId;
+ view.inspecting=task.execution_active?task.id:null;
+ syncExecutionControls();
+ const row=$$('[data-execution-case]').find(r=>r.dataset.executionCase===caseId);
+ row?.scrollIntoView({block:'nearest'});
+ row?.focus({preventScroll:true});
+}
+async function switchExecutionTask(id,caseId){
+ const view=executionView(),picker=$('#execution-task-select');
+ if(!discard()){if(picker)picker.value=view.active;return;}
+ if(id!==(picker?view.active:context().task?.id)){
+   const previous=view.task;
+   if(!picker||!view.available.some(t=>t.id===id))throw Error('Task is no longer available.');
+   if(previous&&view.pins.has(previous.id))view.peers.set(previous.id,previous);
+   view.active=id;view.inspecting=null;state.caseId=null;state.dirty=false;
+   const panel=$('#execution-panel');
+   const settings=$('.execution-task-header [popovertarget]');
+   if(settings)settings.disabled=true;
+   panel.inert=true;picker.value=id;
+   try{await draw();}
+   catch(error){
+     if(view.active===id&&panel.isConnected){
+       view.active=previous?.id;view.task=previous;picker.value=view.active;panel.inert=false;
+       if(settings)settings.disabled=false;
+       $('#workspace').setAttribute('aria-busy','false');saveExecutionView();
+     }
+     throw error;
+   }
+ }
+ const task=context().task;
+ if(task?.id!==id)return;
+ if(caseId)revealExecutionCase(task,caseId);
+ else $('#execution-task-select')?.focus({preventScroll:true});
 }
 Object.assign(icons,{reportPreview:'M4 3h11l4 4v6 M14 3v5h5 M8 11h5 M8 15h3 M4 3v18h7 M21 21l-3-3 M19 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0',log:'M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h7',play:'M7 4l14 8-14 8z',stop:'M5 5h14v14H5z',parameters:'M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6',scope:'M8 4h12v17H4V4h4 M8 2h8v4H8z M8 11l2 2 5-5 M8 17h8',connection:'M8 3v5 M16 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4'});
 function folderCheckState(cases,isSelected){
@@ -1171,9 +1500,6 @@ function formatExecutionTime(ms){
  if(!Number.isFinite(ms))return '--:--:--';
  const seconds=Math.floor(Math.max(0,ms)/1000);
  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
-}
-function executionDurationHeader(task){
- return '<span class="execution-duration">'+icon('clock')+'Total Duration <strong data-execution-total>'+formatExecutionTime(task?executionTotal(task):null)+'</strong></span>';
 }
 function executionTree(task,plan){
  const members=new Map(executionCases(task).map(c=>[c.id,c]));
@@ -1220,10 +1546,10 @@ function executionRows(task,{root}){
  return branch(root,0)+emptyRow;
 }
 function executionCaseRow(task,c,depth){
- const status=Object.hasOwn(executionStatuses,c.status)?c.status:'TBD';
+ const status=monitorStatus(c);
  const caption=executionCaseName(c);
  const label='Result Annotation: '+executionStatuses[status]+' · '+escape(caption.full);
- const glyph='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+judgementPaths[status]+'"/></svg>';
+ const glyph=judgementIcon(status);
  const result=button(glyph,'execution-annotation','status '+status.toLowerCase(),
    'data-id="'+escape(c.id)+'" aria-haspopup="dialog" title="'+label+'" aria-label="'+label+'"');
  const name=automation(c.automation)+caseListCaption(caption.base,caption);
@@ -1291,6 +1617,8 @@ document.addEventListener('focusin',event=>{
  if(!restoringExecutionRowFocus&&row&&!row.matches(':active')&&executionElementMatches(row))syncExecutionPreview(context().task,row.dataset.executionCase);
 });
 Object.assign(icons,{
+ bell:'M18 8a6 6 0 0 0-12 0v5l-2 4h16l-2-4z M10 20h4',
+ pin:'M6 3h12l-2 3v5l3 3v1H5v-1l3-3V6L6 3z M12 15v7',
  clock:'M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
  folderOutline:'M2 7V6a2 2 0 0 1 2-2h5l2.5 3H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7ZM2 10h20',
  clearChecks:'M10 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6M14 3l7 7m0-7-7 7',
@@ -1300,28 +1628,31 @@ Object.assign(icons,{
  tune:'M4 7h4m4 0h8M4 17h8m4 0h4M12.4 7a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 1 1 4.8 0M16.4 17a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 1 1 4.8 0',
  gear:'M10 3h4l.7 2.3 2 .95 2.3-.64 2 3.48-1.7 1.66v2.5L21 15l-2 3.45-2.3-.68-2 1L14 21h-4l-.7-2.23-2-1-2.3.68L3 15l1.7-1.75v-2.5L3 9l2-3.39 2.3.64 2-.95Z M15.3 12a3.3 3.3 0 1 1-6.6 0 3.3 3.3 0 1 1 6.6 0'
 });
-function executionControlsContent(project,plan,task,totalInHeader=false){
+function executionSettings(plan){
+ return '<button type="button" aria-label="Settings" popovertarget="execution-settings-menu">'+icon('toggles')+'Settings'+icon('down')+'</button>'+
+   '<div id="execution-settings-menu" popover="auto" role="group" aria-label="Settings">'+
+   button(icon('scope')+'Scope','execution-scope','',plan.locked?'disabled':'')+
+   button(icon('connection')+'Connection','execution-connection')+
+   button(icon('gear')+'DUT Config','execution-dut-config','','aria-haspopup="dialog"')+'</div>';
+}
+function executionControlsContent(project,plan,task,global=false){
  const busy=executionBusy(),filter=executionView().filters?.[task.id]||'all';
  const tree=executionTree(task,plan);
  const pane='<aside class="execution-log-pane" data-execution-task-id="'+escape(task.id)+'" aria-label="Test log">'+
    '<header><div class="execution-log-title"><h2 data-execution-log-case data-no-translate></h2>'+parameterButton('execution-parameters')+'</div>'+
    '<div class="execution-log-summary"><p class="execution-log-caption"><strong>'+icon('log')+'Test Log</strong> <span data-execution-log-notice></span><span data-execution-verdict data-no-translate></span></p>'+
-   '<button type="button" data-execution-export disabled>'+icon('logExport')+'Export</button></div></header>'+
+   '<div class="execution-log-actions">'+button(icon('reportPreview')+'<span>Report</span>','execution-report-preview','','aria-label="Report" disabled aria-haspopup="dialog"')+
+   '<button type="button" aria-label="Export Log" data-execution-export disabled>'+icon('logExport')+'<span>Export Log</span></button></div></div></header>'+
    '<div class="execution-log-body"><div class="execution-live-log" data-execution-live tabindex="0" aria-label="Test log events"><table aria-label="Time and event summary"><colgroup><col class="live-time"><col></colgroup><thead class="sr-only"><tr><th scope="col">Time</th><th scope="col">Event summary</th></tr></thead><tbody data-execution-events data-no-translate></tbody></table><p class="help" data-execution-live-empty></p></div>'+
    '<div data-execution-input></div><p class="execution-dialog-error" data-execution-log-error role="alert" hidden></p><button type="button" data-execution-log-retry hidden>Retry</button></div></aside>';
- return '<div class="execution-evidence-layout"><div class="execution-toolbar" role="toolbar" aria-label="Task controls">'+
+ return (global?'':'<div class="execution-task-header">'+executionSettings(plan)+'</div>')+
+   '<div class="execution-monitor" role="group" aria-label="Task Results" data-execution-task-id="'+escape(task.id)+'"></div>'+
+   '<div class="execution-evidence-layout"><div class="execution-toolbar" role="toolbar" aria-label="Task controls">'+
    '<div class="execution-commands"><label class="execution-filter">'+icon('filter')+'<select id="execution-filter" aria-label="Automation filter">'+[['all','All cases'],['automatic','Fully automatic'],['operator','Semi-automatic + Manual']].map(([v,l])=>'<option value="'+v+'" '+(filter===v?'selected':'')+'>'+l+'</option>').join('')+'</select>'+icon('down')+'</label>'+
    button(icon('clearChecks')+'<span>Clear<span class="execution-clear-detail"> selection</span></span>','execution-select-none','','aria-label="Clear selection"'+(busy?' disabled':''))+
-   (task.execution_active&&!state.activeTask?button('Resume monitoring','resume'):'')+
-   '<div class="execution-actions"><button type="button" popovertarget="execution-settings-menu">'+icon('toggles')+'Settings'+icon('down')+'</button>'+
-   '<span data-execution-run-control>'+executionRunButton(task,tree)+'</span></div>'+
-   '<div id="execution-settings-menu" popover="auto" role="group" aria-label="Settings">'+
-   button('Scope','execution-scope','',plan.locked?'disabled':'')+
-   button('Connection','execution-connection')+
-   button('DUT Config','execution-dut-config','','aria-haspopup="dialog"')+
-   button('Report','execution-report-preview','','disabled aria-haspopup="dialog"')+'</div></div>'+
-   '<div class="execution-results" role="status" aria-label="Task Results" aria-atomic="true">'+executionResults(task)+'</div>'+
-   '</div><div class="execution-case-scroll" tabindex="0" aria-label="Test Cases"><table class="case-list-tree execution-case-table scope-picker scope-list" aria-label="Test Cases"><colgroup><col><col class="execution-time-column"><col class="execution-result-column"></colgroup><tbody>'+executionRows(task,tree)+'</tbody>'+(totalInHeader?'':'<tfoot><tr><th>Total Duration</th><td data-execution-total>'+formatExecutionTime(executionTotal(task))+'</td><td></td></tr></tfoot>')+'</table></div>'+pane+'</div>';
+   (!task.execution_phase&&task.execution_active&&!state.activeTask?button('Resume monitoring','resume'):'')+
+   '<div class="execution-actions"><span data-execution-run-control>'+executionRunButton(task,tree)+'</span></div></div>'+
+   '</div><div class="execution-case-scroll" tabindex="0" aria-label="Test Cases"><table class="case-list-tree execution-case-table scope-picker scope-list" aria-label="Test Cases"><colgroup><col><col class="execution-time-column"><col class="execution-result-column"></colgroup><tbody>'+executionRows(task,tree)+'</tbody></table></div>'+pane+'</div>';
 }
 function syncExecutionControls(){
  const task=context().task,body=$('.execution-case-table tbody');if(!task||!body)return;
@@ -1332,8 +1663,9 @@ function syncExecutionControls(){
    body.innerHTML=markup;body._executionMarkup=markup;
    restoreMixedExecutionChecks(body);
  }
- const results=$('.execution-results'),totals=executionResults(task);
- if(results.innerHTML!==totals)results.innerHTML=totals;
+ executionMonitor(task);
+ const scope=$('[data-action=execution-scope]');
+ if(scope)scope.disabled=Boolean(context().plan.locked||task.execution_active);
  syncExecutionPreview(task);
  updateRunningLabel();
  if(!executionDialog&&caseId){
@@ -1345,8 +1677,8 @@ function syncExecutionControls(){
  if(!executionDialog&&folder!==undefined){const row=$$('[data-execution-folder]',body).find(r=>r.dataset.executionFolder===folder);(focus?.matches('[data-execution-select]')?row?.querySelector('[data-execution-select]'):action?row?.querySelector('[data-action=execution-folder]'):row)?.focus({preventScroll:true});}
  planCaseDialog?.syncLock?.();
  const toolbar=$('.execution-commands'),resume=toolbar?.querySelector('[data-action=resume]');
- if(task.execution_active&&!state.activeTask&&!resume)toolbar?.querySelector('.execution-actions').insertAdjacentHTML('beforebegin',button('Resume monitoring','resume'));
- else if(!task.execution_active||state.activeTask)resume?.remove();
+ if(!task.execution_phase&&task.execution_active&&!state.activeTask&&!resume)toolbar?.querySelector('.execution-actions').insertAdjacentHTML('beforebegin',button('Resume monitoring','resume'));
+ else if(task.execution_phase||!task.execution_active||state.activeTask)resume?.remove();
  const runControl=$('[data-execution-run-control]');if(runControl){const markup=executionRunButton(task,tree);if(runControl._markup!==markup){const focused=runControl.contains(document.activeElement);runControl.innerHTML=markup;runControl._markup=markup;if(focused&&!executionDialog)runControl.querySelector('button')?.focus({preventScroll:true});}}
  $('[data-action=execution-select-none]',toolbar).disabled=executionBusy()||Boolean(state.executionSelectionBusy);
 }
@@ -1403,8 +1735,20 @@ async function startExecutionCases(task,ids){
  state.executionStarting=true;syncExecutionControls();
  try{
  const config=await api('/api/tasks/'+task.id+'/settings');if(!config.host)throw Error('Set this Task’s BMC URL in Connection before running.');
- const result=await api('/api/tasks/'+task.id+'/execution/start','POST',{testcase_ids:ids});
- task.execution_active=true;runTask(task.id,ids,result.execution_token).catch(e=>toast(e.message,true));
+ let result;
+ try{result=await api('/api/tasks/'+task.id+'/execution/start','POST',{testcase_ids:ids,...(state.serverExecution?{managed:true}:{})});}
+ catch(error){if(error.details?.conflicts){resourceConflict(error.details.conflicts);return;}throw error;}
+ executionView().inspecting=null;
+ if(result.managed){
+   executionPolledAt=0;
+   if(context().task?.id===task.id){
+     task.execution_active=true;task.execution_phase='Running';task.execution_id=result.execution_token;
+     const snapshot=await readExecutionSnapshot(task);
+     if(context().task===task)applyExecutionSnapshot(snapshot);
+   }
+ }else{
+   task.execution_active=true;runTask(task.id,ids,result.execution_token).catch(e=>toast(e.message,true));
+ }
  }finally{state.executionStarting=false;syncExecutionControls();}
 }
 let executionDialog=null;
@@ -1567,10 +1911,12 @@ function syncExecutionPreview(task,requested){
  const view=executionView(),rows=$$('[data-execution-case]',$('.execution-case-table'));
  const cases=new Map(task.testcases.map(c=>[c.id,c]));
  const visible=rows.map(r=>cases.get(r.dataset.executionCase)).filter(Boolean);
- const following=task.execution_active||state.activeTask===task.id;
+ const active=task.execution_active||state.activeTask===task.id;
+ if(!active||requested&&cases.get(requested)?.status==='Running')view.inspecting=null;
+ const following=active&&view.inspecting!==task.id;
  let tc;
  if(following){
-   tc=task.testcases.find(c=>c.status==='Running');
+   tc=task.testcases.find(c=>c.id===task.current_case_id)||task.testcases.find(c=>c.status==='Running');
    if(!cases.get(view.cases[task.id])?.selected)delete view.cases[task.id];
  }else{
    const preferred=requested||view.cases[task.id];
@@ -1584,7 +1930,7 @@ function syncExecutionPreview(task,requested){
  }
  const reveal=following&&caseId&&executionLogPreview?.runningId!==caseId;
  if(reveal)rows.find(row=>row.dataset.executionCase===caseId)?.scrollIntoView({block:'nearest',inline:'nearest'});
- const report=$('.execution-toolbar [data-action=execution-report-preview]');
+ const report=pane.querySelector('[data-action=execution-report-preview]');
  report.disabled=!tc;report.dataset.id=caseId||'';
  report.title=tc?'Report preview: '+tc.tc_name:'Select a Test Case to preview its report';
  const parameters=pane.querySelector('.case-parameters');
@@ -1725,7 +2071,7 @@ function updateExecutionLog(){
  const toolbar=$('.execution-commands'),task=context().task;
  if(toolbar){
    let response=toolbar.querySelector('[data-action="execution-response"]');
-   if(state.prompt&&state.activeTask===task?.id){
+   if(task?.prompt_id||state.prompt&&state.activeTask===task?.id){
      if(!response){response=document.createElement('button');response.type='button';response.dataset.action='execution-response';response.textContent='Response required';response.className='primary';toolbar.querySelector('.execution-actions').before(response);}
    }else response?.remove();
  }
@@ -1764,7 +2110,12 @@ function updateExecutionLog(){
    const name=safe(task.name)+'__'+safe(tc.tc_name)+'__test.html';
    download(name,ExecutionLogHtml.build({taskName:task.name,caseName:tc.tc_name,raw:evidence}),'text/html;charset=utf-8');
  };
- const slot=d.el.querySelector('[data-execution-input]'),prompt=owner?state.prompt:null;
+ const slot=d.el.querySelector('[data-execution-input]');
+ let prompt=owner?state.prompt:null;
+ if(task.prompt_id&&task.current_case_id===d.caseId&&task.activity?.session_id){
+   if(d.prompt?.id!==task.prompt_id)d.prompt={id:task.prompt_id,session:task.activity.session_id,text:task.input_prompt};
+   prompt=d.prompt;
+ }
  if(prompt&&slot.firstElementChild?.executionPrompt!==prompt){slot.innerHTML=inputForm(prompt.session,prompt.text);slot.firstElementChild.executionPrompt=prompt;}
  if(!prompt&&slot.firstChild)slot.replaceChildren();
 }
@@ -1782,13 +2133,14 @@ function applyExecutionSnapshot({summary,available,workspace}){
  view.available=available;
  if(state.route[4]==='task')Object.assign(context().task,summary);
  else view.task=summary;
+ refreshExecutionPeers();
  syncExecutionControls();
 }
 let executionPolling=false,executionPolledAt=0,executionPolledTask=null;
 setInterval(async()=>{
  if(executionPolling||!$('#execution-panel')||state.executionSelectionBusy||state.executionStarting||executionDialog?.saving)return;
  const task=context().task;if(!task)return;
- const interval=document.hidden?30000:executionBusy()?2000:15000;
+ const interval=state.serverExecution?2000:document.hidden?30000:executionBusy()?2000:15000;
  if(executionPolledTask===task.id&&Date.now()-executionPolledAt<interval)return;
  const revision=selectionRevision;
  executionPolling=true;executionPolledAt=Date.now();executionPolledTask=task.id;
@@ -1798,7 +2150,10 @@ setInterval(async()=>{
    if(context().task!==task||executionDialog?.saving||revision!==selectionRevision||state.executionSelectionBusy||state.executionStarting)return;
    applyExecutionSnapshot(snapshot);
  }
- catch(error){if(executionDialog&&!executionDialog.saving&&context().task===task)executionDialog.el.querySelector('.execution-dialog-error').textContent=error.message;}
+ catch(error){
+   if(state.serverExecution&&(!error.status||error.status>=500))executionConnectivity(false);
+   if(executionDialog&&!executionDialog.saving&&context().task===task)executionDialog.el.querySelector('.execution-dialog-error').textContent=error.message;
+ }
  finally{executionPolling=false;}
 },2000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)executionPolledAt=0;});
@@ -1923,6 +2278,9 @@ async function openPlanCaseDialog(plan,id,source,executionOpener=null){
  const close=dialog.querySelector('[data-action=repo-close]');
  let dirty=false,saving=false;
  function finish(){
+   // Hash navigation can run before the browser dispatches the dialog's close event.
+   if(planCaseDialog?.requestClose===requestClose)planCaseDialog=null;
+   window.removeEventListener('beforeunload',protect);
    dialog.close();
    if(opener?.isConnected)opener.focus({preventScroll:true});
  }
@@ -1942,7 +2300,8 @@ async function openPlanCaseDialog(plan,id,source,executionOpener=null){
  dialog.addEventListener('click',event=>event.stopPropagation());
  const url='/api/plans/'+encodeURIComponent(plan.id)+'/testcases/'+encodeURIComponent(id)+'/definition';
  try{
-   const def=await api(url);
+   const snapshot=executionOpener&&context().task?.snapshot_parameters?.[id];
+   const def=snapshot?{metadata:{parameters:snapshot.parameters},settings:snapshot.settings,editing_locked:true}:await api(url);
    if(!dialog.open)return;
    if(source){body.innerHTML='<pre class="case-source-code" data-no-translate>'+escape(def.source)+'</pre>';return;}
    const locked=def.editing_locked;
@@ -1970,7 +2329,7 @@ async function openPlanCaseDialog(plan,id,source,executionOpener=null){
      try{
        if(executionOpener){
          const activity=await api('/api/tasks');
-         if(activity.tasks.some(t=>t.execution_active)||executionBusy())throw Error('Parameters are locked while testing is active.');
+         if(activity.tasks.some(t=>t.execution_active&&(!state.serverExecution||t.id===context().task?.id))||executionBusy())throw Error('Parameters are locked while testing is active.');
        }
        await api(url,'PUT',{source:def.source,settings,settings_revision:def.settings_revision});
        dirty=false;
@@ -2616,32 +2975,37 @@ function executionView(){
  if(!state.executionViews.global){
    let saved={};
    try{saved=JSON.parse(localStorage.getItem(executionStorageKey)||'{}')||{};}catch{}
-   state.executionViews.global={active:saved?.active||null,cases:{}};
+   const pins=new Set(Array.isArray(saved.pins)?saved.pins.filter(id=>typeof id==='string'):[]);
+   state.executionViews.global={active:saved.active||null,cases:{},filters:{},pins,peers:new Map(),pending:new Map()};
  }
  return state.executionViews.global;
 }
 function saveExecutionView(){
  const view=executionView();
- try{localStorage.setItem(executionStorageKey,JSON.stringify({active:view.active}));}
- catch{toast('Unable to save the selected Task. Check browser storage settings.',true);}
+ try{localStorage.setItem(executionStorageKey,JSON.stringify({active:view.active,pins:[...view.pins]}));}
+ catch{toast('Unable to save the selected Task and pins. Check browser storage settings.',true);}
 }
 async function executionPage(project){
- const view=executionView(project), result=await api('/api/tasks');
+ const generation=state.generation,view=executionView();
+ const result=await api('/api/tasks');
+ if(generation!==state.generation)return '';
  const available=result.tasks.filter(t=>t.task_type==='Test');
  if(!available.some(t=>t.id===view.active))view.active=available[0]?.id||null;
- saveExecutionView();
+ for(const id of view.pins)if(!available.some(t=>t.id===id))view.pins.delete(id);
  let task=null,plan=null;
  if(view.active){
    const selected=view.active;
    task=await api('/api/tasks/'+encodeURIComponent(selected)+'/summary');
+   if(generation!==state.generation||view.active!==selected)return '';
    if(task.id!==selected)throw Error('Task response does not match the selected Task.');
    project=state.projects.find(p=>p.plans.some(plan=>plan.id===task.plan_id));
    plan=project?.plans.find(p=>p.id===task.plan_id);
    if(!plan)throw Error("This Task’s Project or Plan is unavailable. Refresh the workspace.");
-   if(view.active!==selected)return '';
    view.task=task;
  }else view.task=null;
  view.available=available;
+ view.pending.clear();
+ saveExecutionView();
  const groups=new Map();
  for(const item of available){
    if(!groups.has(item.project_id))groups.set(item.project_id,[]);
@@ -2651,9 +3015,12 @@ async function executionPage(project){
    const choices=items.map(t=>'<option data-no-translate value="'+escape(t.id)+'" '+(t.id===view.active?'selected':'')+'>'+escape(t.name)+'</option>').join('');
    return '<optgroup label="'+escape(items[0].project_name)+'">'+choices+'</optgroup>';
  }).join('');
- const picker='<div class="execution-task-header"><div class="plan-current"><span data-no-translate>Execution</span><select aria-label="Task" id="execution-task-select" '+(available.length?'':'disabled')+'>'+
+ const pin=task?button(icon('pin'),'execution-pin','','aria-label="Add to List" aria-pressed="'+view.pins.has(task.id)+'"'):'';
+ const picker='<div class="execution-task-header"><div class="plan-current"><span data-no-translate>Execution</span>'+
+   '<div class="execution-identity"><div class="execution-task-picker"><select aria-label="Task" id="execution-task-select" '+(available.length?'':'disabled')+'>'+
    '<button type="button"><selectedcontent data-no-translate></selectedcontent></button>'+
-   (options||'<option>No Test Tasks</option>')+'</select></div>'+executionDurationHeader(task)+'</div>';
+   (options||'<option>No Test Tasks</option>')+'</select>'+pin+'</div>'+
+   '<div class="execution-task-details"></div></div></div>'+(task?executionSettings(plan):'')+'</div>';
  return '<h1 class="sr-only">Execution</h1>'+picker+'<section id="execution-panel" aria-label="Execution" '+(task?'data-execution-task-id="'+escape(task.id)+'"':'')+'>'+(task?executionControlsContent(project,plan,task,true):empty('No Test Tasks','Create a Test Task to view its cases.'))+'</section>';
 }
 function executionElementMatches(element){
@@ -2756,7 +3123,7 @@ async function draw() {
   if(parent){location.replace(parent);return;}
 
   const generation=++state.generation; const workspace=$('#workspace'); workspace.setAttribute('aria-busy','true');
-  const section=state.route[0]||'dashboard'; document.body.classList.toggle('execution-workspace',section==='execution'||state.route[2]==='execution'); document.body.classList.toggle('repository-page',section==='repository'); $$('.global-nav a').forEach(a=>a.toggleAttribute('aria-current',a.dataset.section===(context().task?'tasks':section==='project'?'projects':section))); $$('.global-nav [aria-current]').forEach(a=>a.setAttribute('aria-current','page'));
+  const section=state.route[0]||'dashboard'; document.body.classList.toggle('execution-workspace',section==='execution'||state.route[2]==='execution'); document.body.classList.toggle('repository-page',section==='repository'); $$('.global-nav a').forEach(a=>a.toggleAttribute('aria-current',a.dataset.section===(section!=='execution'&&context().task?'tasks':section==='project'?'projects':section))); $$('.global-nav [aria-current]').forEach(a=>a.setAttribute('aria-current','page'));
 
   const {project,plan,task}=context(); document.body.classList.toggle('plan-workspace',Boolean(plan&&!task));document.body.classList.toggle('plan-list-workspace',section==='project'&&(['plans','test-plans'].includes(state.route[2])||(plan&&!task)));let html;
   if(task&&state.route[0]!=='execution'&&state.route[2]!=='execution') Object.assign(task, await api(`/api/tasks/${task.id}/summary`));
@@ -2792,7 +3159,15 @@ async function draw() {
     }
   }
   restoreMixedExecutionChecks(workspace);
+  if($('.execution-monitor',workspace)){
+    executionMonitor(context().task);
+    refreshExecutionPeers();
+  }
   syncExecutionPreview(context().task);
+  if(state.pendingResponse&&$('#execution-panel')){
+    const {id,caseId}=state.pendingResponse;state.pendingResponse=null;
+    focusRequest(id,caseId).catch(e=>toast(e.message,true));
+  }
   if(logOutput?.isConnected&&oldPreview===executionLogPreview){logOutput.scrollTop=logTop;logOutput.scrollLeft=logLeft;if(paneFocus?.isConnected)paneFocus.focus({preventScroll:true});}
   sizePlanColumns(); workspace.setAttribute('aria-busy','false'); drawTree();
   if(state.importSource)renderImportWorkspace();
@@ -3238,10 +3613,22 @@ async function doAction(action, element) {
     await saveExecutionSelection(task,root.eligible.map(c=>[c.id,false]));
     syncExecutionControls();
   }
+  else if(action==='execution-pin'){
+    const view=executionView();
+    if(!task)return;
+    if(!view.pins.delete(task.id))view.pins.add(task.id);
+    saveExecutionView();executionMonitor(task);
+  }
+  else if(action==='execution-switch')await switchExecutionTask(element.dataset.task);
+  else if(action==='execution-matches')openExecutionMatches(element.dataset.task,element.dataset.result);
   else if(action==='execution-report-preview'){const tc=task?.testcases.find(c=>c.id===element.dataset.id);if(!tc)return;if(!closeExecutionDialog())return;await ReportPreview.open({taskId:task.id,caseId:tc.id,taskName:task.name,caseName:tc.tc_name,opener});}
   else if(action==='execution-connection'){await TaskInfoDrawer.open(task.id,'connection');}
   else if(action==='execution-dut-config'){await TaskInfoDrawer.open(task.id,'dut');}
   else if(['execution-scope','execution-parameters','execution-annotation'].includes(action)){await openExecutionDialog(action.slice(10),element.dataset.id,opener);}
+  else if(action==='execution-attention')await focusRequest(element.dataset.task,element.dataset.case);
+  else if(action==='execution-response'&&task?.prompt_id)await focusRequest(task.id,task.current_case_id);
+  else if(action==='resume-batch')resumeManagedTask(task);
+  else if(action==='stop'&&task?.execution_id)await stopManagedTask(task);
   else if(action==='execution-response'){if(state.prompt&&state.activeTask===task.id){syncExecutionPreview(task,streamActivity?.caseId);$('.execution-log-pane [name=value]')?.focus();}}
   else if(action==='resume'){const current=await api(`/api/tasks/${task.id}/execution`);runTask(task.id,current.testcase_ids,current.execution_token,current.session_id).catch(e=>toast(e.message,true));}
   else if(action==='stop'){const current=await api(`/api/tasks/${task.id}/execution`);await api(`/api/tasks/${task.id}/execution/stop`,'POST',{execution_token:current.execution_token});toast('Stop requested. Waiting for the running Test Case to finish.');}
@@ -3398,10 +3785,11 @@ async function submit(form) {
  }else if(form.id==='annotation-form'){
    await api(`/api/tasks/${task.id}/testcases/${state.caseId}/status`,'PATCH',{status:values.status,reason:values.reason});await api('/api/task_tc/annotate','POST',{task_id:task.id,testcase_id:state.caseId,bug_id:values.bug_id});state.dirty=false;await refresh();toast('Manual result saved. Execution logs retained.');
  }else if(form.id==='input-form'){
-   const prompt=state.prompt;
-   if(!prompt||form.executionPrompt!==prompt||!executionElementMatches(form))return;
-   await api('/api/input','POST',{session_id:prompt.session,value:values.value});
-   if(state.prompt===prompt){state.prompt=null;form.remove();updateExecutionLog();}
+   const prompt=form.executionPrompt;
+   if(!prompt||!executionElementMatches(form)||(!prompt.id&&state.prompt!==prompt))return;
+   await api('/api/input','POST',{session_id:prompt.session,prompt_id:prompt.id,value:values.value});
+   if(prompt.id){task.prompt_id=null;executionPolledAt=0;form.remove();updateExecutionLog();checkAttention();}
+   else if(state.prompt===prompt){state.prompt=null;form.remove();updateExecutionLog();}
    toast('Response submitted.');
  }
 }
@@ -3417,6 +3805,11 @@ function executionTotal(task){
  return times.length?times.reduce((sum,ms)=>sum+ms,0):null;
 }
 function updateRunningLabel(){
+  if(offlineSince)return;
+  for(const out of $$('[data-peer-total]')){
+    const peer=executionView().peers.get(out.dataset.peerTotal);
+    if(peer?.execution_active)out.textContent=formatExecutionTime(executionTotal(peer));
+  }
  const total=$('[data-execution-total]'),current=context().task;
  if(total&&current){
    total.textContent=formatExecutionTime(executionTotal(current));
@@ -3597,16 +3990,10 @@ reportDialog.addEventListener('dragend',()=>{state.reportDrag=null;clearReportDr
 document.addEventListener('change',event=>{const el=event.target;
  if(el.hasAttribute('data-list-select-all')){const type=el.dataset.listSelectAll;for(const item of listSelectionItems(type))setItemSelection(type,item,el.checked);syncCaseSelections();return;}
  if(el.id==='execution-task-select'){
-   const view=executionView();
-   if(!discard()){el.value=view.active;return;}
-   view.active=el.value;view.task=null;state.caseId=null;state.dirty=false;
-   saveExecutionView();
-   $('#execution-panel').inert=true;
-   el.disabled=true;
-   draw().then(()=>$('#execution-task-select')?.focus()).catch(e=>toast(e.message,true));
+   switchExecutionTask(el.value).catch(e=>toast(e.message,true));
    return;
  }
-if(el.id==='execution-filter'){const view=executionView();view.filters??={};view.filters[context().task.id]=el.value;syncExecutionControls();return;}
+ if(el.id==='execution-filter'){const task=context().task;if(!task)return;executionView().filters[task.id]=el.value;syncExecutionControls();return;}
 if(el.id==='project-switcher'){const p=state.projects.find(p=>p.id===el.value);if(p){const section=!state.route[2]?'info':['info','reports','bugs'].includes(state.route[2])?state.route[2]:'plans';location.hash=path(p)+'/'+section;el.value=context().project.id;}return;}if(el.classList.contains('repository-batch-check')){changeItemSelection('repository',{kind:el.dataset.kind,id:el.dataset.id},el.checked);syncCaseSelections();return;}if(el.id==='repository-folder-filter'){state.repositoryFolder=el.value;draw().catch(e=>toast(e.message,true));return;}if(el.classList.contains('repository-move')){api(`/api/repository/testcases/${el.dataset.id}/folder`,'PUT',{folder_id:el.value||null}).then(()=>draw()).catch(e=>toast(e.message,true));return;}if(el.id==='folder-filter')el.dispatchEvent(new Event('input',{bubbles:true}));});
 document.addEventListener('click',event=>{if(event.target.classList.contains('repository-rename')||event.target.classList.contains('repository-batch-check'))event.stopPropagation();},true);
 document.addEventListener('keydown',event=>{
