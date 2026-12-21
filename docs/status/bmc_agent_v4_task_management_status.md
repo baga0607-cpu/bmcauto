@@ -1,6 +1,20 @@
 # BMC Agent v4.0 Task Management Status
 
-Latest update · 2026-12-18 · [Execution UI first, DUT Config routing next](2026-12-18-execution-ui-and-dut-config.md)
+Latest update · 2026-12-21 · [Step 與 Checkpoint 權責、復原誤判與發佈交接](2026-12-21-step-checkpoint-handoff.md)
+
+2026-12-21 · [單檔測項統一為 run(ctx) v0.62](2026-12-21-run-ctx.md)
+
+2026-12-21 · [單檔入口與預覽修復 v0.61、開發期世代選擇](2026-12-21-case-entry-preview.md)
+
+2026-12-21 · [Execution 多任務並行與中斷復原 v0.60](2026-12-21-parallel-execution.md)
+
+2026-12-18 · [Execution multi-Task monitoring and Case Report v0.59](2026-12-18-execution-monitor.md)
+
+2026-12-18 · [Execution monitoring and Case Report placement decisions](2026-12-18-execution-monitor-decisions.md)
+
+2026-12-18 · [Plan and Execution root folder background v0.58](2026-12-18-root-folder.md)
+
+2026-12-18 · [Execution UI first, DUT Config routing next](2026-12-18-execution-ui-and-dut-config.md)
 
 2026-12-18 · [DUT Config v0.57, Task inventory and capture history](2026-12-18-dut-config.md)
 

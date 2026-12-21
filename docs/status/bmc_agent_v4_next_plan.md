@@ -1,3 +1,17 @@
+2026-12-21 [接續討論 Step 與 Checkpoint 的管理權責](2026-12-21-step-checkpoint-handoff.md)。本機 v0.62 已切換至 `run(ctx)`。RF-01-012 已重現 Resume 後漏掉 FAIL 的問題，尚未修正。下一輪先討論權責分工，待確認後再實作。
+
+2026-12-21 [單檔測項全面遷移至 run(ctx) v0.62](2026-12-21-run-ctx.md)。本機 5000 已更新，接續 Result Annotation 與 Execution Activity Log 討論。
+
+2026-12-21 [單檔入口與預覽修復 v0.61](2026-12-21-case-entry-preview.md)。5000 已更新並完成正式頁面唯讀驗證。開發期遇到世代差異，優先評估全面遷移到單一新介面，正式發佈後再考慮向下相容。
+
+2026-12-21 [Execution 多任務並行與中斷復原 v0.60](2026-12-21-parallel-execution.md)。已完成本機實作、隔離驗證及設計書同步。本機 5000 已備份並重啟，資料與 API 驗證通過。並行上限留待壓力測試，Unknown 人工判定留待 Result Annotation。
+
+2026-12-18 [Execution 多任務監控與 Case Report v0.59](2026-12-18-execution-monitor.md)。本機已實作並驗證，設計書已同步。保留單一執行鎖，DUT Config 採集路徑待討論。
+
+2026-12-18 [Execution 多任務監控與單一 Case 報告位置定案紀錄](2026-12-18-execution-monitor-decisions.md)。
+
+2026-12-18 [Plan 與 Execution 根目錄底色 v0.58](2026-12-18-root-folder.md)。本機已套用，設計書已同步。接續討論多任務布局。
+
 2026-12-18 [接續 Execution UI，再修正 DUT Config](2026-12-18-execution-ui-and-dut-config.md)。v0.51 至 v0.57 平台基準為 [dd58897](https://github.com/baga0607-cpu/bmcauto/commit/dd588979598d015f59cc8efe3a4043a8b2541fdb)。下一輪先看全寬進度列、Task 狀態與單一 Case 報告。Console Server 優先與 KCS 順序仍待確認。
 
 2026-12-18 [DUT Config 採集與歷史 v0.57](2026-12-18-dut-config.md)。已完成 Task Info 和 Execution 共用入口與隔離驗證。私有設計書已同步，本機 5000 已重啟，查詢 API 與原有資料驗證通過。尚未發佈或實機採集。多任務布局討論暫停。
