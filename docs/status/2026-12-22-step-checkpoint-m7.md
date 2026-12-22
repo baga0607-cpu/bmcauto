@@ -12,4 +12,4 @@ P21 從遠端標籤重建 ZIP，比對套件及逐檔雜湊。在獨立環境驗
 - [M1 執行核心](2026-12-22-step-checkpoint-m1.md)、[M2 Cleanup 與 Resource Lock](2026-12-22-step-checkpoint-m2.md)、[M3 作者、工作台與報表](2026-12-22-step-checkpoint-m3.md)、[M4 資料遷移](2026-12-22-step-checkpoint-m4.md)、[回歸修正紀錄](2026-12-22-regression-fixes.md)
 - [M5 候選版](2026-12-22-step-checkpoint-m5.md)、[M6-A 唯讀驗收](2026-12-22-step-checkpoint-m6a.md)、[M6-B 寫入驗收](2026-12-22-step-checkpoint-m6b.md)、[發佈前修正與回歸](2026-12-22-step-checkpoint-pre-m7.md)
 
-各階段的待辦反映該日進度。仍待韌體修正 [RF-01-012](2026-12-22-fw-rf-01-012.md) 並重測。AC-S06 雙實機依決議暫緩。
+各階段的待辦反映該日進度。[RF-01-012](2026-12-22-fw-rf-01-012.md) 保留當時的驗收結果，韌體修復與重測不列入 BMCAgent 待辦。AC-S06 雙實機依決議暫緩。
