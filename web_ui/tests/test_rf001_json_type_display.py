@@ -21,12 +21,8 @@ class JsonTypeDisplayTest(unittest.TestCase):
         context = {"redfish": {"host": "https://bmc.invalid"}}
         response = type("Response", (), {"status_code": 200, "headers": {}, "text": raw})()
         with patch.object(socket.socket, "connect", side_effect=AssertionError("Network forbidden")), patch.object(requests.Session, "get", return_value=response), contextlib.redirect_stdout(io.StringIO()):
-            if expected_status == "Pass":
-                run_module(case, None, context)
-            else:
-                with self.assertRaises(case.CaseFailure):
-                    run_module(case, None, context)
-        self.assertEqual(context["case_result"]["status"], expected_status)
+            run_module(case, None, context)
+        self.assertEqual(context["case_result"]["status"], expected_status.upper())
         return {r['checkpoint_id']: r for r in context['case_result']['method_results']
                 if 'checkpoint_id' in r}
 

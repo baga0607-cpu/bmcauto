@@ -129,7 +129,11 @@ def _method_table_rows(result, metadata, number_subitems):
         note_start = None
         if kind == 'Record' and status == 'NOT_RECORDED':
             parts.append('Not recorded')
-        for key in ('expected', 'actual', 'reason', 'note'):
+        fields = ('expected', 'actual', 'reason', 'note')
+        if 'state' in value:
+            fields = ('state', 'outcome', 'records', 'final_judgement', 'state_reason',
+                      'observation_id', 'sequence', 'timestamp', 'target_id', 'evidence_ids') + fields
+        for key in fields:
             if key not in value:
                 continue
             raw = value[key]
@@ -138,7 +142,7 @@ def _method_table_rows(result, metadata, number_subitems):
             if key == 'actual' and raw is None and status in ('Skip',):
                 continue
             rendered = 'null' if raw is None else '""' if raw == '' else display(raw)
-            if number_subitems and key in ('actual', 'expected'):
+            if number_subitems and key in ('actual', 'expected', 'records'):
                 rendered = json.dumps(raw, ensure_ascii=False)
             if key == 'actual':
                 start = sum(len(part) + 1 for part in parts)

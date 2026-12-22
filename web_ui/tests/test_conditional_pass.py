@@ -33,11 +33,7 @@ def execute(status=404, body=None):
     log = CaseLog(output, lambda event: None)
     context = {'log': log, 'redfish': {'host': 'https://bmc.invalid'}}
     with patch.object(requests.Session, 'get', return_value=response):
-        try:
-            run_module(case, None, context)
-        except (case.CaseFailure, RuntimeError):
-            if context.get('case_result', {}).get('status') not in ('Fail', 'Error'):
-                raise
+        run_module(case, None, context)
     result = dict(context['case_result'], log_records=log.records,
                   report_definition=case.TEST_CASE)
     return result, output.getvalue()
@@ -63,18 +59,18 @@ class ConditionalCaseTest(unittest.TestCase):
                 (404, {'error': {'message': 'Other URI'}}),
                 (404, 'not json'), (500, 'server error')]:
             result, _ = execute(status, body)
-            self.assertEqual(result['status'], 'Fail')
+            self.assertEqual(result['status'], 'FAIL')
             self.assertFalse(result['note'])
             self.assertNotIn('C-PASS', [r[4] for r in method_table_rows(result,{})])
 
     def test_available_document_and_invalid_document(self):
         good = 'openapi: "3.0.0"\ninfo: {}\npaths: {}'
         result, _ = execute(200, good)
-        self.assertEqual(result['status'], 'Pass')
+        self.assertEqual(result['status'], 'PASS')
         self.assertEqual([r[4] for r in method_table_rows(result,{})],
                          ['COMPLETED','PASS','COMPLETED','PASS','PASS','COMPLETED','PASS','PASS','PASS'])
         for body in ['[broken', '[]', 'openapi: 3\ninfo: {}\npaths: {}']:
-            self.assertEqual(execute(200,body)[0]['status'], 'Fail')
+            self.assertEqual(execute(200,body)[0]['status'], 'FAIL')
 
     def test_policy_and_legacy_display(self):
         self.assertEqual(validate_method('Record', {'status':'RECORDED','actual':12})['status'], 'COMPLETED')
@@ -152,7 +148,7 @@ class ConditionalReportTest(exports.ReportExportsTest):
             self.assertIn('data-status="C-PASS"',text)
             self.assertNotIn('<dt>Note</dt>',text)
             self.assertIn('Note: DUT returned HTTP 404',re.sub(r'<[^>]+>', '', text))
-            self.assertIn('>Skip</span>',text)
+            self.assertIn('Status: Skipped',text)
         table=lambda text: re.search(r'<table class="method-table">.*?</table>',text,re.S)[0]
         self.assertEqual(table(preview),table(html))
         target=os.environ.get('BMC_REPORT_QA_DIR')

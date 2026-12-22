@@ -220,7 +220,14 @@ class CaseLog:
         status = result['status']
         if status not in observations:
             stamp = format_timestamp(record['timestamp'])
-            body = '\n'.join(self._result_lines(result))
+            if 'state' in result:
+                from case_projection import details
+                body = '\n'.join(['Status: '+result['state'],
+                    'Final judgement: '+(result.get('final_judgement') or '—'),
+                    *(['State reason: '+result['state_reason']] if result.get('state_reason') else []),
+                    *details(result,milliseconds=True), *(['Judgement: '+status] if result.get('judgement') else [])])
+            else:
+                body = '\n'.join(self._result_lines(result))
             text = '\n' + '=' * 72 + f'\n{heading}\nTime: {stamp}\n' + '-' * 72 + '\n' + body + '\n'
             observations[status] = [0, text, f'Time: {stamp}\n' + body]
         observations[status][0] += 1
@@ -259,7 +266,7 @@ class CaseLog:
             text = '\n'.join('  ' + line for line in lines) + '\n'
         elif kind == 'http' and self.section_number:
             text = '\n' + '-' * 72 + f'\n{heading}\nTime: {stamp}\n' + '\n'.join(lines) + '\n' + '-' * 72 + '\n'
-        record = dict(kind=kind, timestamp=instant.isoformat(timespec='milliseconds'), **data)
+        record = dict(kind=kind, timestamp=data.pop('timestamp',instant.isoformat(timespec='milliseconds')), **data)
         self.records.append(record)
         if kind == 'step' and data.get('method_type') == 'Checkpoint' and ('checkpoint_id' in data or 'method_index' in data):
             key = (data['step_number'], data.get('checkpoint_id', data.get('method_index')))
@@ -301,7 +308,8 @@ class CaseLog:
         if link_values is not None:
             link_key = next((k for k in headers if k.lower() == "link"), "Link")
             headers[link_key] = list(link_values)
-        raw_body = str(body)
+        from case_events import mask
+        raw_body = mask(str(body), getattr(self, 'private', ()))
         lines = http_lines(method, uri, status, request_headers, headers, raw_body)
         self._write('http', f'HTTP evidence #{self.http_number}', lines,
                     evidence_id=self.http_number, method=method, uri=uri, status=status, headers=headers,
@@ -567,6 +575,8 @@ class PrintLogWriter:
     def _line(self, line):
         if self.result_file.closed:
             return
+        from case_events import mask
+        line = mask(line, getattr(self, 'private', ()))
         stamp = format_timestamp(datetime.now(TAIPEI))
         self.result_file.write(f'{stamp} - INFO - {line}\n' if line else '\n')
         self.result_file.flush()

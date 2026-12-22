@@ -26,11 +26,11 @@ class TaskTypesTest(unittest.TestCase):
 
     def test_project_plan_work_without_existing_plan_and_immutable_name(self):
         with self.Session() as session:
-            session.add(Project(id='empty',name='FWA-3051'));session.commit()
+            session.add(Project(id='empty',name='LAB-9004'));session.commit()
         payload=dict(task_type='Plan',project_id='empty',name='User supplied')
         result=self.post(**payload)
         self.assertEqual(result.status_code,200,result.get_json())
-        row=result.get_json();self.assertEqual(row['name'],'Plan-FWA3051-001')
+        row=result.get_json();self.assertEqual(row['name'],'Plan-LAB9004-001')
         tid=row['id']
         with self.Session() as session:
             self.assertIsNone(session.get(Task,tid))
@@ -39,7 +39,7 @@ class TaskTypesTest(unittest.TestCase):
         self.assertEqual(self.client.patch('/api/tasks/'+tid,json={'setup':{'start_date':'2026-10-21','end_date':'2026-10-22'},'history':'Assign dates','expected_task_status':'Not Scheduled','expected_start_date':'','expected_end_date':''}).status_code,200)
         self.assertEqual(self.client.post('/api/tasks/'+tid+'/execution/start',json={'testcase_ids':[]}).status_code,404)
         self.assertEqual(self.client.delete('/api/tasks/'+tid,json={'reason':'No longer needed'}).status_code,405)
-        self.assertEqual(self.post(**payload).get_json()['name'],'Plan-FWA3051-002')
+        self.assertEqual(self.post(**payload).get_json()['name'],'Plan-LAB9004-002')
 
     def test_sku_normalization_and_independent_series(self):
         self.add_skus()
@@ -99,8 +99,8 @@ class TaskTypesTest(unittest.TestCase):
         rows=self.client.get('/api/tasks/options').get_json()['projects'][0]['plans']
         self.assertEqual(next(p for p in rows if p['id']==pid)['sku_id'],'e3s')
         from project_naming import full_sku_name
-        self.assertEqual(full_sku_name('FWA-6084','FWA-6084 BMC'),'FWA-6084 BMC')
-        self.assertEqual(full_sku_name('FWA-6084','FWA6084 BMC'),'FWA6084 BMC')
+        self.assertEqual(full_sku_name('LAB-9002','LAB-9002 BMC'),'LAB-9002 BMC')
+        self.assertEqual(full_sku_name('LAB-9002','LAB9002 BMC'),'LAB9002 BMC')
         self.assertEqual(self.post(task_type='Test',project_id='project',sku_id='e3s',plan_id=pid).get_json()['name'],'Test-Customplan-001')
 
     def test_plan_sku_collision_and_legacy_assignment(self):

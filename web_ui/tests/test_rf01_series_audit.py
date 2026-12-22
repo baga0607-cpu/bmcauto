@@ -56,7 +56,7 @@ class SeriesAudit(unittest.TestCase):
             try:run_module(module, None, ctx)
             except (AssertionError,RuntimeError) as exc:error=exc
         self.assertIn('case_result',ctx, str(error))
-        self.assertEqual(ctx['case_result']['status'],expected,(ctx['case_result'],str(error)))
+        self.assertEqual(ctx['case_result']['status'].upper(),expected.upper(),(ctx['case_result'],str(error)))
         if expected in ('Pass','C-PASS','Block'):self.assertIsNone(error)
         rows=[r['result'] for r in log.records if r['kind']=='step']
         definitions = dict(declared_method_items(module.TEST_CASE['test_method']))
@@ -114,7 +114,9 @@ class SeriesAudit(unittest.TestCase):
         paths={3:'/redfish/v1/odata',4:'/redfish/v1/$metadata',5:'/redfish/v1/',6:'/redfish/v1',7:'/redfish/',9:'/redfish/v1/',10:'/redfish/v1/',11:'/redfish/v1/',12:'/redfish/v1/',13:'/redfish/v1/'}
         for number,uri in paths.items():
             with self.subTest(case=number):
-                self.run_case(number,{},'Fail',{})
+                from case_events import Interrupted
+                with self.assertRaises(Interrupted):
+                    self.run_case(number,{},'Fail',{})
                 self.run_case(number,{uri:reply({},404)},'Fail')
 
     def test_parse_and_required_field_failures(self):
@@ -158,7 +160,7 @@ class SeriesAudit(unittest.TestCase):
         rows,_,_=self.run_case(13,routes,'C-PASS')
         acquired=[r for r in rows if r.get('checkpoint_id')=='declared_file_acquisition']
         self.assertEqual(len(acquired),2)
-        self.assertEqual({r['actual']['value']['uri'] for r in acquired},{'https://bmc.invalid/redfish/v1/Schemas/Test.json','https://bmc.invalid/schema/Other.json'})
+        self.assertEqual({r['actual']['uri'] for r in acquired},{'https://bmc.invalid/redfish/v1/Schemas/Test.json','https://bmc.invalid/schema/Other.json'})
         routes=schema_routes([{'ArchiveUri':'/bundle.tar','ArchiveFile':'Test.json'}])
         routes['/bundle.tar']=reply(b'unsupported archive')
         self.run_case(13,routes,'Block')

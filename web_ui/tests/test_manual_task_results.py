@@ -74,7 +74,11 @@ class ManualResultTest(unittest.TestCase):
         self.assertEqual(case['status'], 'Passed')
         self.assertEqual(case['executed_at'], '2026-09-01T10:00:00Z')
         self.assertEqual(case['result'], {'steps': [{'error': 'original failure'}]})
-        self.assertEqual((case['log_text'], case['api_log_text']), ('console evidence', 'HTTP evidence'))
+        self.assertEqual(case['log_text'],'console evidence\n=== Retained HTTP / protocol evidence ===\nHTTP evidence')
+        self.assertEqual(case['api_log_text'],'')
+        with self.Session() as s:
+            row = s.query(TaskTestCase).filter_by(task_id='t', testcase_id='a').one()
+            self.assertEqual((row.log_text,row.api_log_text),('console evidence','HTTP evidence'))
 
     def test_status_validation_and_plan_lock(self):
         for status in ('Running', 'pass', 'unknown', '', None, ['Passed']):
@@ -204,8 +208,23 @@ class ManualResultTest(unittest.TestCase):
             session.commit()
         return source, destination
 
+    def test_relative_testcase_move_uses_natural_order_by_default(self):
+        source, destination = self.seed_testcase_folders()
+        response = self.client.post('/api/plans/p/testcases/move', json={
+            'testcase_ids': ['a'], 'folder_id': destination, 'relative_to': 'target', 'insertion': 'before',
+        })
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(self.case_placements(), {
+            'tail': (destination, 0), 'a': (destination, 1), 'target': (destination, 2),
+            'b': (source, 0), 'foreign': (None, 0),
+        })
+
     def test_relative_testcase_move_preserves_target_position_and_source_order(self):
         source, destination = self.seed_testcase_folders()
+        response = self.client.post('/api/plans/p/testcases/reorder', json={
+            'folder_id': destination, 'testcase_ids': ['target', 'tail'],
+        })
+        self.assertEqual(response.status_code, 200, response.get_json())
         url = '/api/plans/p/testcases/move'
         response = self.client.post(url, json={'testcase_ids': ['a'], 'folder_id': destination, 'relative_to': 'target', 'insertion': 'before'})
         self.assertEqual(response.status_code, 200, response.get_json())

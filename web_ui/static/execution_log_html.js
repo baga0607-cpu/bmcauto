@@ -103,7 +103,7 @@
     }
 
     const anomalySelect = get('anomalies');
-    const optionsByStatus = new Map(['FAIL','C-PASS','BLOCK'].map(status => {
+    const optionsByStatus = new Map(['FAIL','C-PASS','BLOCK',...(events.some(e=>e.status==='ERROR')?['ERROR']:[])].map(status => {
       const group = document.createElement('optgroup');
       group.label = displayStatus(status);
       return [status, group];
@@ -173,7 +173,7 @@ button,h1,th,strong,b,optgroup,tr[data-kind=Step] summary{font-weight:600}
 tr[data-kind=Result] summary{font-weight:700}
 summary,pre{overflow-wrap:anywhere}pre{white-space:pre-wrap;tab-size:4;background:var(--ground);padding:10px;margin:6px 0;border-left:2px solid var(--line);font:13px/1.5 Consolas,ui-monospace,monospace}
 .status{display:inline-block;padding:0 6px;border-radius:9px;background:var(--layer);color:var(--ink);font-size:11px;font-weight:600;vertical-align:middle}
-[data-status=FAIL]{color:#a32632;background:#fceef0}[data-status="C-PASS"]{color:#77520a;background:#fff4d9}[data-status=BLOCK]{color:#111;background:#e5e5e5}[data-status=PASS]{color:#176341;background:#eaf5ed}#empty{color:var(--muted)}
+[data-status=ERROR],[data-status=FAIL]{color:#a32632;background:#fceef0}[data-status="C-PASS"]{color:#77520a;background:#fff4d9}[data-status=BLOCK]{color:#111;background:#e5e5e5}[data-status=PASS]{color:#176341;background:#eaf5ed}#empty{color:var(--muted)}
 @media(max-width:600px){main{padding:12px 8px 24px}h1{font-size:20px}nav{gap:5px}.time-col{width:72px}.kind-col{width:82px}td,th{padding:5px 4px}}
 `;
 

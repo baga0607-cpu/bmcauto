@@ -1,6 +1,6 @@
 TEST_CASE = {
     "schema_version": 1,
-    "modified_at": "2026-12-21T14:48:02.213923+08:00",
+    "modified_at": "2026-12-22T10:12:28.205342+08:00",
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.7 Table 4 (/redfish/v1/Schemas/<SchemaFile>, Required=No)",
@@ -18,7 +18,8 @@ TEST_CASE = {
             "step": "Prepare a read-only traversal of the service.",
             "checkpoints": {
                 "task_origin_available": {
-                    "expected": "Verify that a valid HTTP(S) service origin is available."
+                    "expected": "Verify that a valid HTTP(S) service origin is available.",
+                    "target_required": False
                 }
             }
         },
@@ -28,10 +29,12 @@ TEST_CASE = {
             "route": "bmc_redfish",
             "checkpoints": {
                 "declared_local_files_found": {
-                    "expected": "Verify that at least one supported local schema file is declared."
+                    "expected": "Verify that at least one supported local schema file is declared.",
+                    "target_required": False
                 },
                 "discovery_complete": {
-                    "expected": "Verify that all advertised declarations and pages are readable and valid."
+                    "expected": "Verify that all advertised declarations and pages are readable and valid.",
+                    "target_required": False
                 }
             }
         },
@@ -41,7 +44,8 @@ TEST_CASE = {
             "route": "bmc_redfish",
             "checkpoints": {
                 "declared_file_acquisition": {
-                    "expected": "Verify successful acquisition of each declared local file (HTTP 200)."
+                    "expected": "Verify successful acquisition of each declared local file (HTTP 200).",
+                    "target_required": True
                 }
             }
         },
@@ -50,13 +54,16 @@ TEST_CASE = {
             "step": "Read the declared archive member if applicable and parse the schema document.",
             "checkpoints": {
                 "schema_document_recognition": {
-                    "expected": "Verify the minimum document structure for the declared file type:\n- JSON Schema.\n- CSDL XML.\n\nThis check performs minimum document recognition, not full schema validation."
+                    "expected": "Verify the minimum document structure for the declared file type:\n- JSON Schema.\n- CSDL XML.\n\nThis check performs minimum document recognition, not full schema validation.",
+                    "target_required": True
                 },
                 "recommended_json_schema_dialect": {
-                    "expected": "For a recognized JSON schema document, assess its declared dialect:\n- PASS: Uses http://redfish.dmtf.org/schemas/v1/redfish-schema-v1.json.\n- C-PASS: Uses another dialect accepted by the supported document-recognition checks.\n\nC-PASS is a project acceptance policy. Include the actual file, dialect and acceptance reason in Note."
+                    "expected": "For a recognized JSON schema document, assess its declared dialect:\n- PASS: Uses http://redfish.dmtf.org/schemas/v1/redfish-schema-v1.json.\n- C-PASS: Uses another dialect accepted by the supported document-recognition checks.\n\nC-PASS is a project acceptance policy. Include the actual file, dialect and acceptance reason in Note.",
+                    "target_required": True
                 },
                 "all_declared_files_verified": {
-                    "expected": "Verify that every supported declared file was acquired and recognized."
+                    "expected": "Verify that every supported declared file was acquired and recognized.",
+                    "target_required": False
                 }
             }
         },
@@ -65,10 +72,12 @@ TEST_CASE = {
             "step": "Assess the recommended /redfish/v1/Schemas/ endpoint and the verified scope.",
             "checkpoints": {
                 "recommended_schemas_endpoint_assessment": {
-                    "expected": "Assess the advertised /redfish/v1/Schemas/<SchemaFile> entries:\n- PASS: At least one advertised entry was successfully retrieved and recognized.\n- C-PASS: No advertised entry was verified.\n\nC-PASS is a project acceptance policy:\n- Explain the observed scope and acceptance reason in Note.\n- Missing verified evidence does not prove that the endpoint is absent.\n- Evaluate files at other declared local locations independently."
+                    "expected": "Assess the advertised /redfish/v1/Schemas/<SchemaFile> entries:\n- PASS: At least one advertised entry was successfully retrieved and recognized.\n- C-PASS: No advertised entry was verified.\n\nC-PASS is a project acceptance policy:\n- Explain the observed scope and acceptance reason in Note.\n- Missing verified evidence does not prove that the endpoint is absent.\n- Evaluate files at other declared local locations independently.",
+                    "target_required": False
                 },
                 "complete_local_file_verification": {
-                    "expected": "Verify that all required checks completed:\n- Discovery is complete.\n- Every declared supported local file was successfully retrieved.\n- Every retrieved file passed the supported document-recognition checks.\n\nProject acceptance policy:\n- Required failures keep the Case at FAIL, even if a recommendation check is C-PASS.\n- If an unsupported archive is the only remaining obstacle, retain the Case outcome Block."
+                    "expected": "Verify that all required checks completed:\n- Discovery is complete.\n- Every declared supported local file was successfully retrieved.\n- Every retrieved file passed the supported document-recognition checks.\n\nProject acceptance policy:\n- Required failures keep the Case at FAIL, even if a recommendation check is C-PASS.\n- If an unsupported archive is the only remaining obstacle, retain the Case outcome Block.",
+                    "target_required": False
                 }
             }
         }
@@ -84,7 +93,11 @@ TEST_CASE = {
             "username": "task.bmc.username",
             "password": "task.bmc.password"
         }
-    }
+    },
+    "modify_from": "2026-12-21T14:48:02.213923+08:00",
+    "change_summary": [
+        "Use explicit Step outcomes, checkpoint completion and replayable evidence. Rerun to verify coverage."
+    ]
 }
 
 import io
@@ -96,23 +109,12 @@ import re
 from collections import deque
 from urllib.parse import urljoin, urlsplit, urlunsplit
 import xml.etree.ElementTree as ET
-from contextlib import ExitStack
 
 
 class CaseFailure(AssertionError):
-    """Non-program failure with an actionable reason."""
+    """The requested resource did not meet this Case prerequisite."""
 
 
-_CHECKS = [('Task\\ origin\\ available', 'task_origin_available'),
- ('Declared\\ local\\ files\\ found', 'declared_local_files_found'),
- ('Discovery\\ evidence\\ available', 'discovery_complete'),
- ('Discovery\\ complete', 'discovery_complete'),
- ('Declared\\ file\\ acquisition', 'declared_file_acquisition'),
- ('Schema\\ document\\ recognition', 'schema_document_recognition'),
- ('Recommended\\ JSON\\ schema\\ dialect', 'recommended_json_schema_dialect'),
- ('All\\ declared\\ files\\ verified', 'all_declared_files_verified'),
- ('Recommended\\ /Schemas/\\ endpoint\\ assessment', 'recommended_schemas_endpoint_assessment'),
- ('Complete\\ local\\ file\\ verification', 'complete_local_file_verification')]
 
 class ArchiveUnsupported(Exception):
     """The archive cannot be verified using this test's supported formats."""
@@ -123,68 +125,6 @@ class UnsupportedDTD(ValueError):
 class SchemaTreeBuilder(ET.TreeBuilder):
     def doctype(self, name, pubid, system):
         raise UnsupportedDTD("DTD processing is disabled")
-
-
-class _Steps:
-    def __init__(self, ctx, stack):
-        self.ctx = ctx
-        self.stack = stack
-        self.number = None
-        self.step = None
-        self.seen = set()
-        self.visited = set()
-        self.failed = False
-
-    def begin_step(self, number):
-        if self.number != number:
-            self.stack.close()
-            self.step = self.stack.enter_context(self.ctx.step(number))
-            self.number = number
-            self.visited.add(number)
-
-    def checkpoint(self, key, judgement, **detail):
-        self.seen.add(key)
-        self.failed |= judgement == "FAIL"
-        self.step.checkpoint(key, judgement=judgement, **detail)
-
-    def get(self, uri, *, headers, auth=None):
-        options = {"headers": headers, "timeout": 15}
-        if auth:
-            options["auth"] = auth
-        return self.step.redfish.get(uri, **options)
-
-    def finish(self, status, reason, observations):
-        for item in TEST_CASE["test_method"]:
-            number = item["step_number"]
-            if number not in self.visited and hasattr(self.ctx, "skip_step"):
-                judgement = "Skip" if status == "C-PASS" else "Not executed"
-                self.ctx.skip_step(number, judgement, reason)
-                continue
-            for key in item.get("checkpoints", {}):
-                if key in self.seen:
-                    continue
-                self.begin_step(number)
-                applicable = status not in ("Pass", "C-PASS")
-                self.checkpoint(key, "Not executed" if applicable else "Skip",
-                                reason=reason if applicable or status == "C-PASS" else "No applicable item was observed.")
-        if status == "Error":
-            raise RuntimeError(reason)
-        if status == "Fail" and not self.failed:
-            raise CaseFailure(reason)
-        if status == "Block":
-            self.ctx.block(reason)
-        return observations
-
-    def check(self, label, passed, **detail):
-        key = next(key for pattern, key in _CHECKS if re.fullmatch(pattern, label))
-        number = next(item["step_number"] for item in TEST_CASE["test_method"] if key in item.get("checkpoints", {}))
-        self.begin_step(number)
-        status = detail.pop("judgement", None) or ("C-PASS" if passed and detail.get("note") else "PASS" if passed else "FAIL")
-        detail = {name: value for name, value in detail.items() if value is not None}
-        detail["actual"] = {"source": label, "value": detail.get("actual", passed)}
-        if status == "FAIL" and not detail.get("reason"):
-            detail["reason"] = f"{label} did not meet the declared expectation."
-        self.checkpoint(key, status, **detail)
 
 
 def _origin(url):
@@ -280,11 +220,11 @@ def _fetch(session, uri, accept, origin, cache):
                 return result
             chain.append(current)
             response = session(current, headers={'Accept': accept})
-            headers = {k: v for k, v in response.headers.items() if k.lower() not in ('set-cookie', 'authorization', 'x-auth-token')}
+
 
 
             if response.status_code in (301, 302, 307, 308):
-                location = response.headers.get('Location')
+                location = next(iter(response.values('Location')), None)
                 if not location:
                     raise CaseFailure('Redirect response has no Location')
                 try:
@@ -302,7 +242,7 @@ def _fetch(session, uri, accept, origin, cache):
                 cache[alias, accept] = result
             return result
         raise CaseFailure('Redirect could not complete')
-    except Exception as error:
+    except CaseFailure as error:
         for alias in chain:
             cache[alias, accept] = error
         raise
@@ -372,21 +312,48 @@ def _recommended(uri):
     return bool(name) and "/" not in name and "%" not in name and name not in (".","..")
 
 
-def _evaluate(flow):
+def _check(step, key, valid, actual, reason, evidence=(), **fields):
+    cp = step.checkpoint(key)
+    cp.start()
+    if valid:
+        cp.observe("PASS", actual=actual, evidence_ids=evidence, **fields)
+    else:
+        cp.observe("FAIL", actual=actual, reason=reason, evidence_ids=evidence, **fields)
+    cp.finish()
 
+def _observe(cp, valid, target, actual, evidence, reason, **fields):
+    detail = dict(target_id=target, actual=actual, evidence_ids=evidence)
+    if valid:
+        cp.observe("PASS", **detail, **fields)
+    else:
+        cp.observe("FAIL", reason=reason, **detail, **fields)
+
+
+def run(ctx):
     observations = {'declarations': [], 'files': [], 'excluded': [], 'discovery_errors': [], 'blocked': [], 'scope': 'Declared local files and archive members from the advertised JsonSchemas collection'}
-    errors = observations['discovery_errors']
-    flow.begin_step(1)
-    try:
-        host = _url(flow.ctx.route_origin('bmc_redfish'), '')
-        origin = _origin(host)
-    except (ValueError, TypeError):
-        return flow.finish('Fail', 'Task BMC URL is missing or invalid', observations)
-    try:
-        import requests
-    except ImportError:
-        return flow.finish('Error', 'Required requests package is unavailable', observations)
-    flow.check('Task origin available', True, expected='HTTP(S) origin', actual=urlunsplit((urlsplit(host).scheme, urlsplit(host).netloc, '', '', '')))
+    step = ctx.step(1)
+    step.start()
+    host = _url(ctx.route_origin("bmc_redfish"), "")
+    origin = _origin(host)
+    _check(step, "task_origin_available", True, host, "Invalid origin.")
+    step.outcome("Success", actual=host)
+    step.finish()
+
+    step = ctx.step(2)
+    step.start()
+    evidence_ids = []
+    unavailable = []
+
+    def session(uri, **options):
+        response = step.redfish.get(uri, **options)
+        evidence_ids.extend(response.evidence_ids)
+        if response.error is not None or not response.complete:
+            reason = f"Incomplete HTTP response for {uri}"
+            unavailable.append(reason)
+            raise CaseFailure(reason)
+        return response
+
+    errors = observations["discovery_errors"]
     cache = {}
     files = {}
     pages = set()
@@ -398,161 +365,233 @@ def _evaluate(flow):
     def issue(uri, reason):
         item = {'uri': uri, 'reason': reason}
         errors.append(item)
-        flow.check('Discovery evidence available', False, expected='Readable complete local schema declaration', actual=item)
-    flow.begin_step(2)
+
+
+    def fetch(uri, accept='application/json'):
+        return _fetch(session, uri, accept, origin, cache)
+
+    def document(uri):
+        final, response = fetch(uri)
+        return (final, _json(response.text))
+    root = _url('/redfish/v1/', host)
+    queue = deque()
+    scheduled = set()
     try:
-        session = flow.get
-
-        def fetch(uri, accept='application/json'):
-            try:
-                return _fetch(session, uri, accept, origin, cache)
-            except requests.RequestException as error:
-                raise CaseFailure('HTTP request could not complete (' + type(error).__name__ + ')') from None
-
-        def document(uri):
-            final, response = fetch(uri)
-            return (final, _json(response.text))
-        root = _url('/redfish/v1/', host)
-        queue = deque()
-        scheduled = set()
+        final, body = document(root)
+        if not isinstance(body.get('@odata.type'), str) or not re.fullmatch('#ServiceRoot(?:\\.v[0-9]+_[0-9]+_[0-9]+)?\\.ServiceRoot', body['@odata.type']):
+            raise CaseFailure('Starting endpoint does not identify ServiceRoot')
+        link = body.get('JsonSchemas')
+        if not isinstance(link, dict):
+            raise CaseFailure('ServiceRoot did not advertise a JsonSchemas collection; no URL was guessed')
+        uri = _local(link.get('@odata.id'), final, origin)
+        queue.append((uri, 'page'))
+        scheduled.add((uri, 'page'))
+    except (CaseFailure, ValueError, TypeError) as error:
+        issue(root, str(error))
+    while queue:
+        uri, role = queue.popleft()
         try:
-            final, body = document(root)
-            if not isinstance(body.get('@odata.type'), str) or not re.fullmatch('#ServiceRoot(?:\\.v[0-9]+_[0-9]+_[0-9]+)?\\.ServiceRoot', body['@odata.type']):
-                raise CaseFailure('Starting endpoint does not identify ServiceRoot')
-            link = body.get('JsonSchemas')
-            if not isinstance(link, dict):
-                raise CaseFailure('ServiceRoot did not advertise a JsonSchemas collection; no URL was guessed')
-            uri = _local(link.get('@odata.id'), final, origin)
-            queue.append((uri, 'page'))
-            scheduled.add((uri, 'page'))
-        except (CaseFailure, ValueError, TypeError) as error:
-            issue(root, str(error))
-        while queue:
-            uri, role = queue.popleft()
-            try:
-                final, body = document(uri)
-                aliases[uri] = final
-                visited = pages if role == 'page' else descriptors
-                if final in visited:
+            final, body = document(uri)
+            aliases[uri] = final
+            visited = pages if role == 'page' else descriptors
+            if final in visited:
+                continue
+            visited.add(final)
+            if role == 'page':
+                members = body.get('Members')
+                if not isinstance(members, list):
+                    raise CaseFailure('JsonSchemas collection page has no Members array')
+                for index, member in enumerate(members):
+                    try:
+                        if not isinstance(member, dict):
+                            raise ValueError('Member is not an object')
+                        target = _local(member.get('@odata.id'), final, origin)
+                        if (target, 'descriptor') not in scheduled:
+                            scheduled.add((target, 'descriptor'))
+                            queue.append((target, 'descriptor'))
+                    except (ValueError, TypeError) as error:
+                        issue(final, f'Invalid member {index}: {error}')
+                for key in ('Members@odata.nextLink', '@odata.nextLink'):
+                    if key in body:
+                        target = _local(body[key], final, origin)
+                        edges.add((final, target))
+                        if (target, 'page') not in scheduled:
+                            scheduled.add((target, 'page'))
+                            queue.append((target, 'page'))
+                continue
+            locations = body.get('Location')
+            if not isinstance(locations, list):
+                raise CaseFailure('Schema descriptor has no Location array')
+            for index, location in enumerate(locations):
+                field = f'Location/{index}'
+                if not isinstance(location, dict):
+                    issue(final, field + ' is not an object')
                     continue
-                visited.add(final)
-                if role == 'page':
-                    members = body.get('Members')
-                    if not isinstance(members, list):
-                        raise CaseFailure('JsonSchemas collection page has no Members array')
-                    for index, member in enumerate(members):
-                        try:
-                            if not isinstance(member, dict):
-                                raise ValueError('Member is not an object')
-                            target = _local(member.get('@odata.id'), final, origin)
-                            if (target, 'descriptor') not in scheduled:
-                                scheduled.add((target, 'descriptor'))
-                                queue.append((target, 'descriptor'))
-                        except (ValueError, TypeError) as error:
-                            issue(final, f'Invalid member {index}: {error}')
-                    for key in ('Members@odata.nextLink', '@odata.nextLink'):
-                        if key in body:
-                            target = _local(body[key], final, origin)
-                            edges.add((final, target))
-                            if (target, 'page') not in scheduled:
-                                scheduled.add((target, 'page'))
-                                queue.append((target, 'page'))
-                    continue
-                locations = body.get('Location')
-                if not isinstance(locations, list):
-                    raise CaseFailure('Schema descriptor has no Location array')
-                for index, location in enumerate(locations):
-                    field = f'Location/{index}'
-                    if not isinstance(location, dict):
-                        issue(final, field + ' is not an object')
+                if 'PublicationUri' in location:
+                    observations['excluded'].append({'source': final, 'field': field + '/PublicationUri', 'uri': location['PublicationUri'], 'reason': 'Publication location is not a declared local file'})
+                if not any((key in location for key in ('Uri', 'ArchiveUri', 'PublicationUri'))):
+                    issue(final, field + ': no recognizable file location')
+                for key in ('Uri', 'ArchiveUri'):
+                    if key not in location:
                         continue
-                    if 'PublicationUri' in location:
-                        observations['excluded'].append({'source': final, 'field': field + '/PublicationUri', 'uri': location['PublicationUri'], 'reason': 'Publication location is not a declared local file'})
-                    if not any((key in location for key in ('Uri', 'ArchiveUri', 'PublicationUri'))):
-                        issue(final, field + ': no recognizable file location')
-                    for key in ('Uri', 'ArchiveUri'):
-                        if key not in location:
-                            continue
-                        member = location.get('ArchiveFile') if key == 'ArchiveUri' else None
-                        raw = location[key]
-                        declaration = {'source': final, 'field': field + '/' + key, 'uri': raw}
-                        observations['declarations'].append(declaration)
-                        try:
-                            target = _local(raw, final, origin)
-                            if key == 'ArchiveUri':
-                                if not isinstance(member, str) or not member.strip():
-                                    raise ValueError('ArchiveUri needs an ArchiveFile member name')
-                                declaration['archive_file'] = member
-                            filename = member if member is not None else urlsplit(target).path
-                            kind = filename.rsplit('.', 1)[-1].lower()
-                            if kind not in ('json', 'xml'):
-                                raise ValueError('Unsupported declared schema filename')
-                        except (ValueError, TypeError) as error:
-                            issue(final, field + ': ' + str(error))
-                            continue
-                        declaration.update(resolved_uri=target, kind=kind)
-                        files.setdefault((target, member), kind)
-            except (CaseFailure, ValueError, TypeError) as error:
-                issue(uri, str(error))
-        if _has_page_cycle({(aliases.get(a, a), aliases.get(b, b)) for a, b in edges}):
-            issue(root, 'JsonSchemas pagination cycle detected')
-        flow.check('Declared local files found', bool(files), expected='At least one supported individual local schema file', actual={'count': len(files), 'declarations': observations['declarations']})
-        flow.check('Discovery complete', not errors, expected='No unread declarations or pages', actual=errors)
-        flow.begin_step(3)
-        for (uri, member), kind in files.items():
-            flow.begin_step(3)
-            result = {'uri': uri, 'kind': kind, 'acquired': False, 'recognized': False}
-            accept = 'application/json' if kind == 'json' else 'application/xml'
-            try:
-                final, response = fetch(uri, ARCHIVE_ACCEPT if member is not None else accept)
-                result.update(final_uri=final, acquired=True)
-                flow.check('Declared file acquisition', True, expected=200, actual={'uri': uri, 'final_uri': final, 'status': 200})
-                flow.begin_step(4)
-                if member is not None:
-                    result['archive_file'] = member
-                    response = _archive_member(response, final, member, kind)
-                result.update(_recognize(response, kind))
-                result['recognized'] = True
-            except ArchiveUnsupported as error:
-                result['blocked'] = True
-                result['reason'] = str(error)
-                observations['blocked'].append(result)
-            except CaseFailure as error:
-                result['reason'] = str(error)
+                    member = location.get('ArchiveFile') if key == 'ArchiveUri' else None
+                    raw = location[key]
+                    declaration = {'source': final, 'field': field + '/' + key, 'uri': raw}
+                    observations['declarations'].append(declaration)
+                    try:
+                        target = _local(raw, final, origin)
+                        if key == 'ArchiveUri':
+                            if not isinstance(member, str) or not member.strip():
+                                raise ValueError('ArchiveUri needs an ArchiveFile member name')
+                            declaration['archive_file'] = member
+                        filename = member if member is not None else urlsplit(target).path
+                        kind = filename.rsplit('.', 1)[-1].lower()
+                        if kind not in ('json', 'xml'):
+                            raise ValueError('Unsupported declared schema filename')
+                    except (ValueError, TypeError) as error:
+                        issue(final, field + ': ' + str(error))
+                        continue
+                    declaration.update(resolved_uri=target, kind=kind)
+                    files.setdefault((target, member), kind)
+        except (CaseFailure, ValueError, TypeError) as error:
+            issue(uri, str(error))
+    if _has_page_cycle({(aliases.get(a, a), aliases.get(b, b)) for a, b in edges}):
+        issue(root, 'JsonSchemas pagination cycle detected')
+    if not files and unavailable:
+        step.checkpoint("declared_local_files_found").not_executed(unavailable[0])
+    else:
+        _check(step, "declared_local_files_found", bool(files), len(files), "No supported declarations.", evidence_ids)
+    coverage = step.checkpoint("discovery_complete")
+    if unavailable:
+        coverage.not_executed(unavailable[0])
+        ctx.block(unavailable[0])
+        step.outcome("Failure", reason=unavailable[0], note="The traversal scope is incomplete.")
+    else:
+        _check(step, "discovery_complete", not errors,
+               {"unread": errors, "excluded": observations["excluded"]},
+               errors[0]["reason"] if errors else "Incomplete traversal.", evidence_ids)
+        step.outcome("Success", actual={"issues": len(errors)})
+    step.finish()
+    if not files:
+        ctx.not_executed_remaining("No supported file to retrieve.")
+        return observations
+
+    step = ctx.step(3)
+    step.start()
+    acquisition = step.checkpoint("declared_file_acquisition")
+    acquisition.start()
+    acquired = []
+    for (uri, member), kind in files.items():
+        target = uri + ("#" + member if member else "")
+        result = {"uri": uri, "kind": kind, "acquired": False, "recognized": False}
+        observations["files"].append(result)
+        accept = "application/json" if kind == "json" else "application/xml"
+        before = len(unavailable)
+        try:
+            final, response = fetch(uri, ARCHIVE_ACCEPT if member is not None else accept)
+        except CaseFailure as error:
+            result["reason"] = str(error)
+            if len(unavailable) == before:
                 failures.append(result)
-                if not result['acquired']:
-                    flow.check('Declared file acquisition', False, expected=200, actual=result.copy())
-            flow.begin_step(4)
-            flow.check('Schema document recognition', result['recognized'], judgement='Skip' if not result['acquired'] or result.get('blocked') else None, reason=result.get('reason'), expected='Recognized JSON Schema or CSDL XML minimum structure', actual=result.copy())
-            if result['recognized'] and kind == 'json':
-                preferred = 'http://redfish.dmtf.org/schemas/v1/redfish-schema-v1.json'
-                actual = result['dialect']
-                schema_source = f'{uri} member {member!r}' if member is not None else uri
-                note = None if actual == preferred else f'{schema_source} declares $schema={actual!r}. DSP0266 v1.25.0 section 11.2.4 Table 29 recommends {preferred}. The document passed the supported JSON recognition checks; the dialect difference is accepted.'
-                flow.check('Recommended JSON schema dialect', True, expected=preferred, actual={'uri': uri, 'archive_file': member, 'dialect': actual}, note=note)
-            observations['files'].append(result)
-        flow.begin_step(4)
-        flow.check('All declared files verified', bool(files) and (not failures) and (not observations['blocked']), expected='At least one file; every supported declared file acquired and recognized', actual={'files': len(files), 'failures': len(failures)}, judgement='Skip' if observations['blocked'] and (not failures) else None, reason='Unsupported archive prevented complete verification' if observations['blocked'] and (not failures) else None)
-        flow.begin_step(5)
-        recommended = []
-        for result in observations['files']:
-            result['recommended_entry'] = result['recognized'] and 'archive_file' not in result and (_recommended(result['uri']) or _recommended(result['final_uri']))
-            if result['recommended_entry']:
-                recommended.append(result['uri'])
-        observations['recommended_entries'] = recommended
-        observations['discovery_complete'] = not errors
-        note = 'No verified advertised /redfish/v1/Schemas/<SchemaFile> entry was found. DSP0266 1.25.0 section 6.7 Table 4 marks this entry Required=No (should support). The recommendation check is accepted as C-PASS; other declared local locations are evaluated independently. This does not prove that the /Schemas/ entry is absent.' if not recommended else None
-        flow.check('Recommended /Schemas/ endpoint assessment', True, expected='At least one verified advertised entry at /redfish/v1/Schemas/<SchemaFile>', actual={'entries': recommended, 'recommendation_met': bool(recommended)}, note=note)
-        flow.check('Complete local file verification', not errors and bool(files) and (not failures) and (not observations['blocked']), expected='Complete discovery and all declared local files verified', actual={'discovery_errors': errors, 'files': observations['files']}, judgement='Skip' if observations['blocked'] and (not errors) and (not failures) else None, reason='Unsupported archive prevented complete verification' if observations['blocked'] and (not errors) and (not failures) else None)
-    except Exception as error:
-        return flow.finish('Error', 'Unexpected program error (' + type(error).__name__ + ')', observations)
-    if observations['blocked'] and (not errors) and (not failures):
-        return flow.finish('Block', observations['blocked'][0]['reason'], observations)
-    passed = not errors and bool(files) and (not failures) and (not observations['blocked'])
-    reason = 'All discovered local schema files verified; recommendation recorded separately' if passed else f'Discovery issues: {len(errors)}; file failures: {len(failures)}; verified recommended entries: {len(recommended)} (informational only).'
-    return flow.finish('Pass' if passed else 'Fail', reason, observations)
+                _observe(acquisition, False, target, result.copy(), evidence_ids[-1:], str(error))
+            continue
+        result.update(final_uri=final, acquired=True)
+        _observe(acquisition, True, target, {"uri": uri, "final_uri": final, "status": 200},
+                 response.evidence_ids, "File retrieval failed.")
+        acquired.append((result, member, response, target))
+    if len(acquired) + len(failures) == len(files):
+        acquisition.finish()
+        step.outcome("Success", actual={"acquired": len(acquired)})
+    else:
+        reason = unavailable[-1]
+        ctx.block(reason)
+        if acquired or failures:
+            acquisition.incomplete(reason)
+        else:
+            acquisition.not_executed(reason)
+        step.outcome("Failure", reason=reason, note="Some declared files could not be assessed.")
+    step.finish()
 
+    step = ctx.step(4)
+    step.start()
+    recognition = step.checkpoint("schema_document_recognition")
+    dialect = step.checkpoint("recommended_json_schema_dialect")
+    recognition.start()
+    dialect.start()
+    json_count = 0
+    preferred = "http://redfish.dmtf.org/schemas/v1/redfish-schema-v1.json"
+    for result, member, response, target in acquired:
+        kind = result["kind"]
+        ids = response.evidence_ids
+        try:
+            if member is not None:
+                result["archive_file"] = member
+                response = _archive_member(response, result["final_uri"], member, kind)
+            result.update(_recognize(response, kind))
+            result["recognized"] = True
+        except ArchiveUnsupported as error:
+            result.update(blocked=True, reason=str(error))
+            observations["blocked"].append(result)
+            ctx.block(str(error))
+            continue
+        except CaseFailure as error:
+            result["reason"] = str(error)
+            failures.append(result)
+        _observe(recognition, result["recognized"], target, result.copy(), ids,
+                 result.get("reason", "Unrecognized schema document."))
+        if result["recognized"] and kind == "json":
+            json_count += 1
+            actual = result["dialect"]
+            fields = dict(target_id=target, actual=actual, expected=preferred, evidence_ids=ids)
+            if actual == preferred:
+                dialect.observe("PASS", **fields)
+            else:
+                dialect.observe("C-PASS", note=f"{target} uses {actual}. Document recognition passed despite the nonpreferred dialect.", **fields)
+    blocked = observations["blocked"]
+    if len(acquired) == len(blocked):
+        recognition.not_executed("No supported document available.")
+    elif blocked or len(acquired) < len(files):
+        recognition.incomplete("Some documents were unavailable.")
+    else:
+        recognition.finish()
+    if json_count:
+        dialect.finish()
+    else:
+        dialect.skip("No recognized JSON schema to assess.")
+    if (blocked or unavailable) and not failures:
+        step.checkpoint("all_declared_files_verified").not_executed("File verification was blocked.")
+    else:
+        _check(step, "all_declared_files_verified", not failures, {"files": len(files), "failures": len(failures)},
+               "At least one declared file failed verification.", evidence_ids)
+    if blocked:
+        step.outcome("Failure", reason=blocked[0]["reason"], note="The archive format prevents full verification.")
+    else:
+        step.outcome("Success")
+    step.finish()
 
-def run(ctx):
-    with ExitStack() as stack:
-        return _evaluate(_Steps(ctx, stack))
+    step = ctx.step(5)
+    step.start()
+    recommended = []
+    for result in observations['files']:
+        result['recommended_entry'] = result['recognized'] and 'archive_file' not in result and (_recommended(result['uri']) or _recommended(result['final_uri']))
+        if result['recommended_entry']:
+            recommended.append(result['uri'])
+    observations['recommended_entries'] = recommended
+    observations['discovery_complete'] = not errors
+    note = 'No verified advertised /redfish/v1/Schemas/<SchemaFile> entry was found. DSP0266 1.25.0 section 6.7 Table 4 marks this entry Required=No (should support). The recommendation check is accepted as C-PASS; other declared local locations are evaluated independently. This does not prove that the /Schemas/ entry is absent.' if not recommended else None
+    assessment = step.checkpoint("recommended_schemas_endpoint_assessment")
+    assessment.start()
+    if recommended:
+        assessment.observe("PASS", actual=recommended, evidence_ids=evidence_ids)
+    else:
+        assessment.observe("C-PASS", actual=[], note=note, evidence_ids=evidence_ids)
+    assessment.finish()
+    if (blocked or unavailable) and not failures:
+        step.checkpoint("complete_local_file_verification").not_executed("Verification was blocked.")
+    else:
+        _check(step, "complete_local_file_verification", not errors and not failures,
+               {"discovery_errors": errors, "files": observations["files"]},
+               "Discovery or file verification failed.", evidence_ids)
+    step.outcome("Success")
+    step.finish()
+    return observations

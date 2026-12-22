@@ -1,4 +1,5 @@
 import subprocess
+from case_events import mask, secrets
 from datetime import datetime
 from taipei_time import TAIPEI, format_timestamp
 
@@ -10,9 +11,8 @@ class IpmiResponse:
         self.stdout = stdout
         self.stderr = stderr
         self.returncode = returncode
-        self.status = returncode
-        self.data = data or []
-        self.completion_code = 0x00 if returncode == 0 else None
+        self.data = data
+        self.completion_code = None
         self.dict = {
             "stdout": stdout, 
             "stderr": stderr, 
@@ -46,205 +46,37 @@ class WebLoggingRedfishClient:
         return self._console_client
 
     def run_ipmitool(self, command_args, interface_options=None, ipmitool_args=None, **kwargs):
-        """實作非 raw 的 ipmitool 執行代理，供步驟呼叫"""
-        if ipmitool_args is None and interface_options:
-            ipmitool_args = interface_options.get("ipmitool_args", [])
-        if ipmitool_args is None:
-            ipmitool_args = []
-            
-        interface_type = interface_options.get("type", "iol") if interface_options else "iol"
-        
-        # 決定是否走 Console Server 遠端執行
-        use_remote = False
-        if self._environment.get("console_server", {}).get("host") and interface_type in ("kcs", "serial"):
-            use_remote = True
-
-        cmd = ["ipmitool"] + ipmitool_args + command_args
-        cmd_str = " ".join(cmd)
-
-        if use_remote:
-            print(f"  [Console][IPMI] Executing remote command: {cmd_str}")
-            if self._api_f:
-                now_str = format_timestamp(datetime.now(TAIPEI))
-                self._api_f.write(f"{now_str} - DEBUG - [IPMI  ] [Console] {cmd_str}\n")
-                self._api_f.flush()
-            if self._mq is not None:
-                now_str = format_timestamp(datetime.now(TAIPEI))
-                header_line = f"{now_str} - DEBUG - [IPMI  ] [Console] {cmd_str}"
-                self._mq.put({"type": "api_body", "text": header_line})
-
-            try:
-                console = self._get_console_client()
-                if console:
-                    if interface_type == "kcs":
-                        remote_cmd = " ".join(["ipmitool"] + command_args)
-                    else:
-                        remote_cmd = " ".join(["ipmitool"] + ipmitool_args + command_args)
-                        
-                    stdout_str = console.exec_command(remote_cmd)
-                    return {
-                        "stdout": stdout_str,
-                        "stderr": "",
-                        "returncode": 0
-                    }
-            except Exception as e:
-                print(f"         Remote IPMI execution failed: {e}")
-                if self._api_f:
-                    self._api_f.write(f"  Remote IPMI execution failed, error: {e}\n\n")
-                    self._api_f.flush()
-                if self._mq is not None:
-                    self._mq.put({"type": "api_body", "text": f"  Remote IPMI execution failed, error: {e}"})
-                return {
-                    "stdout": "",
-                    "stderr": str(e),
-                    "returncode": 1
-                }
-        else:
-            print(f"  [IPMI] Executing local command: {cmd_str}")
-            if self._api_f:
-                now_str = format_timestamp(datetime.now(TAIPEI))
-                self._api_f.write(f"{now_str} - DEBUG - [IPMI  ] {cmd_str}\n")
-                self._api_f.flush()
-            if self._mq is not None:
-                now_str = format_timestamp(datetime.now(TAIPEI))
-                header_line = f"{now_str} - DEBUG - [IPMI  ] {cmd_str}"
-                self._mq.put({"type": "api_body", "text": header_line})
-
-            try:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-                return {
-                    "stdout": res.stdout,
-                    "stderr": res.stderr,
-                    "returncode": res.returncode
-                }
-            except Exception as e:
-                print(f"         Local IPMI execution failed: {e}")
-                if self._api_f:
-                    self._api_f.write(f"  Local IPMI execution failed, error: {e}\n\n")
-                    self._api_f.flush()
-                if self._mq is not None:
-                    self._mq.put({"type": "api_body", "text": f"  Local IPMI execution failed, error: {e}"})
-                return {
-                    "stdout": "",
-                    "stderr": str(e),
-                    "returncode": 1
-                }
+        """Legacy client entry. Keep console text distinct from a process exit code."""
+        import shlex
+        from case_transport import IPMI, ipmi_fields, failure
+        args = interface_options or {}
+        flags = ipmitool_args if ipmitool_args is not None else args.get('ipmitool_args', [])
+        remote = self._environment.get('console_server', {}).get('host') and args.get('type') in ('kcs','serial')
+        cmd = ['ipmitool', *([] if remote and args.get('type') == 'kcs' else flags), *command_args]
+        result = IPMI(evidence_ids=[], combined=bool(remote))
+        try:
+            if remote:
+                result.stdout = self._get_console_client().exec_command(shlex.join(cmd))
+            else:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+                result.stdout, result.stderr, result.returncode = proc.stdout, proc.stderr, proc.returncode
+        except (OSError, subprocess.TimeoutExpired, EOFError) as exc:
+            result.error = failure(exc, 'command')
+        ipmi_fields(result, command_args[0] == 'raw')
+        self._log('IPMI', shlex.join(cmd), result.returncode, vars(result) | {
+            'error': vars(result.error) if result.error else None})
+        return vars(result)
 
     def raw(self, netfn, command, data=None, interface_options=None, ipmitool_args=None, **kwargs):
-        """實作 IPMI raw 指令的代理，供積木呼叫 ipmitool"""
-        if data is None:
-            data = []
-        
-        if ipmitool_args is None and interface_options:
-            ipmitool_args = interface_options.get("ipmitool_args", [])
-        if ipmitool_args is None:
-            ipmitool_args = []
-
-        interface_type = interface_options.get("type", "iol") if interface_options else "iol"
-        
-        # 決定是否走 Console Server 遠端執行
-        use_remote = False
-        if self._environment.get("console_server", {}).get("host") and interface_type in ("kcs", "serial"):
-            use_remote = True
-
-        raw_args = ["raw", f"0x{netfn:02X}", f"0x{command:02X}"] + [f"0x{b:02X}" for b in data]
-        cmd = ["ipmitool"] + ipmitool_args + raw_args
-        cmd_str = " ".join(cmd)
-
-        if use_remote:
-            print(f"  [Console][IPMI] Executing remote command: {cmd_str}")
-            if self._api_f:
-                now_str = format_timestamp(datetime.now(TAIPEI))
-                self._api_f.write(f"{now_str} - DEBUG - [IPMI  ] [Console] {cmd_str}\n")
-                self._api_f.flush()
-            if self._mq is not None:
-                now_str = format_timestamp(datetime.now(TAIPEI))
-                header_line = f"{now_str} - DEBUG - [IPMI  ] [Console] {cmd_str}"
-                self._mq.put({"type": "api_body", "text": header_line})
-
-            try:
-                console = self._get_console_client()
-                if console:
-                    if interface_type == "kcs":
-                        remote_cmd = " ".join(["ipmitool"] + raw_args)
-                    else:
-                        remote_cmd = " ".join(["ipmitool"] + ipmitool_args + raw_args)
-                        
-                    stdout_str = console.exec_command(remote_cmd)
-                    
-                    parsed_data = []
-                    if stdout_str:
-                        for token in stdout_str.strip().split():
-                            try:
-                                parsed_data.append(int(token, 16))
-                            except ValueError:
-                                pass
-                    print(f"         IPMI succeeded: {parsed_data}")
-                    if self._api_f:
-                        self._api_f.write(f"  IPMI succeeded, response: {parsed_data}\n\n")
-                        self._api_f.flush()
-                    if self._mq is not None:
-                        self._mq.put({"type": "api_body", "text": f"  IPMI succeeded, response: {parsed_data}"})
-                    return IpmiResponse(stdout_str, "", 0, parsed_data)
-            except Exception as e:
-                print(f"         Remote IPMI execution failed: {e}")
-                if self._api_f:
-                    self._api_f.write(f"  Remote IPMI execution failed, error: {e}\n\n")
-                    self._api_f.flush()
-                if self._mq is not None:
-                    self._mq.put({"type": "api_body", "text": f"  Remote IPMI execution failed, error: {e}"})
-                return IpmiResponse("", str(e), 1, [])
-        else:
-            print(f"  [API][IPMI  ] {cmd_str}")
-            if self._api_f:
-                now_str = format_timestamp(datetime.now(TAIPEI))
-                self._api_f.write(f"{now_str} - DEBUG - [IPMI  ] {cmd_str}\n")
-                self._api_f.flush()
-            if self._mq is not None:
-                now_str = format_timestamp(datetime.now(TAIPEI))
-                header_line = f"{now_str} - DEBUG - [IPMI  ] {cmd_str}"
-                self._mq.put({"type": "api_body", "text": header_line})
-
-            try:
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-                parsed_data = []
-                if res.stdout and res.returncode == 0:
-                    for token in res.stdout.strip().split():
-                        try:
-                            parsed_data.append(int(token, 16))
-                        except ValueError:
-                            pass
-                resp = IpmiResponse(res.stdout, res.stderr, res.returncode, parsed_data)
-                
-                # Log output
-                if res.returncode == 0:
-                    print(f"         IPMI succeeded: {parsed_data}")
-                    if self._api_f:
-                        self._api_f.write(f"  IPMI succeeded, response: {parsed_data}\n\n")
-                        self._api_f.flush()
-                    if self._mq is not None:
-                        self._mq.put({"type": "api_body", "text": f"  IPMI succeeded, response: {parsed_data}"})
-                else:
-                    print(f"         IPMI failed: {res.stderr.strip()}")
-                    if self._api_f:
-                        self._api_f.write(f"  IPMI failed, error: {res.stderr.strip()}\n\n")
-                        self._api_f.flush()
-                    if self._mq is not None:
-                        self._mq.put({"type": "api_body", "text": f"  IPMI failed, error: {res.stderr.strip()}"})
-                    
-                return resp
-            except Exception as e:
-                print(f"         IPMI exception: {e}")
-                if self._api_f:
-                    self._api_f.write(f"  IPMI exception: {e}\n\n")
-                    self._api_f.flush()
-                if self._mq is not None:
-                    self._mq.put({"type": "api_body", "text": f"  IPMI exception: {e}"})
-                return IpmiResponse("", str(e), -1)
+        from case_transport import IPMI
+        args = ['raw', *[f'0x{v:02X}' for v in (netfn, command, *(data or []))]]
+        return IPMI(**self.run_ipmitool(args, interface_options, ipmitool_args, **kwargs))
 
     def _log(self, method, uri, status, resp_dict=None):
+        private = secrets(self._environment)
+        uri, resp_dict = mask(uri, private), mask(resp_dict, private)
         now_str = format_timestamp(datetime.now(TAIPEI))
-        icon = "[OK]" if status and str(status).isdigit() and int(status) < 300 else "[!!]"
+        icon = ""
         
         # 摘要行：透過 stdout 到 SSE + Test log
         print(f"  [API][{method:<6}] {uri} -> {status} {icon}")

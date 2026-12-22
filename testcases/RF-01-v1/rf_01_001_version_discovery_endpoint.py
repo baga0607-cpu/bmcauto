@@ -1,6 +1,6 @@
 TEST_CASE = {
     "schema_version": 1,
-    "modified_at": "2026-12-21T14:58:27.605022+08:00",
+    "modified_at": "2026-12-22T10:11:16.112520+08:00",
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.6 (protocol/version discovery)",
@@ -16,7 +16,8 @@ TEST_CASE = {
             "route": "bmc_redfish",
             "checkpoints": {
                 "http_status": {
-                    "expected": "Verify that the final response status is HTTP 200."
+                    "expected": "Verify that the final response status is HTTP 200.",
+                    "target_required": False
                 }
             }
         },
@@ -25,10 +26,12 @@ TEST_CASE = {
             "step": "Parse the final response body as JSON.",
             "checkpoints": {
                 "json_parseable": {
-                    "expected": "Verify that the response body can be parsed as JSON."
+                    "expected": "Verify that the response body can be parsed as JSON.",
+                    "target_required": False
                 },
                 "top_level_object": {
-                    "expected": "Verify that the top-level JSON value is an object."
+                    "expected": "Verify that the top-level JSON value is an object.",
+                    "target_required": False
                 }
             }
         },
@@ -37,13 +40,16 @@ TEST_CASE = {
             "step": "Read the `v1` property from the JSON object.",
             "checkpoints": {
                 "v1_present": {
-                    "expected": "Verify that the `v1` property exists."
+                    "expected": "Verify that the `v1` property exists.",
+                    "target_required": False
                 },
                 "v1_string": {
-                    "expected": "Verify that the `v1` value is a string."
+                    "expected": "Verify that the `v1` value is a string.",
+                    "target_required": False
                 },
                 "v1_uri": {
-                    "expected": "Verify that the `v1` value equals `/redfish/v1/` exactly, including the trailing slash."
+                    "expected": "Verify that the `v1` value equals `/redfish/v1/` exactly, including the trailing slash.",
+                    "target_required": False
                 }
             }
         }
@@ -59,64 +65,90 @@ TEST_CASE = {
             "username": "task.bmc.username",
             "password": "task.bmc.password"
         }
-    }
+    },
+    "modify_from": "2026-12-21T14:58:27.605022+08:00",
+    "change_summary": [
+        "Use explicit Step outcomes, checkpoint completion and replayable evidence. Rerun to verify coverage."
+    ]
 }
 
 import json
-import math
-import re
-from urllib.parse import urljoin, urlsplit
+
+ENDPOINT = "/redfish"
 
 
-class CaseFailure(AssertionError):
-    """Non-program failure with an actionable reason."""
+def _check(step, key, valid, actual, reason, evidence=(), **fields):
+    cp = step.checkpoint(key)
+    cp.start()
+    if valid:
+        cp.observe("PASS", actual=actual, evidence_ids=evidence, **fields)
+    else:
+        cp.observe("FAIL", actual=actual, reason=reason, evidence_ids=evidence, **fields)
+    cp.finish()
 
 
 def run(ctx):
-    with ctx.step(1) as step:
-        response = step.redfish.get(ENDPOINT, redirects="same_origin", timeout=15)
-        status = response.status_code
-        step.operation_result(actual={"final_uri": getattr(response, "uri", ENDPOINT), "status": status})
-        step.checkpoint("http_status", judgement="PASS" if status == 200 else "FAIL",
-                        expected=200, actual=status)
+    step = ctx.step(1)
+    step.start()
+    response = step.redfish.get(ENDPOINT, redirects="same_origin", timeout=15,
+                                headers={"Accept": "application/json"})
+    status = response.status_code
+    evidence = response.evidence_ids
+    if status is None or (response.error and response.error.stage == "redirect"):
+        reason = (f"{response.error.kind} during {response.error.stage}."
+                  if response.error else "No HTTP status was received.")
+        step.checkpoint("http_status").not_executed(reason)
+        step.outcome("Failure", reason=reason, note="The final response cannot be evaluated.")
+        ctx.block(reason)
+        step.finish()
+        ctx.not_executed_remaining(reason)
+        return
+    step.outcome("Success", actual={"final_uri": response.uri, "status": status})
+    _check(step, "http_status", status == 200, status, "Expected HTTP 200.", evidence, expected=200)
+    step.finish()
     if status != 200:
-        for number in range(2, 4):
-            ctx.skip_step(number, "Not executed", f"Expected HTTP 200, received {status}.")
+        ctx.not_executed_remaining(f"Expected HTTP 200, received {status}.")
         return
-    with ctx.step(2) as step:
-        try:
-            body = json.loads(response.text)
-        except ValueError:
-            reason = "Response body cannot be parsed as JSON."
-            step.operation_result(failure=reason)
-            step.checkpoint("json_parseable", judgement="FAIL", actual="Parse failed", reason=reason)
-            step.checkpoint("top_level_object", judgement="Not executed", reason=reason)
-            for number in range(3, 4):
-                ctx.skip_step(number, "Not executed", reason)
-            return
-        step.operation_result(actual={"top_level_type": type(body).__name__})
-        step.checkpoint("json_parseable", judgement="PASS", actual="Parsed")
-        step.checkpoint("top_level_object", judgement="PASS" if isinstance(body, dict) else "FAIL",
-                        expected="JSON object", actual=type(body).__name__)
+    if response.error is not None or not response.complete:
+        reason = "Incomplete response body. Document checks require a complete response."
+        ctx.block(reason)
+        ctx.not_executed_remaining(reason)
+        return
+
+    step = ctx.step(2)
+    step.start()
+    try:
+        body = response.json()
+    except ValueError:
+        reason = "Response body cannot be parsed as JSON."
+        step.outcome("Failure", reason=reason, note="Cannot inspect the document object or its properties.")
+        _check(step, "json_parseable", False, "Parse failed", reason, evidence)
+        step.checkpoint("top_level_object").not_executed(reason)
+        step.finish()
+        ctx.not_executed_remaining(reason)
+        return
+    step.outcome("Success", actual={"top_level_type": type(body).__name__})
+    _check(step, "json_parseable", True, "Parsed", "Invalid JSON.", evidence)
+    _check(step, "top_level_object", isinstance(body, dict), type(body).__name__,
+           "Expected a JSON object.", evidence, expected="JSON object")
+    step.finish()
     if not isinstance(body, dict):
-        for number in range(3, 4):
-            ctx.skip_step(number, "Not executed", "Expected a JSON object.")
+        ctx.not_executed_remaining("Expected a JSON object.")
         return
 
-    with ctx.step(3) as step:
-        present = "v1" in body
-        value = body.get("v1")
-        step.checkpoint("v1_present", judgement="PASS" if present else "FAIL", actual=present)
-        if present:
-            step.checkpoint("v1_string", judgement="PASS" if isinstance(value, str) else "FAIL",
-                            actual=type(value).__name__)
-        else:
-            step.checkpoint("v1_string", judgement="Not executed", reason="The v1 property is missing.")
-        if isinstance(value, str):
-            step.checkpoint("v1_uri", judgement="PASS" if value == "/redfish/v1/" else "FAIL",
-                            expected="/redfish/v1/", actual=value)
-        else:
-            step.checkpoint("v1_uri", judgement="Not executed", reason="No v1 string is available.")
-
-
-ENDPOINT = "/redfish"
+    step = ctx.step(3)
+    step.start()
+    present = "v1" in body
+    value = body.get("v1")
+    _check(step, "v1_present", present, present, "The v1 property is missing.", evidence)
+    if present:
+        _check(step, "v1_string", isinstance(value, str), type(value).__name__, "Expected a string.", evidence)
+    else:
+        step.checkpoint("v1_string").not_executed("The v1 property is missing.")
+    if isinstance(value, str):
+        _check(step, "v1_uri", value == "/redfish/v1/", value, "Expected /redfish/v1/.", evidence,
+               expected="/redfish/v1/")
+    else:
+        step.checkpoint("v1_uri").not_executed("No v1 string is available.")
+    step.outcome("Success")
+    step.finish()

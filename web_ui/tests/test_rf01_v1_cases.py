@@ -60,15 +60,12 @@ class AuthorCaseTest(unittest.TestCase):
 
         with patch.object(socket.socket, "connect", side_effect=AssertionError("Network disabled")), \
              patch.object(requests.Session, "get", get):
-            try:
-                run_module(SimpleNamespace(**case), None, context, ([], persist))
-            except case["CaseFailure"]:
-                self.assertEqual(expected, "Fail")
+            run_module(SimpleNamespace(**case), None, context, ([], persist))
         self.assertNotIn("execute", case)
         self.assertEqual(definition["schema_version"], 1)
-        self.assertTrue(any(e["type"] == "checkpoint" for e in events))
+        self.assertTrue(any(e["type"] == "observation" for e in events))
         result = context["case_result"]
-        self.assertEqual(result["status"], expected, result["reason"])
+        self.assertEqual(result["status"].upper(), expected.upper(), result["reason"])
         self.assertEqual({key for item in definition["test_method"] for key in item.get("checkpoints", {})},
                          {r["checkpoint_id"] for r in result["method_results"] if r["type"] == "Checkpoint"})
         return result

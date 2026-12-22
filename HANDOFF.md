@@ -1,5 +1,9 @@
 # BMCAgent 最新交接
 
+2026-12-22 [M7 · v0.66 正式版](docs/status/2026-12-22-step-checkpoint-m7.md)。已完成 M4 的環境維持原資料。RF-01-012 待韌體修正，雙實機並行暫緩。
+
+2026-12-22 [M5 · v0.66-rc.1 候選版](docs/status/2026-12-22-step-checkpoint-m5.md)。本機候選版已整合 Step、Checkpoint、執行安全與回歸修正。未發佈至遠端，實機驗收等待確認。
+
 2026-12-21 [接續討論 Step 與 Checkpoint 的管理權責](docs/status/2026-12-21-step-checkpoint-handoff.md)。本機 v0.62 已切換至 `run(ctx)`。RF-01-012 已重現 Resume 後漏掉 FAIL 的問題，尚未修正。下一輪先討論權責分工，待確認後再實作。
 
 2026-12-18 [接續 Execution UI，再修正 DUT Config](docs/status/2026-12-18-execution-ui-and-dut-config.md)。v0.51 至 v0.57 平台基準為 [dd58897](https://github.com/baga0607-cpu/bmcauto/commit/dd588979598d015f59cc8efe3a4043a8b2541fdb)。下一輪先看全寬進度列、Task 狀態與單一 Case 報告。Console Server 優先與 KCS 順序仍待確認。

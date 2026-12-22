@@ -1,9 +1,93 @@
 [
   {
-    "id": "cdc7972d-d21e-431c-86e0-707ce7d657c5",
+    "id": "6081859e-a574-4157-80b1-d89bedf32bec",
     "name": "RF-01-001 Version Discovery Endpoint",
-    "source_version": "2026-10-14T09:06:15.380778+00:00",
-    "file": "RF-01-001_Version_Discovery_Endpoint__cdc7972d-d21e-431c-86e0-707ce7d657c5.py",
-    "sha256": "80cdd53d6820f46ace557bc7fa7f53aea1d060f8a393bb6d843c7249e5ed3a21"
+    "source_version": "2026-12-22T02:11:16.112520+00:00",
+    "file": "RF-01-001_Version_Discovery_Endpoint__6081859e-a574-4157-80b1-d89bedf32bec.py",
+    "sha256": "ecd2586b08dca8395c700b28f84a195ccd56af2de54d74f650336a1047f0122e"
+  },
+  {
+    "id": "d01e81aa-eb9b-478b-92f7-ef8d2ed38359",
+    "name": "RF-01-002 Service Root Endpoint",
+    "source_version": "2026-12-22T02:11:16.122551+00:00",
+    "file": "RF-01-002_Service_Root_Endpoint__d01e81aa-eb9b-478b-92f7-ef8d2ed38359.py",
+    "sha256": "15326c7b7450358f74d9a18b5f9216a0e21ebd442e8186a53cd9a1736afacbee"
+  },
+  {
+    "id": "cc8b9ccc-46f7-4108-b9f3-9cc944c9554b",
+    "name": "RF-01-003 OData Service Document Endpoint",
+    "source_version": "2026-12-22T02:11:16.135835+00:00",
+    "file": "RF-01-003_OData_Service_Document_Endpoint__cc8b9ccc-46f7-4108-b9f3-9cc944c9554b.py",
+    "sha256": "9cea718b8b7bc2a5771a9f78531e1a1310c0ea242ac1365a464176d58ce6e5f6"
+  },
+  {
+    "id": "03f97b92-02d1-4dc3-8d72-01ed82afbb50",
+    "name": "RF-01-004 Metadata Document Endpoint",
+    "source_version": "2026-12-22T02:11:16.150361+00:00",
+    "file": "RF-01-004_Metadata_Document_Endpoint__03f97b92-02d1-4dc3-8d72-01ed82afbb50.py",
+    "sha256": "f03e9780294feccd494f17358021bad60cbc21738a63341de45ccf1ac322bc3e"
+  },
+  {
+    "id": "b0fca32e-1cb8-4c42-bcc2-7d69f95c9399",
+    "name": "RF-01-005 Redfish Protocol Version",
+    "source_version": "2026-12-22T02:11:16.164517+00:00",
+    "file": "RF-01-005_Redfish_Protocol_Version__b0fca32e-1cb8-4c42-bcc2-7d69f95c9399.py",
+    "sha256": "4d1b9d48837112d747189b303e8d97608fe5f502a076b5f9e427261d5f30265c"
+  },
+  {
+    "id": "42b89a74-f64f-4118-940c-2fbc2bcdc404",
+    "name": "RF-01-006 Service Root URI Alias",
+    "source_version": "2026-12-22T02:11:16.177554+00:00",
+    "file": "RF-01-006_Service_Root_URI_Alias__42b89a74-f64f-4118-940c-2fbc2bcdc404.py",
+    "sha256": "7c8f2c6bc3915d23a5669f1a6b22cb99db09746623e1649a698a7b30f3ff0eaf"
+  },
+  {
+    "id": "0c74b6b0-508c-4c78-86d0-df6304b30297",
+    "name": "RF-01-007 Version Discovery URI Alias",
+    "source_version": "2026-12-22T02:11:16.189590+00:00",
+    "file": "RF-01-007_Version_Discovery_URI_Alias__0c74b6b0-508c-4c78-86d0-df6304b30297.py",
+    "sha256": "0a53315e75c98a160f52aa94ef7379dbd0969c045a7651bb4b6ca65e24152955"
+  },
+  {
+    "id": "0cdfc1d2-f324-4c0e-ad06-738641b6aaec",
+    "name": "RF-01-008 OpenAPI Document Endpoint",
+    "source_version": "2026-12-22T02:15:41.627003+00:00",
+    "file": "RF-01-008_OpenAPI_Document_Endpoint__0cdfc1d2-f324-4c0e-ad06-738641b6aaec.py",
+    "sha256": "b4b556f8eee23790aba2082952cc2dddf47b5df7645a1afe498fbd9996ace6fd"
+  },
+  {
+    "id": "e3884dbe-4068-43b6-ba5f-31aed395609f",
+    "name": "RF-01-009 Resource URI Uniqueness",
+    "source_version": "2026-12-22T02:32:50.628644+00:00",
+    "file": "RF-01-009_Resource_URI_Uniqueness__e3884dbe-4068-43b6-ba5f-31aed395609f.py",
+    "sha256": "fa8f3c0a9b2ccc046b663ea4d5d4daddce43a638c439966417ab71f563a9fc92"
+  },
+  {
+    "id": "1171ad7f-bca6-4544-be06-182cb9af5afa",
+    "name": "RF-01-010 URI Character and Encoding Rules",
+    "source_version": "2026-12-22T02:11:16.235386+00:00",
+    "file": "RF-01-010_URI_Character_and_Encoding_Rules__1171ad7f-bca6-4544-be06-182cb9af5afa.py",
+    "sha256": "91645520354281cdea13584809f604466880a49bc1252dfbabae75f5bc48c8e9"
+  },
+  {
+    "id": "82302c77-0202-4e72-bc17-266f97b0f9ad",
+    "name": "RF-01-011 URI Fragment References",
+    "source_version": "2026-12-22T02:11:16.254345+00:00",
+    "file": "RF-01-011_URI_Fragment_References__82302c77-0202-4e72-bc17-266f97b0f9ad.py",
+    "sha256": "e04fc5f641de5420c60e71db208b768613594a069c7a0c4485e903ec3f171048"
+  },
+  {
+    "id": "9b6ba761-4819-46cc-89e6-87e49404f4ac",
+    "name": "RF-01-012 Relative URI References",
+    "source_version": "2026-12-22T02:11:16.274514+00:00",
+    "file": "RF-01-012_Relative_URI_References__9b6ba761-4819-46cc-89e6-87e49404f4ac.py",
+    "sha256": "42ba2da3b9a9ee9301577954c4a160550bd2cf636d43f44e934cfae938d75fea"
+  },
+  {
+    "id": "b8ccc85f-dd51-4d41-9b92-ed5c7a080d5b",
+    "name": "RF-01-013 Local Schema File Endpoint",
+    "source_version": "2026-12-22T02:12:28.205342+00:00",
+    "file": "RF-01-013_Local_Schema_File_Endpoint__b8ccc85f-dd51-4d41-9b92-ed5c7a080d5b.py",
+    "sha256": "dd25dbc837127a0f1f520744b2222b9acb880a6d1faabfb196aa3f77964cd263"
   }
 ]

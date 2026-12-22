@@ -50,7 +50,8 @@ class RedfishRoute:
         self.origin = _origin(self.host)
         self._auth = (conf.get('username', ''), conf.get('password', ''))
         self._verify = conf.get('verify_ssl', False)
-        self._log = context['log']
+        self.read = lambda session, uri, **options: session.get(uri, **options)
+        self._log = context.get('log')
 
     @contextmanager
     def traversal(self, *, redirect_statuses, max_redirects, allow_target, inspect_hop):
@@ -79,7 +80,7 @@ class RedfishRoute:
                         chain.append(current)
                         headers = {'Accept': 'application/json'}
                         try:
-                            response = session.get(current, headers=headers, verify=self._verify,
+                            response = self.read(session, current, headers=headers, verify=self._verify,
                                                    timeout=15, allow_redirects=False)
                         except requests.RequestException as error:
                             raise ValueError(f'HTTP request could not complete ({type(error).__name__})') from error

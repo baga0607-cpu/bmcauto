@@ -32,7 +32,9 @@ class WorkbenchContractTest(fixtures.SingleCaseRepositoryTest):
         self.assertEqual(self.client.get('/api/plans/a/testcases/retired/preview').status_code,410)
         response=self.client.post('/api/tasks/task1/execution/start',json={'testcase_ids':['retired']})
         self.assertEqual(response.status_code,410)
-        self.assertEqual(self.client.get('/api/tasks/task1/summary').get_json()['testcases'][0]['log_text'],'Historical evidence')
+        self.assertNotIn('log_text',self.client.get('/api/tasks/task1/summary').get_json()['testcases'][0])
+        logs=self.client.get('/api/tasks/task1/testcases/retired/logs').get_json()
+        self.assertEqual(logs['log_text'],'Historical evidence')
         self.assertFalse(marker.exists())
 
     def test_operational_state_carries_selected_scope_for_reconnection(self):

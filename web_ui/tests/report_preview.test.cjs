@@ -56,7 +56,7 @@ const {chromium}=require(process.env.BMC_PLAYWRIGHT_MODULE||'playwright');
   }
   assert.equal(await frame.locator('details[open]').count(),1);
   assert.equal(await page.locator('.report-preview-frame').getAttribute('sandbox'),'allow-same-origin');
-  assert.match(await frame.locator('body').innerText(),conditional?/DUT returned HTTP 404/:/Actual: "?1\.20\.0/);
+  assert.match(await frame.locator('body').innerText(),conditional?/DUT returned HTTP 404/:/Records: .*"value": "1\.20\.0"/);
   assert.ok(!(await frame.locator('body').innerText()).includes('Test B'));
   if(conditional){
    assert.equal(await frame.locator('.status.c-pass').innerText(),'C-PASS');

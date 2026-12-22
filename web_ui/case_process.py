@@ -19,6 +19,7 @@ class WindowsJob:
             ('CreateJobObjectW', [wintypes.LPVOID, wintypes.LPCWSTR], wintypes.HANDLE),
             ('OpenJobObjectW', [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR], wintypes.HANDLE),
             ('AssignProcessToJobObject', [wintypes.HANDLE, wintypes.HANDLE], wintypes.BOOL),
+            ('SetInformationJobObject', [wintypes.HANDLE, wintypes.INT, wintypes.LPVOID, wintypes.DWORD], wintypes.BOOL),
             ('TerminateJobObject', [wintypes.HANDLE, wintypes.UINT], wintypes.BOOL),
             ('CloseHandle', [wintypes.HANDLE], wintypes.BOOL),
         ]:
@@ -28,6 +29,26 @@ class WindowsJob:
                        else self.api.OpenJobObjectW(1, False, name))
         if not self.handle:
             raise ctypes.WinError(ctypes.get_last_error())
+
+        if create:
+            # Also kill descendants if Flask itself disappears before the watcher runs.
+            class BasicLimits(ctypes.Structure):
+                _fields_ = [('user', ctypes.c_longlong), ('job', ctypes.c_longlong),
+                            ('flags', wintypes.DWORD), ('min_ws', ctypes.c_size_t),
+                            ('max_ws', ctypes.c_size_t), ('processes', wintypes.DWORD),
+                            ('affinity', ctypes.c_size_t), ('priority', wintypes.DWORD),
+                            ('scheduling', wintypes.DWORD)]
+
+            class ExtendedLimits(ctypes.Structure):
+                _fields_ = [('basic', BasicLimits), ('counters', ctypes.c_ulonglong * 6),
+                            ('memory', ctypes.c_size_t * 4)]
+
+            limits = ExtendedLimits()
+            limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if not self.api.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+                error = ctypes.get_last_error()
+                self.close()
+                raise ctypes.WinError(error)
 
     def join_current_process(self):
         if not self.api.AssignProcessToJobObject(self.handle, -1):

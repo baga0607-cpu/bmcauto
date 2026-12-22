@@ -57,6 +57,7 @@ def observations_html(observations):
     if len(observations) > 1 and ('FAIL' in statuses or statuses == {'PASS', 'C-PASS'}):
         overall, label = ('FAIL', 'Fail items') if 'FAIL' in statuses else ('C-PASS', 'Conditional items')
         parts = [f'<div class="judgement-text" data-judgement="{judgement_class(overall)}">{overall}</div>']
+        parts.append(f'<span>{overall} {sum(status == overall for _, status in observations)}</span>')
         for label, matches_overall in ((label, True), ('Other items', False)):
             items = []
             for text, status in observations:
@@ -82,7 +83,76 @@ def observations_html(observations):
     return ''.join(parts)
 
 
+def explicit_method_body(result, metadata):
+    from case_projection import details, evidence_by_step
+
+    declared = (result.get('report_definition') or metadata or {}).get('test_method') or []
+    evidence = evidence_by_step(result)
+    rows = []
+    for step in result['steps']:
+        number = step['step_number']
+        method = declared[number-1] if 0 < number <= len(declared) else {}
+        prefix = f'Step {number} | '
+        body = 'Status: ' + escape(step['status'])
+        for kind, record, lines in evidence[number]:
+            title = kind.upper() + ' evidence #' + record['evidence_id']
+            body += '<details><summary>' + escape(title) + '</summary><pre>' + escape('\n'.join(lines)) + '</pre></details>'
+        rows.append(table_row(prefix+'Action', method.get('step',''), body))
+        outcome = step.get('outcome') or {}
+        lines = ['Outcome: '+outcome['outcome']] if outcome else []
+        lines.extend(details(dict(outcome, records=step.get('records', []))))
+        if step.get('reason'):
+            lines.append('Reason: '+step['reason'])
+        rows.append(table_row(prefix+'Outcome', '', escape('\n'.join(lines) or '—')))
+        checks = step['checkpoints']
+        keys = dict.fromkeys([*method.get('checkpoints',{}), *checks])
+        for index, key in enumerate(keys, 1):
+            if key not in checks:
+                continue
+            cp = checks[key]
+            judgement = cp.get('judgement') or ''
+            observations = cp.get('observations', [])
+            counts = Counter(o['judgement'] for o in observations)
+            parts = ['Status: '+cp['status']]
+            if cp.get('reason'):
+                parts.append('Reason: '+cp['reason'])
+            if counts:
+                parts.append(' · '.join(f'{j} {counts[j]}' for j in ('PASS','C-PASS','FAIL')))
+            body = (f'<span class="judgement-text">{escape(judgement)}</span>' if judgement else '')
+            body += escape('\n'.join(parts))
+            for obs in observations:
+                lines = details(obs)
+                text = '\n'.join('<span class="result-note">'+escape(line)+'</span>'
+                                 if line.startswith('Note: ') else escape(line) for line in lines[1:])
+                title = escape(obs['judgement']+' · '+lines[0])
+                if len(observations) == 1:
+                    body += '\n'+title+'\n'+text
+                else:
+                    body += '<details><summary>'+title+'</summary>'+text+'</details>'
+            rows.append(table_row(prefix+'Checkpoint '+checkpoint_letter(index), cp['expected'], body,
+                                  judgement, checkpoint=True))
+    for reason in result.get('blocked', []):
+        rows.append(table_row('Block', '', escape(reason)))
+    error = result.get('error')
+    if error:
+        rows.append(table_row('Error', error.get('source',''), escape(error.get('message','')), 'Error'))
+    for item in result.get('cleanup', []):
+        rows.append(table_row('Cleanup', item['key'], escape(item['state']+'\n'+(item.get('reason') or ''))))
+    if result.get('resource_run_id'):
+        rows.append(table_row('Resource lock', 'Run ID', escape(result['resource_run_id'])))
+    return ''.join(rows)
+
+
+def has_steps(result):
+    steps = result.get('steps')
+    return isinstance(steps, list) and bool(steps) and all(
+        isinstance(s, dict) and isinstance(s.get('step_number'), int)
+        and 'status' in s and isinstance(s.get('checkpoints'), dict) for s in steps)
+
+
 def legacy_method_body(result, metadata):
+    if has_steps(result):
+        return explicit_method_body(result, metadata)
     rows = method_table_rows(result, metadata, number_subitems=True)
     http = defaultdict(list)
     for index, record in enumerate((r for r in result.get('log_records') or []
@@ -240,7 +310,7 @@ def generate_html_report(db_path, reports, preview_case_id=None):
                         pass
                 source = report['source_details'].get(row['testcase_id'], {}) if report['source_details'] is not None else {'name':task['name'], 'setup':object_value(task['task_metadata'])}
                 setup = source.get('setup') or {}
-                status = {'Passed':'PASS', 'CP':'C-PASS', 'C-PASS':'C-PASS', 'Failed':'FAIL', 'Block':'Block', 'Running':'Running'}.get(row['status'], 'NR')
+                status = {'Passed':'PASS', 'CP':'C-PASS', 'C-PASS':'C-PASS', 'Failed':'FAIL', 'Block':'Block', 'Error':'Error', 'Running':'Running'}.get(row['status'], 'NR')
                 if area == 'report':
                     totals[status] += 1
                 text = '' if preview else test_log_text(row['log_text'], row['api_log_text'])
@@ -289,7 +359,7 @@ def generate_html_report(db_path, reports, preview_case_id=None):
                 # runner saves their checkpoint evidence in typed log records.
                 has_method_records = any(isinstance(record, dict) and record.get('kind') == 'step'
                                          and record.get('method_type') for record in result.get('log_records') or [])
-                method_body = (snapshot_method_body(declared, events) if is_snapshot and not has_method_records
+                method_body = (snapshot_method_body(declared, events) if is_snapshot and not has_method_records and not has_steps(result)
                                else legacy_method_body(result, metadata))
                 if manual and manual.get('status') in ('CP', 'C-PASS'):
                     method_body += method_row_html(('', '—', 'Manual case judgement',
@@ -310,7 +380,7 @@ def generate_html_report(db_path, reports, preview_case_id=None):
             label = 'Reference' if area == 'reference' else 'Final Report' if report['final'] else 'Test Report'
             sections.append(''.join(cards) if preview else f'<section class="report-group"><div class="group-heading"><p class="eyebrow">{label} / {escape(task["project_name"])}</p><h2>{escape(report["label"])}</h2><p class="muted">{escape(task["plan_name"])} · {len(rows)} cases</p></div>'+''.join(cards)+'</section>')
     generated = execution_date(datetime.now(timezone.utc).isoformat())
-    stats = ''.join(f'<div><strong>{count}</strong><span>{label}</span></div>' for label,count in [('Total',sum(totals.values())),('PASS',totals['PASS']),('FAIL',totals['FAIL']),('C-PASS',totals['C-PASS']),('Block',totals['Block']),('NR',totals['NR']),('Running',totals['Running'])] if count or label in ('Total','PASS','FAIL'))
+    stats = ''.join(f'<div><strong>{count}</strong><span>{label}</span></div>' for label,count in [('Total',sum(totals.values())),('PASS',totals['PASS']),('FAIL',totals['FAIL']),('C-PASS',totals['C-PASS']),('Block',totals['Block']),('Error',totals['Error']),('NR',totals['NR']),('Running',totals['Running'])] if count or label in ('Total','PASS','FAIL'))
     template = (Path(__file__).parent/'templates'/'standalone_report.html').read_text(encoding='utf-8')
     # Replace once: user-controlled values must never become template instructions.
     import re

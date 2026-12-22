@@ -222,6 +222,11 @@ def execute_script(root, module_path, client, context, *, snapshot=None, recover
         metadata(source)
         exec(compile(source, str(path), 'exec'), module.__dict__)
         import case_recovery
+        context['_explicit'] = case_recovery.explicit(module.TEST_CASE, ast.parse(source))
+        context['_source_id'] = hashlib.sha256(source.encode()).hexdigest()
+        if '_cleanup' in context:
+            import case_cleanup
+            return case_cleanup.run(module, context, recovery[1], **context['_cleanup'])
         return case_recovery.run_module(module, client, context, recovery)
     finally:
         if previous is None:
@@ -753,7 +758,7 @@ def register(app, runtime):
         tc.settings_revision += 1
         for member in s.query(TaskTestCase).filter_by(testcase_id=tc_id):
             if (member.executed_at or member.result_json or member.manual_override_json or member.log_text
-                    or member.api_log_text or member.status in ('Passed', 'Failed', 'Block', 'CP', 'C-PASS')):
+                    or member.api_log_text or member.status in ('Passed', 'Failed', 'Block', 'Error', 'CP', 'C-PASS')):
                 member.mark_for_retest('Case Note Modified')
         return jsonify(tc.to_dict())
 
@@ -811,7 +816,7 @@ def register(app, runtime):
             reasons.append('Case Modified')
         tc.settings_revision=(tc.settings_revision or 0)+1
         for membership in s.query(TaskTestCase).filter_by(testcase_id=tc.system_id):
-            if membership.executed_at or membership.result_json or membership.manual_override_json or membership.status in ('Passed','Failed','Block','CP','C-PASS'):
+            if membership.executed_at or membership.result_json or membership.manual_override_json or membership.status in ('Passed','Failed','Block','Error','CP','C-PASS'):
                 membership.mark_for_retest(*(reasons or ['Case Overwritten']))
         path.write_bytes(source.encode('utf-8'))
 

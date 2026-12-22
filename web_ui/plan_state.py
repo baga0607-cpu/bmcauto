@@ -170,7 +170,10 @@ def replace_scope(session,task_id,items):
         if tc.plan_id!=task.plan_id: raise StateError('Task scope must belong to its own Plan')
     existing={r.testcase_id:r for r in session.query(TaskTestCase).filter_by(task_id=task_id)}
     for identity,row in existing.items():
-        if identity not in ids: session.delete(row)
+        if identity not in ids:
+            from execution_safety import live
+            if live(session,task.id): raise StateError('Resolve resource locks before removing evidence.',409)
+            session.delete(row)
     for position,item in enumerate(items):
         identity=ids[position]; row=existing.get(identity)
         if row is None:
@@ -222,7 +225,7 @@ def set_manual_status(session,task_id,tc_id,data):
 def summary(session,task_id,root=None,include_evidence=True):
     from task_management import display_setup
     task=require(session,Task,task_id)
-    cases=[]; counts={'Passed':0,'Failed':0,'Block':0,'C-PASS':0,'TBD':0}
+    cases=[]; counts={'Passed':0,'Failed':0,'Block':0,'Error':0,'C-PASS':0,'TBD':0}
     query=session.query(TaskTestCase,TestCase).join(TestCase,TaskTestCase.testcase_id==TestCase.system_id).filter(TaskTestCase.task_id==task_id,TestCase.plan_id==task.plan_id).order_by(TaskTestCase.position)
     if not include_evidence:
         query=query.options(defer(TaskTestCase.result_json),defer(TaskTestCase.log_text),defer(TaskTestCase.api_log_text))
@@ -232,12 +235,19 @@ def summary(session,task_id,root=None,include_evidence=True):
         meta=single_case.plan_case_metadata(root,tc)
         case['automation']=meta.get('automation','unclassified')
         case.update(single_case.source_dates(meta))
-        cases.append(case); counts[canonical_status(row.status) if row.status in ('Passed','Failed','Block','CP','C-PASS') else 'TBD']+=1
-    return dict(id=task.id,task_id=task.id,name=task.name,plan_id=task.plan_id,execution_active=bool(task.execution_active),setup=display_setup(task.task_metadata),connection_configured=bool(te.normalize(task.environment_config)["host"]),testcases=co.arrange(session,'plan:'+task.plan_id,cases),counts=counts)
+        cases.append(case); counts[canonical_status(row.status) if row.status in ('Passed','Failed','Block','CP','C-PASS','Error') else 'TBD']+=1
+    from execution_safety import latest
+    lock = latest(session,task_id)
+    return dict(safety_state=lock.state if lock else None,
+                id=task.id,task_id=task.id,name=task.name,plan_id=task.plan_id,execution_active=bool(task.execution_active),setup=display_setup(task.task_metadata),connection_configured=bool(te.normalize(task.environment_config)["host"]),testcases=co.arrange(session,'plan:'+task.plan_id,cases),counts=counts)
 
 def start_execution(session,task_id,ids):
     task=require(session,Task,task_id)
     if task.execution_active: raise StateError('Task is already executing.',409)
+    import execution_safety as safety
+    import execution_batch
+    if execution_batch.conflicts(session,task) or safety.live(session,task_id):
+        raise StateError('Resources retained by another execution.',409)
     if not isinstance(ids,list) or not ids: raise StateError('Select at least one existing Task testcase')
     if len(ids)!=len(set(ids)): raise StateError('Duplicate selection',409)
     rows={r.testcase_id:r for r in session.query(TaskTestCase).filter_by(task_id=task_id)}
@@ -246,11 +256,12 @@ def start_execution(session,task_id,ids):
         row=rows[i]; row.manual_override_json=None; row.status='TBD'; row.result_json=None; row.result_note=None; row.log_text=None; row.api_log_text=None; row.executed_at=None; row.duration_ms=None
     task.execution_active=True; task.execution_selection=json.dumps(ids); task.execution_token=str(uuid.uuid4())
     task.execution_worker_id=None; task.execution_stop_requested=False
+    safety.acquire(session,task)
     return task.execution_token
 
 def canonical_status(status):
     value=str(status or '').casefold()
-    return {'pass':'Passed','passed':'Passed','cp':'C-PASS','c-pass':'C-PASS','fail':'Failed','failed':'Failed','block':'Block','blocked':'Block','running':'Running','tbd':'TBD','pending':'TBD','tdb':'TBD','interrupted':'TBD'}.get(value,'Failed')
+    return {'pass':'Passed','passed':'Passed','cp':'C-PASS','c-pass':'C-PASS','fail':'Failed','failed':'Failed','error':'Error','nr':'TBD','block':'Block','blocked':'Block','running':'Running','tbd':'TBD','pending':'TBD','tdb':'TBD','interrupted':'TBD'}.get(value,'Failed')
 
 def check_execution_token(task, token):
     if not task.execution_active or not token or token != task.execution_token: raise StateError('Stale or inactive execution',409)
@@ -272,6 +283,13 @@ def save_result(session,task_id,data):
     result['note'] = row.result_note
     row.result_json=json.dumps(result,ensure_ascii=False)
     row.log_text=data.get('log_text',data.get('log','')); row.api_log_text=data.get('api_log_text','')
+    if result.get('steps') and not result.get('method_results') and 'evidence' in result:
+        from case_projection import progress_log
+        from models import ExecutionBatch
+        batch = session.get(ExecutionBatch,task_id)
+        if batch and batch.cursor < len(batch.snapshots):
+            methods = batch.snapshots[batch.cursor]['metadata']['test_method']
+            row.log_text = progress_log(result,methods,row.log_text)
     row.duration_ms=data.get('duration_ms')
     row.executed_at=data.get('executed_at'); row.bug_id=data.get('bug_id',row.bug_id)
     if row.status in ('Passed','Failed','C-PASS'):
@@ -293,12 +311,24 @@ def finish_execution(session,task_id,execution_token):
     if task.execution_worker_id: raise StateError('Execution worker is still stopping',409)
     from models import ExecutionBatch, ExecutionEvent
     batch=session.get(ExecutionBatch,task_id)
+    if batch:
+        import execution_batch
+        if execution_batch.hold_writes(session, task, batch):
+            return
+    import execution_safety as safety
+    safety.close(session,task)
     for row in session.query(TaskTestCase).filter_by(task_id=task_id,status='Running'):
         row.status='TBD'
         if batch:
             import execution_batch
             history=execution_batch.events(session,batch,row.testcase_id,False)
-            row.result_json=json.dumps(dict(reason='Stopped',recovery=history),ensure_ascii=False)
+            summary=execution_batch.stopped_result(batch,execution_batch.events(session,batch,row.testcase_id))
+            summary['report_definition']=batch.snapshots[batch.cursor]['metadata']
+            if summary.get('steps'):
+                from case_projection import progress_log
+                row.log_text=progress_log(summary,summary['report_definition']['test_method'],row.log_text)
+            row.status=canonical_status(summary.get('status','NR'))
+            row.result_json=json.dumps(dict(**summary,reason='Stopped',recovery=history),ensure_ascii=False)
         else:
             row.result_json=None; row.result_note=None; row.log_text=None; row.api_log_text=None; row.executed_at=None; row.duration_ms=None
     if batch:
@@ -355,6 +385,10 @@ def delete_content(session,main_program_dir,data,folder=None,testcases=None,fold
     if data.get('confirm') is not True:raise StateError('Impact confirmation is required')
     if preview['requires_acknowledgement'] and data.get('acknowledgement') is not True:raise StateError('I understand acknowledgement is required')
     unlocked(session,plan_id)
+    from execution_safety import live
+    affected = session.query(TaskTestCase).filter(TaskTestCase.testcase_id.in_([c.system_id for c in testcases]))
+    if any(live(session,row.task_id) for row in affected):
+        raise StateError('Resolve resource locks before deleting Case evidence.',409)
     if require_reason:
         reason=data.get('reason','')
         if not isinstance(reason,str) or (testcases and not reason.strip()):
@@ -409,10 +443,10 @@ def delete_content(session,main_program_dir,data,folder=None,testcases=None,fold
 def migrate_block_status(conn):
     """Expand the old SQLite CHECK while preserving every row, index and trigger."""
     ddl=conn.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type='table' AND name='task_testcases'").scalar()
-    if not ddl or 'ck_task_status' not in ddl or "'C-PASS'" in ddl:
+    if not ddl or 'ck_task_status' not in ddl or "'Error'" in ddl:
         return
     import re
-    updated=re.sub(r"status IN \([^)]*\)", "status IN ('TBD','Running','Passed','Failed','Block','CP','C-PASS')", ddl, count=1, flags=re.I)
+    updated=re.sub(r"status IN \([^)]*\)", "status IN ('TBD','Running','Passed','Failed','Block','CP','C-PASS','Error')", ddl, count=1, flags=re.I)
     if updated==ddl: raise ValueError('Unrecognized Task status constraint')
     updated=re.sub(r'CREATE TABLE\s+(?:"task_testcases"|task_testcases)(?=\s*\()', 'CREATE TABLE task_testcases_block_migration', updated, count=1, flags=re.I)
     if updated==ddl or 'CREATE TABLE task_testcases_block_migration' not in updated: raise ValueError('Unrecognized Task table schema')
@@ -531,6 +565,10 @@ def migrate_current_state(engine,log_path):
                 import execution_batch
                 ExecutionBatch.__table__.create(conn,checkfirst=True)
                 ExecutionEvent.__table__.create(conn,checkfirst=True)
+                import execution_safety as safety
+                from models import ResourceLock, SafetyEvent
+                ResourceLock.__table__.create(conn,checkfirst=True)
+                SafetyEvent.__table__.create(conn,checkfirst=True)
                 for row in session.query(TaskTestCase):
                     if row.status != 'CP': row.status=canonical_status(row.status)
                     if row.status=='Running' and not session.get(ExecutionBatch,row.task_id): row.status='TBD'
@@ -552,6 +590,7 @@ def migrate_current_state(engine,log_path):
                 if session.query(TestCase).count()!=original_count: raise ValueError('Testcase count changed during migration')
                 for task in session.query(Task):
                     if session.get(ExecutionBatch, task.id): continue
+                    if task.execution_active: safety.startup(session,task,None)
                     task.execution_active=False; task.execution_selection=None; task.execution_token=None; task.execution_stop_requested=False; task.execution_worker_id=None
                 execution_batch.restore(session)
                 session.flush()
@@ -576,6 +615,7 @@ def install_routes(app, runtime):
     from functools import wraps
     from models import ExecutionBatch
     import execution_batch as batches
+    import execution_safety as safety
 
     @app.before_request
     def reserve_plan_write():
@@ -609,10 +649,13 @@ def install_routes(app, runtime):
                     project=session.query(Project).filter_by(name=data.get('project') or data.get('old_name')).first()
                     project_id=project.id if project else None
                 plans.update(p.id for p in session.query(ProjectPlan).filter_by(project_id=project_id))
+                if request.endpoint == 'delete_project' and any(safety.live(session,t.id)
+                        for t in session.query(Task).filter(Task.plan_id.in_(plans))):
+                    raise StateError('Resolve resource locks before deleting the project.',409)
             if request.endpoint=='run_testcase' and not data.get('task_id'):
                 for plan_id in plans: unlocked(session,plan_id)
             execution={'current_start','current_finish','current_stop','current_case_stop','current_result','save_results','annotate_task_tc','run_testcase','single_update','current_task_settings'}
-            execution.update({'resume_batch','update_selection','current_scope_patch'})
+            execution.update({'safety_action','resume_batch','update_selection','current_scope_patch'})
             if request.endpoint in ('current_finish','current_result','save_results','annotate_task_tc','current_case_stop'):
                 key=args.get('task_id') or data.get('task_id')
                 if key and session.get(ExecutionBatch,key):
@@ -859,7 +902,19 @@ def install_routes(app, runtime):
         task,row,tc=live_task_case(s,task_id,tc_id)
         batch=s.get(ExecutionBatch,task.id) if task.execution_active else None
         if batch and batch.phase=='Interrupted' and batches.status(batch)['current_case_id']==tc_id:
-            return jsonify(log_text=batches.log_text(batch,runtime['WORKSPACE_DIR']),api_log_text='',case_name=tc.configured_name)
+            response = dict(log_text=batches.log_text(batch,runtime['WORKSPACE_DIR']),api_log_text='',case_name=tc.configured_name)
+            if request.args.get('text_only') != '1':
+                history = batches.events(s, batch, tc_id)
+                if any(e.get('type') == 'begin' for e in history):
+                    from case_steps import progress
+                    from case_events import PlatformError
+                    try:
+                        state = progress(batch.snapshots[batch.cursor]['metadata']['test_method'], history, 'Interrupted')
+                        state.pop('status')  # An interruption is not a final verdict.
+                        response['progress'] = state
+                    except PlatformError:
+                        response['progress'] = dict(error='Platform Error')
+            return jsonify(response)
         if request.args.get('text_only') == '1':
             evidence = json.loads(row.result_json) if row.result_json else {}
             log_name = evidence.get('case_name') or (tc.display_name if row.executed_at or row.log_text else tc.configured_name)
@@ -869,10 +924,25 @@ def install_routes(app, runtime):
 
     @route('/api/tasks/<task_id>/summary',['GET'])
     def current_summary(s,data,task_id):
+        # SQLite legacy transaction mode otherwise starts no snapshot for SELECT.
+        if not s.in_transaction():
+            s.execute(text('BEGIN'))
         result = summary(s,task_id,runtime['MAIN_PROGRAM_DIR'],include_evidence=False)
         task = require(s, Task, task_id)
         worker_id = task.execution_worker_id
-        result.update(batches.info(s.get(ExecutionBatch,task_id)))
+        batch = s.get(ExecutionBatch,task_id)
+        result.update(batches.info(batch))
+        if batch:
+            lock = safety.live(s,task.id)
+            item = safety.top(lock) if lock else None
+            if batch.phase == 'Interrupted':
+                result['can_restart'] = not item and not batches.unresolved(safety.history(s,batch))
+            if lock and (lock.intervention or lock.pending_result or lock.orphan or
+                         safety.waived(lock) or (item and item['state'] != 'Pending')):
+                result['can_resume'] = False
+                result['provisional_status'] = safety.provisional(lock)
+            if batch.recovery == 'safety_resume':
+                result['current_case_id'] = None
         if result.get('execution_phase'):
             result['execution_id']=task.execution_token
             if result['execution_phase']=='Interrupted':
@@ -901,6 +971,8 @@ def install_routes(app, runtime):
 
     @route('/api/tasks/<task_id>/execution',['GET'])
     def current_execution(s,data,task_id):
+        if not s.in_transaction():
+            s.execute(text('BEGIN'))
         task=require(s,Task,task_id)
         require(s,ProjectPlan,task.plan_id)
         active=bool(task.execution_active)
@@ -913,6 +985,24 @@ def install_routes(app, runtime):
                        completed_testcase_ids=[c['id'] for c in batch.snapshots[:batch.cursor]] if batch else [run['testcase_id'] for _,run in sessions
                            if active and run.get('task_id')==task_id and run.get('execution_token')==task.execution_token
                            and run.get('closed') and run.get('testcase_id')])
+
+    @route('/api/tasks/<task_id>/execution/safety',['GET','POST'])
+    def safety_action(s,data,task_id):
+        if request.method == 'GET' and not s.in_transaction():
+            s.execute(text('BEGIN'))
+        task=require(s,Task,task_id)
+        actor = request.environ.get('REMOTE_USER')
+        if request.method == 'GET':
+            view = safety.describe(s, task, actor)
+            if view and request.environ.get('bmca.desktop_login'):
+                view.update(desktop_login=True, operator=actor)
+            return jsonify(view)
+        if request.origin and request.origin != request.host_url.rstrip('/'):
+            raise StateError('Cross-origin safety action denied.',403)
+        response, token = safety.act(s,task,data,runtime,actor)
+        s.commit()
+        if token: batches.dispatch(runtime,task_id,token)
+        return jsonify(response)
 
     @route('/api/tasks/<task_id>/connection-hints',['GET'])
     def connection_hints(s,data,task_id):
@@ -943,6 +1033,7 @@ def install_routes(app, runtime):
         if not isinstance(ids,list) or not ids or not all(isinstance(i,str) for i in ids):
             raise StateError('Select at least one existing Task testcase')
         snapshots=[]
+        require_host=False
         for identity in ids:
             tc=require(s,TestCase,identity)
             if tc.plan_id!=task.plan_id: raise StateError('Test Case belongs to another Plan')
@@ -950,8 +1041,13 @@ def install_routes(app, runtime):
             import single_case
             definition=single_case.definition(runtime['MAIN_PROGRAM_DIR'],tc)
             settings=single_case.validate_settings(definition['metadata'],definition['settings'])
+            require_host |= batches.needs_host(definition)
+            if not managed and any(spec['recovery'] != 'read_only'
+                                   for method in definition['metadata']['test_method']
+                                   for spec in method.get('commands',{}).values()):
+                raise StateError('Writes require a server-managed execution.',409)
             if managed: snapshots.append(batches.freeze(tc, definition, settings))
-        try: te.configuration(task.environment_config,require_host=True)
+        try: te.configuration(task.environment_config,require_host=require_host)
         except ValueError as error: raise StateError(str(error))
         collisions=batches.conflicts(s,task)
         if collisions:
@@ -999,6 +1095,8 @@ def install_routes(app, runtime):
             raise StateError('This Test Case is no longer running',409)
         if task.execution_stop_requested:
             raise StateError('The entire Task is already stopping',409)
+        if run.get('managed'):
+            raise StateError('Use Task Stop for managed execution.',409)
         run['stop_scope']='case'
         request_worker_stop(run)
         s.commit()
@@ -1015,7 +1113,15 @@ def install_routes(app, runtime):
         if task.execution_worker_id:
             s.commit(); return jsonify(status='stopping')
         batch=s.get(ExecutionBatch,task_id)
-        if batch and batch.phase=='Interrupted':
+        if batch and batch.phase=='Cleanup':
+            s.commit()
+            return jsonify(status='stopping')
+        if batch and safety.prepare(s,task,batch,runtime['WORKSPACE_DIR']):
+            token = safety.rotate(s,task) if batch.phase == 'Cleanup' else None
+            s.commit()
+            if token: batches.dispatch(runtime,task_id,token)
+            return jsonify(status='stopping')
+        if batch and batch.phase=='Interrupted' and batch.cursor < len(batch.snapshots):
             row=s.query(TaskTestCase).filter_by(task_id=task_id,testcase_id=batch.snapshots[batch.cursor]['id']).one()
             row.log_text=batches.log_text(batch,runtime['WORKSPACE_DIR'])
         return terminal(s,task_id,data)
@@ -1080,6 +1186,8 @@ def install_routes(app, runtime):
                         if isinstance(item['setup'],dict) and {'actual_start_date','actual_end_date','idesign','fw_package'} & item['setup'].keys():
                             task_management.manage(s,task.id,{k:v for k,v in item.items() if k != 'environment_config'})
                         else:
-                            task.task_metadata=json.dumps(task_management.merge_setup(task.task_metadata,item['setup']))
+                            updated=task_management.merge_setup(task.task_metadata,item['setup'])
+                            task_management.guard_deleted(s,task,updated)
+                            task.task_metadata=json.dumps(updated)
                     if 'environment_config' in item: te.save(task,item['environment_config'],s)
         s.commit(); return jsonify(status='ok')

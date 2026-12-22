@@ -1,5 +1,9 @@
 # BMC Agent
 
+[v0.66 release notes](RELEASE-NOTES.md) · [Installation and upgrade](INSTALL.md) · [Release evidence](docs/status/2026-12-22-step-checkpoint-m7.md)
+
+To reproduce the distribution from tag v0.66 with Python 3.12 on Windows, run python tools/release/build_release.py ../BMCAgent-v0.66.zip in a clean checkout. Use a new output path. The builder checks every packaged file against tools/release/v0.66.sha256.
+
 A local Windows-friendly test workbench for BMC validation. The Flask web UI manages Project → Plan → Task → Report, with a standard Test Case Repository. No Node.js or npm setup is required to run the application.
 
 ## Start locally
@@ -7,11 +11,11 @@ A local Windows-friendly test workbench for BMC validation. The Flask web UI man
 Install Python dependencies in your virtual environment, then start the service:
 
 ```powershell
-python -m pip install flask flask-cors sqlalchemy pyyaml redfish urllib3 reportlab pypdf paramiko
+python -m pip install --only-binary=:all: -r requirements-windows.txt
 python main_program/main.py
 ```
 
-Open http://127.0.0.1:5000. The service binds to localhost with debug and reloader disabled. The current local installation also has a managed launcher at `<LOCAL_PATH>`.
+Open http://127.0.0.1:5000. The service binds to localhost with debug and reloader disabled. See the [Windows launcher](tools/windows-launcher/README.md) for operator sign-in.
 
 ## Workflow
 
@@ -26,9 +30,9 @@ See the [current handoff](HANDOFF.md) for known recovery limitations. Before upd
 
 ## Single-file interface
 
-Declare literal `TEST_CASE` metadata with integer `schema_version` 1 and a nonempty list of numbered steps in `test_method`. Define a single synchronous `run(ctx)`. Read Plan parameters from `ctx.parameters`. Use `with ctx.step(n) as step` and report each declared check through `step.checkpoint(...)`.
+Declare literal `TEST_CASE` metadata with integer `schema_version` 1 and a nonempty list of numbered steps in `test_method`. Define a single synchronous `run(ctx)`. Read Plan parameters from `ctx.parameters`. Call `step = ctx.step(n)`, `step.start()`, then report the operation with `step.outcome(...)` and finish the Step explicitly. Declare `target_required` on each Checkpoint and record every observation before completing it.
 
-See the [author guide](docs/case-py-author-guide-v1.md) and [single-file example](test_assets/examples/report_step_case.py) for the complete declaration and reporting API.
+See the [author guide](docs/case-py-author-guide-v1.md) and [RF-01-001 example](testcases/RF-01-v1/rf_01_001_version_discovery_endpoint.py) for the complete declaration and reporting API.
 
 ## Source and runtime layout
 
@@ -41,7 +45,7 @@ See the [author guide](docs/case-py-author-guide-v1.md) and [single-file example
 - `main_program/console_helper.py`: console support shared by cases.
 - `docs/status/`: delivery and verification records.
 
-Step/block editing and execution, builder, Golden publishing and unscoped runs are removed. Historical implementations and obsolete test contracts are preserved under `docs/archive/ui-redesign-20261007/`. Existing DB records and evidence are retained; retired cases must be replaced through the Repository to execute.
+The legacy block editor, builder, Golden publishing and unscoped runs are retired. Single-file cases execute their declared Steps and Checkpoints. Historical implementations and obsolete test contracts are preserved under `docs/archive/ui-redesign-20261007/`. Existing DB records and evidence are retained; retired cases must be replaced through the Repository to execute.
 
 ## Verification
 
@@ -55,6 +59,6 @@ Open Task management in the top bar. Task information displays all Tasks and a p
 
 BMC is the fixed root in the single Repository directory/Test Case list. Use each directory row?s New folder button to create a child. Non-root rows also offer Edit and Remove. Drag Test Case rows onto a directory to move them. Drag a directory onto the top/bottom edge of another directory to reorder, or onto its center to move inside it. Changes persist after refresh. Removing a directory and its descendants deletes their standard cases after confirmation; Plan copies remain independent.
 
-In a Plan, select Add from Repository, select a directory, then Add folder to Plan. This copies the selected directory and its full subtree into the Plan with independent Python files/settings. Existing Plan case names are skipped with a count. Later Repository changes do not update existing Plan copies.
+In a Plan, select a destination folder, choose Import Case, check the desired source folder and select Import. This copies the selected directory and its full subtree into the Plan with independent Python files/settings. Existing Plan case names are skipped with a count. Use Check Version to review and explicitly apply later updates to Plan copies.
 
-The Chinese Repository list supports folder collapse and mixed batch selection. Batch-selected directories/cases can be dragged together or deleted after confirmation. Confirm deletion is left of Cancel.
+The Repository list supports folder collapse and mixed batch selection. Batch-selected directories/cases can be dragged together or deleted after confirmation. Confirm deletion is left of Cancel.

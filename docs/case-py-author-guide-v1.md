@@ -1,6 +1,6 @@
 # BMCAgent · case.py 作者指南 v1
 
-2026-12-21｜適用於新版單檔 Case 設計
+2026-12-22｜適用於 Step 與 Checkpoint M3，部署前請在隔離環境驗證
 
 每個 Case 交付一份 Python 測試程式。除非另有指定，檔名使用「案例編號＋測試名稱」，以小寫英文字母、數字與底線組成，副檔名為 `.py`。例如，RF-01-001 的 Version Discovery Endpoint 使用 `rf_01_001_version_discovery_endpoint.py`。檔案開頭的 `TEST_CASE` 讓審閱者在執行前讀完整個測試流程；BMCAgent 從字典外的 `run(ctx)` 開始執行。整份 Python 使用英文，包括名稱、註解、docstring、測試字串、觀察、Note 與例外訊息。Case ID 由平台建立。
 
@@ -38,7 +38,7 @@ TEST_CASE = {
             "step": "Send a GET request to /redfish/v1/.",
             "route": "bmc_redfish",
             "checkpoints": {
-                "http_status": {"expected": "The response status is HTTP 200."},
+                "http_status": {"expected": "The response status is HTTP 200.", "target_required": False},
             },
         },
     ],
@@ -46,15 +46,26 @@ TEST_CASE = {
 
 
 def run(ctx):
-    with ctx.step(1) as step:
-        response = step.redfish.get("/redfish/v1/")
-        actual = response.status_code
-        step.checkpoint(
-            "http_status",
-            judgement="PASS" if actual == 200 else "FAIL",
-            expected=200,
-            actual=actual,
-        )
+    step = ctx.step(1)
+    step.start()
+    response = step.redfish.get("/redfish/v1/")
+    status = response.status_code
+    cp = step.checkpoint("http_status")
+    if status is None:
+        reason = "No HTTP status was received."
+        step.outcome("Failure", reason=reason, note="Cannot evaluate this request.")
+        cp.not_executed(reason)
+        ctx.block(reason)
+    else:
+        step.outcome("Success", actual=status)
+        cp.start()
+        if status == 200:
+            cp.observe("PASS", actual=status, evidence_ids=response.evidence_ids)
+        else:
+            cp.observe("FAIL", actual=status, reason="Expected HTTP 200.",
+                       evidence_ids=response.evidence_ids)
+        cp.finish()
+    step.finish()
 ```
 
 ## 2. 填寫 TEST_CASE
@@ -153,7 +164,7 @@ BMCAgent 所有頁面、歷程與報告的時戳一律換算為台北時間（As
 
 - **必填 `step_number`、`step`**。從 1 依清單順序編號，以英文說明動作。匿名、特殊等待、重新導向等會改變測試條件的設定，都寫進該步。
 - **發送命令或請求才填 `route`**，值引用已宣告的路徑。進入 `ctx.step(n)` 後，工具沿用該路徑。
-- **有固定檢查項目才填 `checkpoints`**。字典鍵是整個 Case 內唯一、穩定的識別值。每筆只填英文 `expected`；平台依鍵配對結果。
+- **有固定檢查項目才填 `checkpoints`**。字典鍵是整個 Case 內唯一、穩定的識別值。每筆填英文 `expected` 與布林值 `target_required`，平台依鍵配對結果。
 - **只有觀察值時，只寫動作**。例如步驟寫 `"Record the RedfishVersion value if present, or record 'Not present' if the property is absent."`，執行時用 `step.record(value)`。報告將值放進該步的 Result。宣告區省略 `type`、`records` 及 Checkpoint 的 `name`。
 
 ## 3. 選擇連線路徑
@@ -174,148 +185,124 @@ BMCAgent 所有頁面、歷程與報告的時戳一律換算為台北時間（As
 
 **只驗證最終回應。** RF-01-002 Step 1 從 `/redfish/v1/` 發出 GET，只跟隨同來源的 301、302、307、308，最多五次。若先收到 302、跟隨後收到 200，就以最終 200 判定 `http_status`，並將該回應本文交給 Step 2。若最終收到 404，GET 已完成，`http_status` 判 FAIL。若 302 指向其他來源而受阻，回報操作失敗及受阻原因，`http_status` 保留「未執行」。
 
-## 4. 回報判定、觀察與提早結束
+## 4. 明確處理 Step 與 Checkpoint
 
-作者先標明進入哪個步驟，再於該步驟內執行操作。每取得一筆足以判定的觀察就立即回報，即使遍歷仍在進行。使用 `with ctx.step(n) as step` 標明邊界。需要保存程式內的觀察值時，由 Case 明確回報，例如用 `step.record(value)` 記錄版本。驗證時，用 `step.checkpoint(checkpoint_id, judgement=..., ...)` 回報該步已宣告的檢查項目。宣告中的 `expected` 說明驗證條件；呼叫時的 `expected` 選填，用於保存這次實際比較的值。
+每支 Case 依序處理所有 Step。取得物件不會改變狀態。對每一個 Step 選擇下列一條路徑。
 
-**回報操作結果。** 操作成功且有資料要呈現時，用 `step.operation_result(actual=...)`；操作失敗時，用 `step.operation_result(failure=reason)`。一次呼叫擇一填寫，之後仍可回報同一步的 Checkpoint。例如 RF-01-002 Step 2 解析成功時回報 `{"top_level_type": type(body).__name__}`；解析失敗時回報失敗原因，再對 `json_parseable` 回報 FAIL、Actual `"Parse failed"` 與原因，對 `top_level_object` 回報「未執行」與原因。
+- 從 Pending 呼叫 `step.start()`，完成操作後回報一次 `step.outcome("Success", actual=...)` 或 `step.outcome("Failure", reason=..., note=...)`。Failure 的 Reason 解釋失敗，Note 說明影響與處理。Success 不填 Reason。處理完所有子項後呼叫 `step.finish()`。兩種 Outcome 都能出現在 Completed。
+- 尚未開始且不適用時用 `step.skip(reason)`。應執行但缺必要條件時用 `step.not_executed(reason)`。子項繼承狀態與原因。正在執行的 Step 不得退回上述狀態。
+- 完成目前 Step 後，可用 `ctx.skip_remaining(reason)` 或 `ctx.not_executed_remaining(reason)` 結清其餘項目。單純 return 仍有未結清項目會產生 Case Error。
+- 在 Running 時可多次 `step.record(value)`。Record 與 Outcome Actual 分開保存。JSON 的 null、false、0、空字串都與省略欄位不同。回報 Outcome 後可分析已取得的資料、記錄和判定，禁止再送命令。迴圈和重試留在同一步內。
+- 無法繼續必要驗證時呼叫 `ctx.block(reason)`，可追加，不能撤銷。它不替作者結束 Step 或 Case。操作失敗本身不決定 Case 結果。若有足夠證據，仍可驗證預期拒絕等行為。不可隱藏後續失敗或以 catch-all 吞下平台中斷。
 
-| 判定 | 作者必填 | 報告如何解讀 |
-|---|---|---|
-| PASS／FAIL | `actual` | 已執行驗證。FAIL 可另附 `reason` 解釋差異。 |
-| C-PASS | `actual`、`note` | Note 說明實際符合哪項條件式接受規則。 |
-| Skip | `reason` | 作者明確判定該項不適用；若已有相關觀察，可附 actual。 |
-| 未執行（`Not executed`） | `reason` | 前置受阻，已有資訊不足以完成該項驗證。 |
+### 每一項驗證的邊界
 
-**逐項說明失敗。** 有具體差異時，在該筆 `step.checkpoint(key, "FAIL", actual=value, reason=reason)` 寫明原因。RF-01-002 收到 `@odata.type = "#Wrong.Type"` 和 `@odata.id = "/wrong"` 時，分別對 `service_root_type_format` 說明型別格式不符，對 `service_root_uri_exact` 說明 URI 必須精確等於 `/redfish/v1/`。兩個欄位皆為字串，因此各步的字串檢查仍判 PASS。
+取得 `cp = step.checkpoint(key)`，以 `cp.start()` 開始，對每一筆足以判定的資料立即呼叫 `cp.observe(...)`，確定滿足涵蓋範圍後再 `cp.finish()`。同一步可交錯處理多個 Checkpoint。每個 Checkpoint 只開始及結束一次。
 
-### 選擇備註層級
+| 情況 | 操作與結果 |
+|---|---|
+| 有明確判定 | PASS、C-PASS、FAIL 都必填 actual。FAIL 必填非空白 reason，C-PASS 必填具體 note。可另給本次比較的 expected，與宣告條件並存 |
+| 沒有任何判定 | 不適用用 cp.skip(reason)，缺條件用 cp.not_executed(reason)。兩者可在 Pending 或尚無判定的 Running 使用。禁止空白完成 |
+| 已有判定但無法完成 | cp.incomplete(reason)。保留有效 FAIL，否則 Final Judgement 留空，Case 受阻 |
+| 有至少一筆且已完成 | cp.finish()。優先取 FAIL，其次 C-PASS，再其次 PASS。個別 FAIL 不可被後來的成功覆蓋 |
+| 尚在做統計或允許部分失敗 | 先 Record 各樣本，到達判定條件後才回報整體觀察。每筆已送出的 FAIL 都有否決效力 |
 
-整個 Case 的執行背景，例如「更新韌體後重新執行」，可放在 Case 層級的 `note`。備註的保存位置及現行正式介面見第 5 節。
+`target_required` 必須明列。True 時每筆填 `target_id`，False 時禁止提供。使用穩定、區分大小寫且不含機密的字串，不得有首尾空白或控制字元。同一 Target 可重複觀察，平台不以此去重。用 `evidence_ids=response.evidence_ids` 引用同次 Case 已存在的證據，可跨步、多對多。平台配置跨 Checkpoint 的 Observation ID、各組從 1 開始的 Sequence 及台北微秒時間。順序以序號為準。
 
-Checkpoint 的 `note` 用於 C-PASS。核對全部條件式接受規則後，明確回報 `judgement="C-PASS"`，並以英文說明符合的條件。FAIL 的差異可寫在 `reason`。以下是選用端點符合缺席條件時的 v1 呼叫範例。
+以 RF-01-012 的 Link 為例，逐跳讀取原始有序標頭，在下一次 GET 前回報該跳觀察。若完整遍歷未見 Link，明確 Skip。遍歷受阻而沒有判定時用 Not executed，已有判定時用 Incomplete。平台不會因收到第一筆 PASS 而自動結清。
 
 ```python
-step.checkpoint(
-    "optional_endpoint",
-    judgement="C-PASS",
-    actual=response.status_code,
-    note="The endpoint is optional for this model and meets the documented absence criteria.",
-)
+cp = step.checkpoint("link_header_syntax")
+cp.start()
+for hop, issues in links:
+    detail = dict(target_id=hop.uri, actual={"issues": issues},
+                  evidence_ids=hop.evidence_ids)
+    if issues:
+        cp.observe("FAIL", reason="Invalid Link parameter syntax.", **detail)
+    else:
+        cp.observe("PASS", **detail)
+if blocked_reason:
+    if links:
+        cp.incomplete(blocked_reason)
+    else:
+        cp.not_executed(blocked_reason)
+    ctx.block(blocked_reason)
+elif links:
+    cp.finish()
+else:
+    cp.skip("No Link header in the completed scope.")
 ```
 
-範例中的 `optional_endpoint` 應先宣告在該步的 `checkpoints`。
+## 5. 取得通訊事實與證據
 
-### 提早結束與多筆觀察
+一般路徑按需建立連線。匿名請求指定 auth="none"，登入或登出本身是測試目的時指定 auth="explicit" 並控制該次請求。不得將憑證放入 URI、Target、操作紀錄或錯誤訊息。平台負責結束工作程序及其連線。
 
-RF-01-008 的選用端點若符合專案明定的缺席條件，作者先回報端點 Checkpoint 的 C-PASS 與 Note，再明確指出哪些後續文件驗證已不適用，並提供 Skip 原因，例如 `"Optional endpoint is absent; no document is available for validation."`。若只是前置連線受阻，應依已知事實說明受阻原因。單純 `return` 不代表作者已判定後續項目應 Skip。若整個流程提早結束，回報已知觀察與受阻原因即可。RF-01-012 現行結束呼叫見第 6 節。
-
-例如 RF-01-012 遍歷完整且所有回應都沒有 Link，Checkpoint A 判 Skip，理由是範圍內沒有可檢查的 Link。若部分資源未讀，已讀回應又都沒有 Link，A 回報「未執行」並說明遍歷受阻原因。此時 Checkpoint B 仍有足夠證據判定遍歷不完整，應回報 FAIL 與未讀原因。
-
-**局部受阻。** RF-01-002 若缺少 `@odata.type`，Step 3 A 已確認欄位缺少，判 FAIL；Step 3 B 沒有可供格式比對的字串，回報 `Not executed` 與缺值原因。Step 4、5 仍可從同一個 JSON 物件讀取其他屬性，繼續執行。
-
-**多筆觀察。** 對多個對象執行相同檢查時，使用同一個 Checkpoint 識別值逐筆回報判定，每筆 `actual` 帶足以辨認受測對象的資訊，例如 RF-01-012 檢查的資源 URI。只有執行中發現的對象需要獨立報告列且可個別續跑時，才先登記動態 Checkpoint，再記結果。現有 RF-01 的 13 個案例皆可使用固定 Checkpoint。
-
-**HTTP 觀察的 actual。** RF-01-012 的 Checkpoint A 每個含 Link 的回應回報一筆，`actual` 帶 `uri`、`evidence_id` 與 `issues`。例如同一跳第二筆 Link 有問題，在該筆 issue 填 `header_index: 2`，即可用 evidence 編號與從 1 起算的標頭序號查回原值。Checkpoint B 的整體觀察則列已讀資源數、未讀項目與原因，以及排除的項目。兩者都只需回報判定所需的資料。
-
-RF-01-002 Step 1 若同來源 302 後取得 200，操作的 `actual` 只填 `{"final_uri": response.uri, "status": response.status}`，`http_status` 的 `actual` 只填數字 `200`。若未取得最終回應，只回報受阻原因。每一跳的 HTTP evidence 由第 5 節說明。
-
-**記錄選填值。** RF-01-002 Step 5 以 `"RedfishVersion" in body` 判斷欄位是否存在。讀取結果用 `operation_result()` 回報，觀察值用 `record()` 回報。
-
-| 作者取得的資料 | 作者的回報 |
+| 工具 | 呼叫與實際資料 |
 |---|---|
-| JSON 物件含有欄位 | 回報 `actual={"present": True}`，再以 `step.record(value)` 記下原值。明確的 JSON `null`、`false`、`0` 與空字串都是已取得的值。 |
-| 已讀到 JSON 物件，確認欄位缺少 | 回報 `actual={"present": False}`，再呼叫 `step.record("Not present")`。 |
-| 前置受阻，例如 Step 2 無法解析 JSON | 對後續未進入的步驟呼叫 `ctx.skip_step(n, "Not executed", reason)`，並結束 `run(ctx)`。 |
+| Redfish | step.redfish.get(uri, timeout=15)。使用 status_code、uri、headers、values(name)、content、complete 及 text。確認完整後才 json()。預設不跟隨重新導向，明訂 redirects="same_origin" 才逐跳跟隨。inspect_hop 可在下一跳前檢查回應 |
+| IPMI | step.ipmi.run(["mc", "info"], command_id="read") 或 step.ipmi.raw(netfn, command, data, command_id="read")。檢查 completion_code、data、code_source、stdout、stderr、returncode。工具退出碼 0 不代表協定碼 0x00 |
+| Shell | step.shell.run("uname -a", command_id="read")。依 returncode、stdout、stderr、combined 和終止資訊判定。無可確認的目標退出碼時保留 None |
 
-## 5. BMCAgent 自動處理
+回傳物件禁止隱式真假判斷。明確比較 0、None 和預期值。一般 HTTP 4xx／5xx 和非零協定碼都保留。通訊失敗用 error.kind、stage、message、send_state 說明。只有測試目的包含時間限制且量測條件足夠才據此判 FAIL。若狀態碼已取得而本文中斷，先驗證可用狀態，再將依賴完整本文的檢查標明受阻。
 
-以下是新版平台契約，實作進度見第 6 節。
+RF-01-002 完整本文無效時，解析回報 Failure 並給 Reason 和 Note，json_parseable 判 FAIL，top_level_object 標示 Not executed。若只是缺少 @odata.type，仍可檢查 @odata.id。Step 5 使用 `step.record({"present": present, "value": value})` 記錄版本，有值、明確 null 與沒提供可分辨。RF-01-008 只在符合指定缺席訊息的 404 或符合同一 ExtendedInfo 項目要求的 400 才給 C-PASS，再 Skip 不適用的文件步驟。
 
-**Plan 的修改時間。** 查看 Python 或儲存 Plan 參數沿用原始碼的 `modified_at`。
+HTTP 可選 storage="content"、"attachment"、"summary"。只有摘要或遮罩後無法重建必要內容時，續跑須停止查證。不要自行建立第二套證據編號或把敏感資料寫進原始輸出。
 
-**連線生命週期。** BMCAgent 在建立或重建連線時解析路徑引用，從 Task Connection 取用設定與帳密。指定的 port 缺值時，平台回報該路徑的受阻原因。一般 Console 路徑由平台 SSH 登入 Console Server，執行 `telnet 0 <Console Port>` 並辨認畫面；已有 DUT shell 時直接使用，看到登入提示才登入。若步驟要驗證登入行為，平台將該次嘗試留給步驟控制。Case 結束或發生例外時，平台釋放其建立的連線。
+## 6. 命令復原、Cleanup 與驗收
 
-**HTTP 請求與通訊事實。** 平台工具依該次呼叫處理認證、重新導向及 timeout。匿名請求省略路徑帳密、既有 token 和登入 cookie，後續一般請求仍使用路徑帳密。預設取第一次回應；指定跟隨重新導向時，平台記錄各跳 URI 與狀態。平台記錄實際 timeout，並將收到的 4xx／5xx 狀態與內容交回 Case。未收到回應時，平台保留失敗階段、路段、原因及可確認的送出狀態（未送出／已送出／不明），HTTP 狀態留白。
+在 Step 的 commands 字典宣告命令，鍵即 command_id。一般 GET／HEAD 可免宣告。其他命令須指明 recovery。命令說明寫入 step。送出結果不明時不得自行重送或依賴該命令繼續測試。
 
-RF-01-012 使用的 Redfish 遍歷工具管理 HTTP Session、路徑帳密及後續 GET。每收到一跳回應，平台先將 HTTP evidence 保存於當前 Action 並給予 `evidence_id`，同名 Link 標頭保留原始順序。平台將該編號與本跳標頭交給 Case 檢查，檢查結束後才依跟隨條件處理下一跳。各 Checkpoint 可引用同一份 evidence。RF-01-002 的每跳 URI、狀態、標頭與本文均保存在平台的 HTTP 紀錄，Case 無須另建 `case_result["evidence"]`。
+| recovery | 使用方式 |
+|---|---|
+| read_only | 唯讀命令。重新進入相同快照時按事件次序重用已保存的結果 |
+| repeatable | 僅限可安全重複的動作，設定正整數 max_attempts |
+| verify_required | 設 verify，先唯讀查證。只有 not_executed 且仍獲授權時才可重送。completed、failed 回傳查證事實。in_progress、unknown 等待查明 |
+| manual_required | 禁止自動重送。保持 Interrupted 等候人工查證 |
 
-**保存進度與續跑。** 平台在首次執行及同一次 Resume 時確認全部必要連線。Resume 時重新讀取 Task Connection，複檢後依既有規則沿用已有最終判定的結果與觀察，識別尚待執行的項目。新一輪測試重新驗證。作者只需提供測試特有的恢復動作，例如查證 DUT 是否已完成重啟。
+平台查證函式有 platform.property_value、platform.resource_exists、platform.bmc_reset、platform.host_power_cycle、platform.redfish_task、platform.firmware_update。提供本次操作適用的 verify_uri。自訂 case.function_name 接收 (ctx, command)，做唯讀查詢並回傳 ctx.verification.completed(evidence_ids=...) 或其他對應結果。查證回傳值讀取 verification["outcome"]，不得據此捏造原始 HTTP 狀態。需追蹤非同步完成時設 track_completion=True。
 
-**證據與輸出。**
+Resume 重新進入原始快照的 run(ctx)。保持宣告、命令順序、參數、目標與輸入穩定。平台核對原始事件前綴，沿用既有編號、時間與內容。禁止用已處理 key 清單跳過後續判定，遍歷集合時使用可重現的順序。使用 ctx.input(prompt) 取得操作者輸入。Stop 後只可查證、還原及處置資源。
 
-平台將事件綁定當次 Case 執行與宣告快照，核對 Checkpoint 識別值屬於當前步驟，並依步驟編號及識別值保存證據。平台工具自動記錄通訊時間、命令、路徑、請求與回應、例外及失敗原因，並遮蔽密碼等敏感資料。
+### 可逆操作
 
-**步驟邊界與中途停止。** 離開 `with ctx.step(n)` 時，平台收束目前步驟、產生 Outcome，並在 test.log 與 HTML 依 Action、Outcome、各 Checkpoint 的宣告順序呈現。觀察在 Case 回報時即保存。即使遍歷中途停止，已回報的觀察仍可在該步驟查到。
-
-**Skip 與前置受阻。** 平台依作者明確指出的適用範圍，把 Skip 原因配到受影響且尚未執行的項目。RF-01-012 提早結束時，平台為尚無回報的宣告項目保留「未執行」與受阻原因。
-
-**最終狀態。** 平台依已回報的事實彙整結果。程式錯誤為 Error。操作失敗或有 FAIL 判定時為 Fail。其餘情況若前置受阻、仍有未執行項目或無任何通過的驗證，為 Block。可通過的結果中，有明確 C-PASS 才彙整為 C-PASS，否則為 Pass。
-
-**失敗摘要。** 未傳入自訂 `summary` 且有 Checkpoint 判 FAIL 時，平台產生預設的 Fail 摘要，依宣告順序列出失敗的 Checkpoint、當次顯示標籤與回報原因。同一個 Checkpoint 多筆 FAIL 計為一項；「未執行」的原因保留在該列。RF-01-002 的雙失敗摘要先列 Step 3 B，再列 Step 4 B，兩筆 Actual 留在各自的結果列。摘要同時寫入 `case_result["reason"]` 與 test log 的最終 Reason。
-
-**備註保存與呈現。** 平台將 Case 層級的備註保存在當次 Task Case 執行結果（`task_testcases.result_json` 的 `note` 欄位）。平台也將 Case 備註寫入 test.log 的 `Final result`。使用 `ReportedCase` 時，若最終為 C-PASS 且未另給 Case Note，平台會彙集明確判為 C-PASS 的 Checkpoint Note，去除重複文字後作為 Case Note。HTML 省略 Case 層級備註；Checkpoint 自己的 Note 顯示在該列的 Result 欄，與判定及 Actual 一起閱讀。
-
-### Case 共用的 test.log 與 HTML 報告格式（2026-11-26 定稿）
-
-兩種輸出使用相同的英文定位標籤及步驟順序。讀者可以從報告複製整個標籤，例如 `Step 2 | Checkpoint B`，直接在 test.log 搜尋。作者在 `TEST_CASE` 撰寫操作與驗證條件，並在執行時回報結果。平台依下表產生顯示標籤。
-
-| 定位標籤 | Description 來源 | 內容 |
-|---|---|---|
-| `Step n \| Action` | 步驟的 `step` 原文 | 開始執行操作。發送命令或 HTTP 請求時，平台將該次請求與回應證據放在此步。 |
-| `Step n \| Outcome` | 留白 | 平台產生 Outcome 列，依操作結果呈現完成狀態與已回報的 Actual。`COMPLETED` 表示操作已完成；驗證的 PASS／FAIL 來自 Case 的 Checkpoint 判定。例如 JSON 解析完成時，Actual 為 `{"top_level_type": "dict"}`，Judgement 為 `COMPLETED`。 |
-| `Step n \| Checkpoint A`、`Step n \| Checkpoint B` … | 該 Checkpoint 宣告的 `expected` 原文 | 每步從 A 起，依宣告順序固定分配字母。事件與證據仍以原有 Checkpoint 識別值配對。依第 4 節呈現判定與適用的 Expected、Actual、Reason、Note。 |
-
-**test.log。** 保留 Web UI Run Log、Platform connection、各步執行內容及最終結果的順序。步驟標題使用「定位標籤 | Description」，多行描述完整保留在標題下方，區塊內省略重複的 Description 欄位。Outcome 標題到 `Outcome` 為止，成功時列 Actual，再列 Judgement；操作失敗或前置受阻時列 Reason 與 Judgement，省略沒有取得的 Actual。以下為 RF-01-002 的完整 Outcome 區塊：
-
-```text
-Step 2 | Outcome
-Actual: {"top_level_type": "dict"}
-Judgement: COMPLETED
-```
-
-操作完成與驗證通過分別記錄。RF-01-002 步驟 2 依序顯示 Action、Outcome、Checkpoint A（可解析為 JSON）、Checkpoint B（最外層為物件）。平台按步驟保存操作與驗證的時間、請求、回應標頭與本文等證據。多筆觀察在易讀 log 顯示總數、各判定筆數及每種判定的第一筆，JSONL 保存完整逐筆事件。
-
-**HTML。** 每個定位標籤獨占一列。由左至右對齊定位標籤、Description、Result 三欄，直接從第一個 Action 列開始，省略可見的欄名列。Checkpoint 列不縮排，定位標籤與描述分別和 Action、Outcome 列的同欄內容靠左對齊。Outcome 的第二欄留白，第三欄顯示操作狀態，以及適用的 Actual 或 Reason。Checkpoint 的第三欄顯示判定及比較資料。HTTP 證據可在對應 Action 列展開。同一個 Action 有多筆 HTTP 證據時，平台會將它們收進該列一個預設收合的 `Details`，展開後可逐筆查看請求與回應。[RF-01-012 定稿 test.log](../../report-previews/RF-01-012-replay-test.log) · [RF-01-012 定稿 HTML 報告](../../report-previews/RF-01-012-replay-report.html)
-
-多筆觀察在同一列按判定分組，可展開逐筆閱讀，每筆顯示完整 Actual。已宣告而沒有資料的列保留，結果欄留白；已有 Skip 或受阻原因就顯示。保留 `0`、`false`、空字串等實際值。
-
-**觀察值的呈現。** RF-01-002 Step 5 以 `step.operation_result(actual={"present": present})` 回報讀取情況，再以 `step.record(value)` 記錄值。兩者會在同一個 Outcome 的 `actual` 中以 `operation` 和 `recorded` 表示。只有 `record` 時，Outcome 直接呈現記錄值。前置受阻時顯示 `Not executed` 與原因。
-
-
-## 6. Checkpoint 與命令復原
-
-復原會重新進入原始快照的 `run(ctx)`。保持 Step 編號和命令識別穩定，依序進入 `with ctx.step(n) as step`。已完成的 Checkpoint 會還原結果，可用 `step.done(key)` 略過相關操作。相同 key 的多筆觀察在最後一筆才使用 `final=True`（預設值），先前各筆傳入 `final=False`。中斷前尚未完成的一組觀察會重新收集。
-
-在 Step 內以 `commands` 字典宣告命令，鍵就是執行時使用的 `command_id`。操作說明統一寫在 `step`，命令內省略 `description`。以下範例用屬性值查證設定是否已生效。
+以下範例假設平台路徑、穩定序號和可逆屬性已由 Case 確認。把兩個命令宣告放在發出異動的 Step 內。使用前必須依設備規格調整，先以模擬設備驗證。
 
 ```python
 "commands": {
-    "set_mode": {
-        "recovery": "verify_required",
-        "verify": "platform.property_value",
-        "verify_uri": "/redfish/v1/Systems/1",
-        "property": "IndicatorLED",
-        "expected": "Off"
-    }
+    "change": {"recovery": "manual_required", "cleanup": "indicator"},
+    "undo": {"recovery": "manual_required", "cleanup": "indicator"}
 }
 ```
 
-呼叫 `step.redfish.patch(uri, body=body, command_id="set_mode")`。同一步對多個資源使用同一命令時，另傳穩定的 `target_id`。命令結果可能是已保存的回應，或是查證證據。後者的 `status` 為 `None`，須讀取 `verification` 的 `outcome` 與證據後再判定。查證本身不會替 Case 判為 PASS。
+```python
+def probe(io, target):
+    response = io.redfish.get(target)
+    if response.status_code != 200 or not response.complete:
+        raise ValueError("Cannot verify equipment identity and indicator.")
+    body = response.json()
+    return {"device_id": body["SerialNumber"], "value": body["IndicatorLED"]}
 
-| recovery | 送出後失去回應的處理 |
-|---|---|
-| `read_only` | 只讀。一般 Redfish GET／HEAD 可省略命令宣告。成功的 GET 預設重用原回應，重新探索時可指定 `refresh=True`。 |
-| `repeatable` | 作者確認可安全重複的操作，復原時允許重送。 |
-| `verify_required` | 指定 `verify`。只有查證結果為 `not_executed` 才會重送。 |
-| `manual_required` | 保持中斷，等待人工處理。未決寫入禁止直接重跑。 |
 
-平台工具為 `platform.property_value`、`platform.resource_exists`、`platform.bmc_reset`、`platform.host_power_cycle`、`platform.redfish_task`、`platform.firmware_update`。提供可唯讀查詢的 `verify_uri`。重置類比較指定屬性（預設 LastResetTime），工作類需有該次操作專屬的工作 URI。證據不足維持 Unknown。自訂查證使用 `case.function_name`，函式接收 `(ctx, command)`，只做查詢，回傳 `ctx.verification.completed(evidence=...)` 或同介面的 `in_progress`、`not_executed`、`failed`、`unknown`。原始 SDK 呼叫、外部程序與自行執行的命令不受 Step 命令保護。
+def restore(io, target, original):
+    io.redfish.patch(target, command_id="undo", body={"IndicatorLED": original})
+```
 
-動態項目使用 `step.targets(group, [(target_id, expected), ...])` 取得 `(key, target_id, present)`。首次完整列舉後固定順序與預期值。再次查詢時，新增項目不納入本次執行，消失項目以 `present=False` 交由作者判定。請勿在命令 ID、目標 ID、URI、觀察或證據中寫入密碼及權杖。隔離範例見[並行與復原測試](../web_ui/tests/test_parallel_execution.py)。
+在 Running Step，確認原值與新值不同，且設備識別來自可信資料。變更環境前先登錄，等待平台保存成功。
 
-### RF-01 範例
+```python
+ctx.register_cleanup("indicator", target=uri, device_id=serial,
+                     original=original, changed="Lit", probe="probe", restore="restore",
+                     manual_check="Verify the original LED state and serial number on the panel.")
+response = step.redfish.patch(uri, command_id="change", body={"IndicatorLED": "Lit"})
+```
 
-- [RF-01-002](../test_assets/redfish/rf_01_002_service_root_endpoint.py) 示範同源重新導向、獨立 Checkpoint、前置受阻及版本觀察。`run(ctx)` 可回傳觀察值字典，最終判定由平台彙整。
-- [RF-01-012](../test_assets/redfish/rf_01_012_relative_uri_references.py) 示範在遍歷中逐筆回報觀察。
-- [離線測試](../web_ui/tests/test_rf01_v1_cases.py) 使用模擬回應執行全部 13 支 RF-01 測項。
+作者仍需依實際回應判定。正常還原步驟使用 `ctx.restore_cleanup("indicator")`，並照常明確回報 Outcome。正常返回、錯誤或 Stop 時，平台在原程序結束後依後登錄先執行處理餘項。先讀現況，已是原值直接結清，設備或現況不符即停止，還原後重讀。IP 不可當作設備識別。非必要不開放 manual_check。查證、還原函式須可由原始快照在另一程序執行，不能依賴先前程序的全域變數或連線。
+
+Failed 或 Blocked 會暫停剩餘還原與後續 Case。工作台安全處置可重新查證、查證後重試，或依作者預先允許的條件人工確認。人工確認不產生 C-PASS。逐項豁免須授權及二次確認，終止後續 Case 並保留資源，解除鎖定要另行查證。只讀 Case 不需要登錄 Cleanup。
+
+### 結果與交付前驗證
+
+平台依序採用可信 FAIL、Error、豁免還原的 Block、因 Stop 未完成的 NR、受阻或無通過依據的 Block、C-PASS、PASS。異常中斷由平台處理 Interrupted、Stopped 與 Error，不補造 Outcome。Step 與 Checkpoint 狀態、操作 Outcome、最終 Judgement、每筆 Observation 與 Record 分開查閱。Test Log 和報告按宣告順序使用 Step n | Action、Outcome、Checkpoint A 等英文定位標籤。Log 的觀察時間到毫秒，報告到秒。
+
+交付前逐項驗證正常、明確不符、缺少前置、空集合、部分回應、逾時、受阻、Stop 和續跑。針對每個 Failure 同時驗 Reason、Note 及後續處置。驗證單次和逐筆判定、有效 FAIL 後發生 Error、先 PASS 後受阻、預期拒絕、敏感資料遮罩、未決寫入及還原。範例見 [RF-01-002](../test_assets/redfish/rf_01_002_service_root_endpoint.py)、[RF-01-012](../test_assets/redfish/rf_01_012_relative_uri_references.py)、[13 支離線測試](../web_ui/tests/test_rf01_v1_cases.py) 與 [Cleanup 測試](../web_ui/tests/test_execution_safety.py)。

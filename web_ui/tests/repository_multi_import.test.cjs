@@ -1,52 +1,96 @@
-const fs=require('fs'),path=require('path'),assert=require('assert/strict');
-const {chromium}=require('playwright');
-(async()=>{const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});try{
- const page=await browser.newPage(),writes=[],errors=[],cases=[];page.on('pageerror',e=>errors.push(e.message));
- const folders=[{id:'root',name:'BMC',is_root:true,parent_id:null,position:0,folder_path:'BMC'},{id:'target',name:'Target',parent_id:'root',position:0,folder_path:'BMC/Target'}];
- await page.route('http://import.test/**',async route=>{const u=new URL(route.request().url()),p=u.pathname;let data;
- if(p==='/api/projects')data={projects:[]};
- else if(p==='/api/repository/history')data=[];
- else if(p==='/api/repository/inspect')data={metadata:{name:'Replacement',modified_at:'2026-11-24T08:00:00Z'}};
- else if(p==='/api/repository/activity')data={status:'ok'};
- else if(p==='/api/repository/folders')data=folders;
- else if(p==='/api/repository/testcases'){
+const test=require('node:test'),assert=require('node:assert/strict');
+const {isolatedBrowserPage}=require('./isolated_browser_page.cjs');
+
+test('Repository imports validate each file, refresh the target and allow retries',async t=>{
+ const page=await isolatedBrowserPage(t),writes=[],errors=[];
+ page.setDefaultTimeout(8000);
+ page.on('pageerror',e=>errors.push(e.message));
+ const collection='/api/repository/testcases';
+ const created=await page.request.post('/api/repository/folders',{data:{name:'Target'}});
+ assert.ok(created.ok(),await created.text());
+ const target=(await created.json()).id;
+ const folder=page.locator('[data-folder-node="'+target+'"]');
+ async function command(action){
+  await page.locator('.repository-tools summary').hover();
+  await page.locator('[data-action=repo-'+action+']').click();
+ }
+ async function choose(files){
+  await folder.click();
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),command('import')]);
+  await chooser.setFiles(files);
+ }
+ function file(name,label,revision=false){
+  const metadata={name:label,schema_version:1,test_method:[{step_number:1,step:'Check 中文'}],
+   modified_at:revision?'2026-12-02T10:00:00+08:00':'2026-12-01T10:00:00+08:00'};
+  if(revision)Object.assign(metadata,{modify_from:'2026-12-01T10:00:00+08:00',change_summary:['Update step']});
+  const text=label?'TEST_CASE = '+JSON.stringify(metadata)+'\ndef run(ctx): pass\n':'invalid';
+  return {name,mimeType:'text/x-python',buffer:Buffer.from(text)};
+ }
+ let release;
+ const gate=new Promise(resolve=>{release=resolve;});
+ await page.route('**'+collection,async route=>{
   if(route.request().method()==='POST'){
-   const body=route.request().postDataJSON();writes.push(body);await new Promise(r=>setTimeout(r,100));
-   if(body.source==='invalid'){await route.fulfill({status:400,json:{error:'Invalid TEST_CASE declaration'}});return;}
-   const c={id:String(cases.length),name:'Case '+cases.length,folder_id:body.folder_id,metadata:{parameters:{}}};cases.push(c);data=c;
-  }else data=cases;
- }else{await route.fulfill({body:fs.readFileSync(path.resolve(__dirname,'../static',p==='/'?'index.html':p.slice(1))),contentType:p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html'});return;}
- await route.fulfill({json:data});});
- await page.goto('http://import.test/#/repository');await page.locator('[data-folder-node=target]').waitFor();
- async function choose(files){await page.locator('[data-folder-node=target]').click();const chooser=page.waitForEvent('filechooser');await page.locator('[data-action=repo-import]').click();await(await chooser).setFiles(files);}
- const file=(name,text)=>({name,mimeType:'text/x-python',buffer:Buffer.from(text)});
- await choose([file('one.py','first source 中文'),file('bad.py','invalid'),file('three.PY','third source')]);
- await page.locator('#repository-import-results').waitFor();assert.equal(await page.locator('[data-import-close]').isDisabled(),true);await page.keyboard.press('Escape');assert.equal(await page.locator('#repository-import-results').isVisible(),true);
- await page.locator('[data-import-close]:enabled').waitFor();assert.equal(writes.length,3);assert.ok(writes.every(w=>w.folder_id==='target'));assert.deepEqual(writes.map(w=>w.source),['first source 中文','invalid','third source']);assert.equal(cases.length,2);
- assert.match(await page.locator('[data-import-progress]').innerText(),/2 imported, 1 failed, 3 total/);assert.match(await page.locator('#repository-import-results tbody').innerText(),/bad.py[\s\S]*Invalid TEST_CASE declaration/);assert.equal(await page.locator('[data-repository-id]').count(),2);
- await page.locator('[data-import-close]').click();await choose([file('retry.py','corrected source')]);await page.locator('[data-import-close]:enabled').waitFor();assert.equal(cases.length,3);assert.equal(await page.locator('#repository-file-picker').inputValue(),'');assert.equal(await page.locator('#repository-file-picker').getAttribute('multiple'),'');
- await page.locator('[data-import-close]').click();
+   writes.push(route.request().postDataJSON());
+   await gate;
+  }
+  await route.continue();
+ });
+ await page.goto('/#/repository');
+ const files=[file('one.py','First'),file('bad.py'),file('three.PY','Third')];
+ const results=page.locator('#repository-import-results'),close=results.locator('[data-import-close]');
+ try{
+  await choose(files);
+  await results.waitFor();
+  assert.ok(await close.isDisabled());
+  await page.keyboard.press('Escape');
+  assert.ok(await results.isVisible());
+ }finally{release();}
+ await results.locator('[data-import-close]:enabled').waitFor();
+ assert.deepEqual(writes.map(w=>w.source),files.map(f=>f.buffer.toString()));
+ assert.ok(writes.every(w=>w.folder_id===target));
+ assert.match(await results.locator('[data-import-progress]').innerText(),/2 imported, 1 failed, 3 total/);
+ assert.match(await results.locator('tbody tr').nth(1).innerText(),/bad.py\s+Failed\s+\S/);
  const rows=page.locator('tr[data-repository-id]');
- await rows.nth(0).click();await rows.nth(2).click({modifiers:['Shift']});
+ assert.equal(await rows.count(),2);
+ await close.click();
+ await choose([file('retry.py','Retry')]);
+ await results.locator('[data-import-close]:enabled').waitFor();
+ assert.equal(await rows.count(),3);
+ const saved=await (await page.request.get(collection)).json();
+ assert.deepEqual(saved.map(c=>c.name).sort(),['First','Retry','Third']);
+ assert.ok(saved.every(c=>c.folder_id===target));
+ assert.equal(await page.locator('#repository-file-picker').inputValue(),'');
+ assert.ok(await page.locator('#repository-file-picker').evaluate(el=>el.multiple));
+ await close.click();
+ await rows.first().click();
+ await rows.last().click({modifiers:['Shift']});
  assert.equal(await page.locator('.repo-selected').count(),3);
- await rows.nth(1).click({modifiers:['Control']});assert.equal(await page.locator('.repo-selected').count(),2);
- await rows.nth(0).click({button:'right'});assert.equal(await page.locator('.case-context-menu').count(),0);
- assert.equal(await page.locator('#repository-table input[type=checkbox]').count(),0);
- await rows.nth(0).click();await page.locator('[data-action=repo-replace]').click();
- await page.locator('.repo-operation input[type=file]').setInputFiles(file('new.py','next'));
- await page.locator('[data-action=repo-confirm]:enabled').waitFor();
- assert.match(await page.locator('[data-candidate]').innerText(),/Replacement/);
- await page.locator('[data-action=repo-close]').click();
- await page.locator('[data-folder-node=target]').click();await page.locator('[data-action=repo-folder]').click();
- assert.equal(await page.locator('#repository-create-folder-form').getAttribute('data-parent-id'),'target');
- await page.locator('[data-action=cancel-repository-folder]').click();
- assert.equal(await page.locator('.repository-tools button').filter({hasText:/^Select all$/i}).count(),0);
- await page.locator('[data-folder-node=target]').click();
- await rows.first().click({modifiers:['Control']});
+ await rows.nth(1).click({modifiers:['Control']});
  assert.equal(await page.locator('.repo-selected').count(),2);
- await page.locator('[data-action=repo-delete]').click();assert.equal(await page.locator('.repo-operation select').inputValue(),'keep');
- await page.locator('[data-action=repo-close]').click();await page.locator('[data-action=repo-history]').click();
- await page.locator('.repo-operation th').first().waitFor();
- assert.equal(await page.locator('.repo-operation th').allTextContents().then(xs=>xs.length),4);
- assert.deepEqual(errors,[]);console.log('PASS: multi-file selection, destination preservation, UTF-8 source, per-file validation errors, continue after failure, summary/list refresh, busy close protection and subsequent import. Mock APIs only.');
-}finally{await browser.close();}})().catch(e=>{console.error(e);process.exit(1)});
+ await rows.first().click({button:'right'});
+ assert.equal(await page.locator('.case-context-menu,#repository-table input[type=checkbox]').count(),0);
+ await rows.filter({hasText:'First'}).click();
+ await command('replace');
+ const dialog=page.locator('dialog[open]');
+ await dialog.locator('input[type=file]').setInputFiles(file('new.py','First',true));
+ await dialog.locator('[data-action=repo-confirm]:enabled').waitFor();
+ assert.match(await dialog.innerText(),/First/);
+ await page.keyboard.press('Escape');
+ await folder.click();
+ await command('folder');
+ assert.equal(await page.locator('#repository-create-folder-form').getAttribute('data-parent-id'),target);
+ await page.keyboard.press('Escape');
+ await folder.click();
+ await rows.first().click({modifiers:['Control']});
+ assert.equal(await page.locator('.repo-selected').count(),4);
+ await command('delete');
+ assert.equal(await dialog.locator('select').inputValue(),'');
+ await dialog.locator('select').selectOption('keep');
+ assert.match(await dialog.innerText(),/Folders: 1, Test Cases: 0/);
+ await page.keyboard.press('Escape');
+ await command('history');
+ await dialog.locator('tbody tr').first().waitFor();
+ assert.deepEqual(await dialog.locator('th').allTextContents(),['Time','Operator','Change']);
+ assert.match(await dialog.innerText(),/Retry/);
+ assert.deepEqual(errors,[]);
+});

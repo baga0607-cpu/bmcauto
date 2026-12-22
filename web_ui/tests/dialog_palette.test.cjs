@@ -903,8 +903,8 @@ test('DUT Config shares capture history between Task Info and Execution Settings
     const capture={id,targets:{BMC:'bmc.invalid','DUT OS':'dut.invalid','SSH port':2222},warnings:['No IPMI'],
       summary:[{name:'BMC Version',value:'1.3'+id,source:'IPMI · DUT LAN · MC'},
         {name:'Management Board/Serial Number',value:'N/A',source:'—'},
-        {name:'Memory',value:'Samsung DDR5 2R PC5-4800 *8',source:'DUT OS · DMI'},
-        {name:'Storage',value:'Advantech SQF-C8MV4-480GDENH *1',source:'DUT OS · lsblk'}],
+        {name:'Memory',value:'Example DDR5 2R PC5-4800 *8',source:'DUT OS · DMI'},
+        {name:'Storage',value:'Example SSD MODEL-0000 480GB *1',source:'DUT OS · lsblk'}],
       sections:[{name:'OS_info',rows:[{name:'Linux',value:'<b>Example</b>'}]}]};
     await route.fulfill({json:{latest:history.length,history,capture}});
   });
@@ -1198,7 +1198,20 @@ test('Execution, reports, floating viewer and parameter editor palettes',async t
   assert.ok(caseReport.x+caseReport.width<lower.x && caseReport.y===lower.y);
   for(const [name,roles] of [['execution-parameters',[P,S]],['execution-scope',[P,S]],['execution-report-preview',[S,S]]]){
     if(name==='execution-scope')await page.getByRole('button',{name:'Settings',exact:true}).click();
-    await action(name);
+    if(name==='execution-report-preview'){
+      // Hold the real request so loading cannot end during a palette sample.
+      let release;
+      const gate=new Promise(resolve=>{release=resolve;});
+      await page.route('**/report-preview',async route=>{await gate;await route.continue();},{times:1});
+      try{
+        await action(name);
+        await modal.locator('[data-preview-refresh]:disabled').waitFor();
+        assert.equal(await modal.getAttribute('aria-busy'),'true');
+      }finally{release();}
+      await modal.locator('[data-preview-refresh]:enabled').waitFor();
+      assert.equal(await modal.getAttribute('aria-busy'),'false');
+      assert.match(await modal.innerText(),/Preview loaded/);
+    }else await action(name);
     await modal.locator('button').last().waitFor();
     if(name==='execution-parameters')await modal.locator('button[type=submit]').waitFor();
     await inspect(roles);await page.keyboard.press('Escape');

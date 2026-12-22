@@ -64,12 +64,8 @@ class MethodItemsTest(unittest.TestCase):
 
         with patch.object(socket.socket, "connect", side_effect=AssertionError("No network")), \
              patch.object(requests, "Session", Session):
-            if expected == "Pass":
-                run_module(module, None, context)
-            else:
-                with self.assertRaises(module.CaseFailure if expected == "Fail" else RuntimeError):
-                    run_module(module, None, context)
-        self.assertEqual(context["case_result"]["status"], expected)
+            run_module(module, None, context)
+        self.assertEqual(context["case_result"]["status"].upper(), expected.upper())
         rows = [r for r in logger.records if r["kind"] == "step"]
         declared = dict(declared_method_items(module.TEST_CASE["test_method"]))
         by_key = {r["result"].get("checkpoint_id", r["result"].get("method_index")): r for r in rows}
@@ -89,7 +85,7 @@ class MethodItemsTest(unittest.TestCase):
         for url, kwargs, trust_env, auth in calls:
             self.assertTrue(url.startswith("https://bmc.invalid/"))
             self.assertEqual(kwargs, {"headers": {"Accept": "application/json"},
-                                     "verify": True, "timeout": 15, "allow_redirects": False})
+                                     "stream": True, "verify": True, "timeout": 15, "allow_redirects": False})
             self.assertFalse(trust_env)
             self.assertEqual(auth, ("synthetic", "test"))
         aliases = [["S1","C1","S2","C2a","C2b","S3","C3a","C3b","C3c"],["S1","C1","S2","C2a","C2b","S3","C3a","C3b","S4","C4a","C4b","S5","R5"]]
@@ -159,7 +155,7 @@ class MethodItemsTest(unittest.TestCase):
         self.assertEqual(rows["C3b"]["status"], "FAIL")
         self.assertEqual(rows["C4b"]["status"], "FAIL")
         self.assertEqual(rows["S5"]["status"], "COMPLETED")
-        self.assertEqual(rows["S5"]["actual"]["recorded"], 123)
+        self.assertEqual(rows["S5"]["records"], [{"present":True,"value":123}])
         expected_reasons = [
             "The @odata.type value does not match either accepted ServiceRoot type format.",
             "The @odata.id value must equal /redfish/v1/ exactly, including the trailing slash.",
@@ -170,13 +166,13 @@ class MethodItemsTest(unittest.TestCase):
             "2 checkpoints failed.", "Step 3 | Checkpoint B | " + expected_reasons[0],
             "Step 4 | Checkpoint B | " + expected_reasons[1]])
         self.assertEqual(ctx["_tc_status"], "FAIL")
-        self.assertEqual(ctx["case_result"]["observations"]["RedfishVersion"], 123)
+        self.assertEqual(ctx["case_result"]["steps"][4]["records"][0]["value"], 123)
         rows, _, _, _ = self.run_case(1, [response({})], "Fail")
         for key in ("C3a", "C4a"):
             self.assertEqual(rows[key]["status"], "FAIL")
         for key in ("C3b", "C4b"):
             self.assertEqual(rows[key]["status"], "Not executed")
-        self.assertEqual(rows["S5"]["actual"]["recorded"], "Not present")
+        self.assertEqual(rows["S5"]["records"], [{"present":False,"value":None}])
 
     def test_002_blocked_items_keep_the_prerequisite_reason(self):
         scenarios = [
@@ -201,14 +197,14 @@ class MethodItemsTest(unittest.TestCase):
                     for key in ("S3", "S4", "S5"):
                         self.assertEqual(rows[key]["status"], "COMPLETED")
                     self.assertEqual([rows[k]["status"] for k in ("C4a", "C4b")], ["PASS", "PASS"])
-                    self.assertEqual(rows["S5"]["actual"]["recorded"], "1.18.0")
+                    self.assertEqual(rows["S5"]["records"][0]["value"], "1.18.0")
 
     def test_record_never_judges_value_or_presence(self):
         for value in (None, False, 0, "", "1.2.3", {"unusual": True}, float("nan"), float("inf")):
             rows, _, _, _ = self.run_case(1, [response(dict(GOOD[1], RedfishVersion=value))])
             self.assertEqual(rows["S5"]["status"], "COMPLETED")
         rows, _, _, _ = self.run_case(1, [response(GOOD[1])])
-        self.assertEqual(rows["S5"]["actual"]["recorded"], "Not present")
+        self.assertEqual(rows["S5"]["records"], [{"present":False,"value":None}])
 
     def test_accepted_service_root_types(self):
         for kind in ("#ServiceRoot.ServiceRoot", "#ServiceRoot.v99_23_17.ServiceRoot"):
@@ -225,32 +221,33 @@ class MethodItemsTest(unittest.TestCase):
         for i in range(2):
             redirects = [response("", 307, {"Location": f"/hop{n}"}) for n in range(6)]
             self.run_case(i, redirects[:5] + [response(GOOD[i])])
-            self.run_case(i, redirects, "Fail")
+            self.run_case(i, redirects, "Block")
             for location in ("https://other.invalid/x", "http://bmc.invalid/x",
                              "https://user:pw@bmc.invalid/x", "https://bmc.invalid:bad/x",
                              CASES[i].ENDPOINT):
-                rows, _, _, calls = self.run_case(i, [response("", 302, {"Location": location})], "Fail")
+                rows, _, _, calls = self.run_case(i, [response("", 302, {"Location": location})], "Block")
                 self.assertEqual(len(calls), 1)
                 self.assertEqual(rows["S1"]["status"], "FAILED")
                 self.assertEqual(rows["C1"]["status"], "Not executed")
-            self.run_case(i, [response("", 301)], "Fail")
+            self.run_case(i, [response("", 301)], "Block")
 
     def test_failure_error_dependency_and_sensitive_headers(self):
         for i in range(2):
-            self.run_case(i, [requests.Timeout("offline")], "Fail")
+            self.run_case(i, [requests.Timeout("offline")], "Block")
             rows, _, _, _ = self.run_case(i, [RuntimeError("offline defect")], "Error")
             self.assertEqual(rows["S1"]["status"], "ERROR")
             for settings in ({}, {"host": None}, {"host": "https://bmc.invalid:bad"}):
-                self.run_case(i, [], "Fail", settings)
-            with patch.dict(sys.modules, {"requests" if i == 0 else "redfish_route": None}):
-                self.run_case(i, [], "Error")
+                from case_events import Interrupted
+                with self.assertRaises(Interrupted):
+                    self.run_case(i, [], "Fail", settings)
+            self.run_case(i, [RuntimeError("platform dependency unavailable")], "Error")
             _, context, log, _ = self.run_case(i, [response(GOOD[i], headers={
                 "Authorization": "private-auth", "Set-Cookie": "private-cookie",
                 "X-Auth-Token": "private-token", "Content-Type": "application/json"})])
             self.assertNotIn("private-", log)
-            self.assertNotIn("evidence", context["case_result"])
+            self.assertNotIn("private-", json.dumps(context["case_result"]))
             hop, = [r for r in context["log"].records if r["kind"] == "http"]
-            self.assertEqual((hop["step_number"], hop["evidence_id"], hop["status"]), (1, 1, 200))
+            self.assertEqual((hop["step_number"], hop["evidence_id"], hop["status"]), (1, next(iter(context["case_result"]["evidence"])), 200))
             self.assertEqual(json.loads(hop["body"]), GOOD[i])
 
     def test_legacy_log_adapter(self):

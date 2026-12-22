@@ -142,8 +142,14 @@ def run(ctx):
             events=[e.payload for e in s.query(ExecutionEvent)]
             self.assertEqual(sum(e.get('stage')=='dispatching' for e in events),1)
             self.assertEqual(sum(e['type']=='checkpoint' for e in events),1)
-        self.assertEqual(self.client.post(url,json=dict(action='skip',execution_token=self.read()['execution_token'])).status_code,200)
-        self.assertEqual(self.wait('task1',None)['testcases'][0]['status'],'Block')
+        # A fresh token must not let Skip or Stop discard an unresolved write.
+        self.assertEqual(self.client.post(url,json=dict(action='skip',execution_token=self.read()['execution_token'])).status_code,409)
+        self.assertEqual(self.client.post('/api/tasks/task1/execution/stop',
+            json=dict(execution_token=self.read()['execution_token'])).status_code,200)
+        stopped=self.wait('task1','Interrupted')
+        self.assertEqual(self.start('task2').status_code,409)
+        self.assertEqual(self.client.post(url,json=dict(action='checkpoint',
+            execution_token=self.read()['execution_token'])).status_code,409)
 
     def test_atomic_start_and_reboot_while_running(self):
         self.create(fixtures.SOURCE)
@@ -172,11 +178,11 @@ def run(ctx):
         self.create(fixtures.SOURCE)
         def configure(task,**values):
             self.assertEqual(self.client.put('/api/tasks/'+task+'/settings',json=values).status_code,200)
-        configure('task1',lan_ports=[dict(ip='10.0.0.1'),dict(ip='10.0.0.2')],
+        configure('task1',lan_ports=[dict(ip='192.0.2.1'),dict(ip='192.0.2.2')],
                   cs_host='rack.example',dut_connect_cmd='telnet 0 9001',dut_os_host_ip='2001:db8::1')
         with patch.object(execution_batch,'dispatch'):
             self.assertEqual(self.start().status_code,200)
-            for kind,values in [('BMC LAN',dict(host='https://10.0.0.2:8443/')),
+            for kind,values in [('BMC LAN',dict(host='https://192.0.2.2:8443/')),
                                 ('DUT OS',dict(dut_os_host_ip='2001:db8:0::1')),
                                 ('Console',dict(cs_host='RACK.EXAMPLE',cs_port=2222,dut_connect_cmd='telnet localhost 9001'))]:
                 configure('task2',**dict({'host':'https://other.invalid'},**values))
@@ -221,6 +227,70 @@ def run(ctx):
             checks=[e for e in result['recovery'] if e['type']=='checkpoint']
             self.assertEqual([e['result']['actual'] for e in checks],['A','B'])
             self.assertEqual(len(result['report_definition']['test_method'][0]['checkpoints']),2)
+
+    def test_worker_exit_between_observations(self):
+        self.create('''TEST_CASE={'schema_version':1,'name':'Recover observations','test_method':[{
+            'step_number':1,'step':'Check links','checkpoints':{'link':{'expected':'valid','target_required':True}}}]}
+def run(ctx):
+    import os
+    from pathlib import Path
+    step=ctx.step(1)
+    step.start()
+    check=step.checkpoint('link')
+    check.start()
+    check.observe('PASS',actual='first',target_id='same')
+    marker=Path(__file__).with_suffix('.cut')
+    if not marker.exists():
+        marker.touch()
+        os._exit(7)
+    check.observe('FAIL',actual='second',target_id='same',reason='invalid')
+    check.finish()
+    step.outcome('Success')
+    step.finish()
+''')
+        self.assertEqual(self.start().status_code,200)
+        self.wait('task1','Interrupted')
+        url='/api/tasks/task1/testcases/'+self.ids[0]+'/logs'
+        state=self.client.get(url).get_json()['progress']
+        self.assertNotIn('status',state)
+        checkpoint=state['steps'][0]['checkpoints']['link']
+        self.assertEqual(checkpoint['status'],'Interrupted')
+        self.assertIsNone(checkpoint['judgement'])
+        reply=self.client.post('/api/tasks/task1/execution/resume',
+            json=dict(action='checkpoint',execution_token=self.read()['execution_token']))
+        self.assertEqual(reply.status_code,200)
+        self.assertEqual(self.wait('task1',None)['testcases'][0]['status'],'Failed')
+        data=self.client.get(url).get_json()['result']
+        rows=data['steps'][0]['checkpoints']['link']['observations']
+        self.assertEqual(rows[0],checkpoint['observations'][0])
+        self.assertEqual([r['judgement'] for r in rows],['PASS','FAIL'])
+        self.assertEqual(sum(e['type']=='observation' for e in data['recovery']),2)
+
+    def test_explicit_worker_and_sqlite(self):
+        self.create('''TEST_CASE={'schema_version':1,'name':'Inspect manually','test_method':[{
+            'step_number':1,'step':'Inspect','checkpoints':{'x':{'expected':'ok','target_required':False}}}]}
+def run(ctx):
+    step=ctx.step(1)
+    step.start()
+    step.outcome('Success')
+    check=step.checkpoint('x')
+    check.start()
+    check.observe('PASS',actual=None)
+    check.finish()
+    step.finish()
+''')
+        (self.root/'redfish.py').write_text('def redfish_client(**kw): raise AssertionError()',encoding='utf-8')
+        self.assertEqual(self.start().status_code,200)
+        final=self.wait('task1',None)
+        self.assertEqual(final['testcases'][0]['status'],'Passed')
+        with self.Session() as session:
+            row=session.query(TaskTestCase).filter_by(task_id='task1').one()
+            data=json.loads(row.result_json)
+            self.assertEqual(data['steps'][0]['status'],'Completed')
+            self.assertEqual(data['steps'][0]['checkpoints']['x']['observations'][0]['observation_id'],'OBS001')
+            from case_events import Journal
+            journal=Journal(data['recovery'],None,())
+            self.assertEqual(journal.events[-1]['type'],'final')
 
     def test_sdk_retry_cannot_duplicate_write(self):
         attempts=[]

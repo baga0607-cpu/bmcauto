@@ -48,8 +48,13 @@ function toast(message, error=false) {
  notices.showPopover();
  notificationTimer=setTimeout(()=>notices.remove(),error?12000:5000);
 }
+let safetySession='';
 async function api(url, method='GET', data, signal) {
-  const response = await fetch(url, {method,signal,headers:data ? {'Content-Type':'application/json'} : {},body:data ? JSON.stringify(data) : undefined});
+  const headers=data ? {'Content-Type':'application/json'} : {};
+  if(safetySession && (/^\/api\/tasks\/[^/]+\/execution\/safety$/.test(url)||url==='/api/operator/logout')){
+    headers['X-BMCAgent-Session']=safetySession;
+  }
+  const response = await fetch(url, {method,signal,headers,body:data ? JSON.stringify(data) : undefined});
   if(response.headers.get('X-BMCAgent-Execution')==='managed')state.serverExecution=true;
   const result = await response.json().catch(()=>({error:'The service returned an unreadable response.'}));
   if (!response.ok) { const error=new Error(result.error || `Request failed (${response.status}).`); error.status=response.status;error.details=result; throw error; }
@@ -215,7 +220,7 @@ async function projectSectionPage(project) {
 async function refresh(render=true) { const result=await api('/api/projects'); state.projects=result.projects; drawTree(); if(render) await draw(); }
 function matrixStatus(value) {
   if(value===null)return '<span class="help" title="Not in Task scope">—</span>';
-  const style={PASS:'passed','C-PASS':'c-pass',FAIL:'failed',Block:'blocked',NR:'tbd',Running:'running'}[value];
+  const style={PASS:'passed','C-PASS':'c-pass',FAIL:'failed',Block:'blocked',Error:'error',NR:'tbd',Running:'running'}[value];
   return `<span class="status ${style}">${value}</span>`;
 }
 function normalizedPlanName(value){return value.trim().replace(/\s+/gu,'_');}
@@ -224,7 +229,7 @@ function sizePlanColumns() {
   if(!cell)return;
   const style=getComputedStyle(cell),canvas=document.createElement('canvas'),measure=canvas.getContext('2d');
   measure.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const labels=['Total Cases','Completion','PASS','C-PASS','FAIL','Block','Not Run','Task'];
+  const labels=['Total Cases','Completion','PASS','C-PASS','FAIL','Block','Error','Not Run','Task'];
   const width=Math.ceil(Math.max(...labels.map(label=>measure.measureText(label).width))+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight))+2;
   table.style.setProperty('--summary-column-width',width+'px');
   const create=$('.plan-list-footer button');
@@ -240,9 +245,9 @@ function planList(project, readOnly=false) {
   const rows=project.plans.map(plan=>{
     const summary=PlanMatrix.summarize(plan),expanded=state.expandedPlans?.has(plan.id),matrixId='matrix-'+plan.id;
     const matrix=`<div class="table-wrap plan-matrix" id="${escape(matrixId)}"><table aria-label="${escape(plan.name)} Matrix"><thead><tr><th scope="col">Case</th>${plan.tasks.map(task=>`<th scope="col"><a href="${path(project,plan,task)}">${escape(task.name)}</a></th>`).join('')}<th scope="col">Final</th></tr></thead><tbody>${summary.rows.map(row=>`<tr><th scope="row">${escape(row.name)}</th>${row.cells.map(cell=>`<td>${matrixStatus(cell)}</td>`).join('')}<td>${matrixStatus(row.final)}</td></tr>`).join('')||`<tr><td colspan="${plan.tasks.length+2}">No Test Cases</td></tr>`}</tbody></table></div>`;
-    return `<tr><td><a href="${path(project,plan)}">${escape(plan.name)}</a></td><td>${summary.total}</td><td>${summary.completed}/${summary.total}</td><td>${summary.counts.PASS}</td><td>${summary.counts['C-PASS']}</td><td>${summary.counts.FAIL}</td><td>${summary.counts.Block}</td><td>${summary.counts.NR}</td><td>${button(String(plan.tasks.length),'toggle-plan-matrix','small-button matrix-toggle',`data-id="${escape(plan.id)}" aria-label="${escape(plan.name)} Task Matrix" aria-expanded="${Boolean(expanded)}" aria-controls="${escape(matrixId)}"`)}</td></tr><tr ${expanded?'':'hidden'} class="matrix-row"><td colspan="9">${matrix}</td></tr>`;
+    return `<tr><td><a href="${path(project,plan)}">${escape(plan.name)}</a></td><td>${summary.total}</td><td>${summary.completed}/${summary.total}</td><td>${summary.counts.PASS}</td><td>${summary.counts['C-PASS']}</td><td>${summary.counts.FAIL}</td><td>${summary.counts.Block}</td><td>${summary.counts.Error}</td><td>${summary.counts.NR}</td><td>${button(String(plan.tasks.length),'toggle-plan-matrix','small-button matrix-toggle',`data-id="${escape(plan.id)}" aria-label="${escape(plan.name)} Task Matrix" aria-expanded="${Boolean(expanded)}" aria-controls="${escape(matrixId)}"`)}</td></tr><tr ${expanded?'':'hidden'} class="matrix-row"><td colspan="10">${matrix}</td></tr>`;
   }).join('');
-  return `<div class="table-wrap plan-overview"><table><thead><tr><th>Plan</th><th>Total Cases</th><th>Completion</th><th>PASS</th><th>C-PASS</th><th>FAIL</th><th>Block</th><th>Not Run</th><th data-no-translate>Task</th></tr></thead><tbody>${rows}${!rows?'<tr><td colspan="9">No Test Plans</td></tr>':''}</tbody></table></div>${readOnly?'':`<div class="plan-list-footer"><a href="${path(project)}/plans">Open Plans</a></div>`}`;
+  return `<div class="table-wrap plan-overview"><table><thead><tr><th>Plan</th><th>Total Cases</th><th>Completion</th><th>PASS</th><th>C-PASS</th><th>FAIL</th><th>Block</th><th>Error</th><th>Not Run</th><th data-no-translate>Task</th></tr></thead><tbody>${rows}${!rows?'<tr><td colspan="10">No Test Plans</td></tr>':''}</tbody></table></div>${readOnly?'':`<div class="plan-list-footer"><a href="${path(project)}/plans">Open Plans</a></div>`}`;
 }
 // Keep old Plan deep links and saved IDs. A SKU without a Plan has its own selection key.
 function planChoices(project){
@@ -403,17 +408,17 @@ function reportPage(project){
     const disabled=busy||(kind==='plan'?plan.locked:task.execution_active||choice.plans.has(plan.id));
     return `<input type="checkbox" data-report-select="${kind}" data-plan-id="${escape(plan.id)}" ${task?`data-task-id="${escape(task.id)}"`:''} aria-label="${escape((task?.name||plan.name)+' '+(task?'Task Report':'Final Report'))}" ${checked?'checked':''} ${disabled?'disabled':''}>`;
   };
-  const numbers=(summary,count)=>`<td>${summary.total}</td><td>${summary.completed}/${summary.total}</td><td>${summary.counts.PASS}</td><td>${summary.counts['C-PASS']}</td><td>${summary.counts.FAIL}</td><td>${summary.counts.Block}</td><td>${summary.counts.NR}</td><td>${count}</td>`;
+  const numbers=(summary,count)=>`<td>${summary.total}</td><td>${summary.completed}/${summary.total}</td><td>${summary.counts.PASS}</td><td>${summary.counts['C-PASS']}</td><td>${summary.counts.FAIL}</td><td>${summary.counts.Block}</td><td>${summary.counts.Error}</td><td>${summary.counts.NR}</td><td>${count}</td>`;
   const rows=project.plans.map(plan=>{
     const expanded=state.reportExpanded.has(plan.id),summary=PlanMatrix.summarize(plan),children='report-plan-'+plan.id;
-    const matrix=state.reportMatrices.has(plan.id)?`<tr class="report-matrix-row"><td colspan="9"><div class="table-wrap plan-matrix"><table><thead><tr><th>Case</th>${plan.tasks.map(t=>`<th><a href="${TaskManagement.infoLink(t)}">${escape(t.name)}</a></th>`).join('')}<th>Final</th></tr></thead><tbody>${summary.rows.map(row=>`<tr><th scope="row">${escape(row.name)}</th>${row.cells.map(cell=>`<td>${matrixStatus(cell)}</td>`).join('')}<td>${matrixStatus(row.final)}</td></tr>`).join('')||`<tr><td colspan="${plan.tasks.length+2}">No Test Cases</td></tr>`}</tbody></table></div></td></tr>`:'';
+    const matrix=state.reportMatrices.has(plan.id)?`<tr class="report-matrix-row"><td colspan="10"><div class="table-wrap plan-matrix"><table><thead><tr><th>Case</th>${plan.tasks.map(t=>`<th><a href="${TaskManagement.infoLink(t)}">${escape(t.name)}</a></th>`).join('')}<th>Final</th></tr></thead><tbody>${summary.rows.map(row=>`<tr><th scope="row">${escape(row.name)}</th>${row.cells.map(cell=>`<td>${matrixStatus(cell)}</td>`).join('')}<td>${matrixStatus(row.final)}</td></tr>`).join('')||`<tr><td colspan="${plan.tasks.length+2}">No Test Cases</td></tr>`}</tbody></table></div></td></tr>`:'';
     const taskRows=plan.tasks.map(task=>{
       const ids=new Set(task.testcases.map(c=>c.id)),taskSummary=PlanMatrix.summarize({...plan,testcases:plan.testcases.filter(c=>ids.has(c.id)),tasks:[task]});
       return `<tr class="report-task-row"><td><div class="report-task-label">${check('task',plan,task)}<a href="${TaskManagement.infoLink(task)}" data-no-translate>${escape(task.name)}</a></div></td>${numbers(taskSummary,'—')}</tr>`;
-    }).join('')||'<tr><td colspan="9" class="help">No Tasks yet</td></tr>';
+    }).join('')||'<tr><td colspan="10" class="help">No Tasks yet</td></tr>';
     return `<tbody><tr class="report-plan-row"><td><div class="report-plan-label">${check('plan',plan)}<button type="button" class="report-plan-toggle" data-action="report-plan-toggle" data-id="${escape(plan.id)}" aria-expanded="${expanded}" aria-controls="${escape(children)}" ${busy?'disabled':''}><span class="report-chevron ${expanded?'is-open':''}">${icon('chevron')}</span><span data-no-translate>${escape(plan.name)}</span></button></div></td>${numbers(summary,button(String(plan.tasks.length),'report-matrix','small-button',`data-id="${escape(plan.id)}" aria-label="${escape(plan.name)} Task Matrix" aria-expanded="${state.reportMatrices.has(plan.id)}" ${busy?'disabled':''}`))}</tr></tbody><tbody id="${escape(children)}" ${expanded?'':'hidden'}>${taskRows}${matrix}</tbody>`;
   }).join('');
-  return `<section class="report-workspace" aria-label="Report"><div class="toolbar"><div class="actions">${button(selecting?'Cancel selection':'Select Report','report-select','',busy?'disabled':'')}${selecting?button(busy?'Generating report…':'Generate Report','report-generate','primary',!selected||busy?'disabled':''):''}</div>${selecting?'<span class="help">Select Plans or Tasks, then arrange formal and reference reports.</span>':''}</div><div class="table-wrap plan-overview report-overview"><table><thead><tr><th>Plan / Task</th><th>Total Cases</th><th>Completion</th><th>PASS</th><th>C-PASS</th><th>FAIL</th><th>Block</th><th>Not Run</th><th>Task</th></tr></thead>${rows||'<tbody><tr><td colspan="9">No Test Plans</td></tr></tbody>'}</table></div></section>`;
+  return `<section class="report-workspace" aria-label="Report"><div class="toolbar"><div class="actions">${button(selecting?'Cancel selection':'Select Report','report-select','',busy?'disabled':'')}${selecting?button(busy?'Generating report…':'Generate Report','report-generate','primary',!selected||busy?'disabled':''):''}</div>${selecting?'<span class="help">Select Plans or Tasks, then arrange formal and reference reports.</span>':''}</div><div class="table-wrap plan-overview report-overview"><table><thead><tr><th>Plan / Task</th><th>Total Cases</th><th>Completion</th><th>PASS</th><th>C-PASS</th><th>FAIL</th><th>Block</th><th>Error</th><th>Not Run</th><th>Task</th></tr></thead>${rows||'<tbody><tr><td colspan="10">No Test Plans</td></tr></tbody>'}</table></div></section>`;
 }
 function bindReportSelection(){
   const choice=state.reportSelection;if(!choice)return;
@@ -1146,12 +1151,117 @@ async function stopManagedTask(task){
    }catch(error){dialog.querySelector('[role=alert]').textContent=error.message;control.disabled=false;}
  };
 }
+async function openSafety(task){
+ const url='/api/tasks/'+encodeURIComponent(task.id)+'/execution/safety';
+ const view=await api(url);
+ if(!view.run_id){toast('No safety record for this Task.');return;}
+ const item=[...view.cleanup].reverse().find(c=>!['Completed','Waived'].includes(c.state));
+ const actions=view.actions||[];
+ const labels={verify_stopped:'Verify worker termination',resolve_write:'Resolve outstanding writes',recheck:'Check restoration without writing',retry:'Retry restoration after verification',manual:'Confirm manual restoration',waive:'Waive this cleanup',release:'Release retained lock',resume:'Resume after safety review'};
+ const details=value=>'<pre>'+escape(JSON.stringify(value,null,2))+'</pre>';
+ const fold=(title,value)=>'<details><summary>'+escape(title)+'</summary>'+details(value)+'</details>';
+ const warning=text=>'<p class="safety-warning">'+escape(text)+'</p>';
+ const progress=view.progress||{};
+ const body='<section class="safety-review"><h3>'+escape(task.name)+' · '+escape(view.phase||'Closed')+'</h3>'+
+   '<p>Resource lock · '+escape(view.state)+' · '+escape(view.run_id)+'</p>'+
+   '<ul>'+view.resources.map(r=>'<li>'+escape(r.join(' · '))+'</li>').join('')+'</ul>'+
+   (view.provisional_status?warning('Pending safety review · '+executionStatuses[view.provisional_status]):'')+
+   (view.orphan?warning('Verify that previous workers and connections have stopped.'): '')+
+   (view.unresolved?warning('Outstanding write. Verify the device before continuing. Stop the run before recording a manual resolution.'):'')+
+   (view.state==='Held'?warning('This group remains locked until its physical disposition is verified.'): '')+
+   (progress.error?warning(progress.error.source+' · '+progress.error.message):'')+
+   (progress.blocked||[]).map(warning).join('')+
+   (progress.steps||[]).map(s=>fold(['Step '+s.step_number,s.status,s.outcome?.outcome,...Object.values(s.checkpoints).map(c=>c.judgement||c.status)].filter(Boolean).join(' · '),s)).join('')+
+   (view.cleanup.length?'<h3>Cleanup · latest first</h3>':'')+
+   [...view.cleanup].reverse().map(c=>fold(c.key+' · '+c.state+(c.reason?' · '+c.reason:''),c)).join('')+
+   fold('Audit history',view.audit)+
+   (view.desktop_login && view.operator?'<p>Signed in as '+escape(view.operator)+' for up to 15 minutes. <button type="button" data-signout>Sign out</button></p>':'')+
+   (view.operator_required?warning('An authenticated safety operator is required for the next action.'): '')+
+   (view.operator_required && view.desktop_login?
+     '<p>From the BMCAgent folder run <code>.\\safety-login.cmd</code> on this computer. Enter the one-time code within 60 seconds.</p>'+
+     '<label>Windows sign-in code<input type="password" autocomplete="off" maxlength="32" data-login-code></label> <button type="button" data-signin>Sign in</button>':'')+
+   (actions.length?'<form><label>Action'+(item?' · '+escape(item.key):'')+'<select name="action" required><option value="">Choose an action</option>'+
+    actions.map(a=>'<option value="'+escape(a)+'">'+escape(labels[a])+'</option>').join('')+'</select></label>'+
+    '<div data-checks></div><label>Reason<textarea name="reason" required></textarea></label>'+
+    '<label>Evidence or reference (omit credentials)<textarea name="evidence" required></textarea></label>'+
+    '<button class="primary" type="submit">Submit</button></form>':'')+'</section>';
+ const dialog=repoDialog('Execution safety',body,'<button data-refresh>Refresh</button><button data-action="repo-close">Close</button>');
+ const alert=dialog.querySelector('[role=alert]');
+ dialog.querySelector('[data-refresh]').onclick=async()=>{
+   try{await openSafety(task);dialog.close();}catch(error){alert.textContent=error.message;}
+ };
+ for(const button of dialog.querySelectorAll('[data-signin],[data-signout]')){
+   button.onclick=async()=>{
+     button.disabled=true;
+     const input=dialog.querySelector('[data-login-code]');
+     try{
+       if(input){
+         const code=input.value.trim();
+         input.value='';
+         safetySession=(await api('/api/operator/login','POST',{code})).session;
+       }else{
+         await api('/api/operator/logout','POST',{});
+         safetySession='';
+       }
+       await openSafety(task);dialog.close();
+     }catch(error){alert.textContent=error.message;button.disabled=false;}
+   };
+ }
+ const form=dialog.querySelector('form');
+ if(!form)return;
+ const check=(name,label)=>'<label class="safety-check"><input type="checkbox" name="'+name+'" required> '+escape(label)+'</label>';
+ const stopped=check('workers_stopped','All workers have stopped')+check('connections_closed','All connections are closed');
+ form.elements.namedItem('action').onchange=event=>{
+   const action=event.target.value;
+   let html='';
+   if(action==='verify_stopped'||action==='release')html=stopped;
+   if(action==='release')html+='<label>Physical disposition<select required name="disposition"><option value="">Choose disposition</option>'+
+     ['verified_safe','isolated','repair','scrapped','replaced','reassigned'].map(v=>'<option value="'+v+'">'+v.replace('_',' ')+'</option>').join('')+'</select></label>';
+   if(action==='manual')html=check('verified','Verified · '+item.manual_check);
+   if(action==='resolve_write')html=check('settled','All outstanding writes have been investigated and settled');
+   if(action==='waive')html=warning('Waiving cancels remaining cases and retains the resource lock.')+
+     '<label>Disposition<input required name="disposition"></label>'+
+     (item.state==='Pending'?'<label>Why cleanup cannot run<textarea required name="impossible"></textarea></label>':'');
+   form.querySelector('[data-checks]').innerHTML=html;
+   alert.textContent='';
+ };
+ form.onsubmit=async event=>{
+   event.preventDefault();
+   const payload=Object.fromEntries(new FormData(form));
+   const action=payload.action;
+   payload.run_id=view.run_id;
+   if(view.execution_token)payload.execution_token=view.execution_token;
+   if(['manual','recheck','retry','waive'].includes(action))payload.key=item.key;
+   if(action==='manual')payload.criteria=item.manual_check;
+   for(const box of form.querySelectorAll('input[type=checkbox]'))payload[box.name]=box.checked;
+   const submit=form.querySelector('button');
+   submit.disabled=true;alert.textContent='';
+   try{
+     const response=await api(url,'POST',payload);
+     if(response.confirmation){
+       if(!dialog.open)return;
+       const confirm=repoDialog('Confirm '+labels[action],'<section class="safety-review"><p>'+escape(task.name)+' · '+escape(response.actor)+'</p>'+details(response.details)+'</section>',
+         '<button data-action="repo-close" autofocus>Cancel</button><button class="danger" data-confirm>Confirm</button>');
+       const accepted=await new Promise(resolve=>{
+         confirm.onclose=()=>resolve(false);
+         confirm.querySelector('[data-confirm]').onclick=()=>{resolve(true);confirm.close();};
+       });
+       if(!accepted)return;
+       await api(url,'POST',{...payload,confirmation:response.confirmation});
+     }
+     executionPolledAt=0;
+     dialog.close();toast('Safety action recorded.');
+   }catch(error){alert.textContent=error.message;}
+   finally{submit.disabled=false;}
+ };
+}
+
 function resumeManagedTask(task){
  const current=task.testcases.find(c=>c.id===task.current_case_id);
  const option=(value,label,checked=false,disabled=false)=>'<label><input type="radio" name="recovery" value="'+value+'" '+(checked?'checked ':'')+(disabled?'disabled':'')+'> '+label+'</label>';
  const dialog=repoDialog('Resume Execution','<div class="execution-recovery"><strong>'+escape(task.name)+'</strong><span>'+escape(current?.tc_name)+'</span><p>'+escape(task.interruption)+'</p>'+
    option('checkpoint','Resume from last checkpoint',task.can_resume,!task.can_resume)+
-   option('restart','Restart current test case')+option('skip','Skip current test case (Block)')+
+   option('restart','Restart current test case',false,task.can_restart===false)+option('skip','Skip current test case (Block)',false,task.can_restart===false)+
    '<small>Check that the DUT is ready before restarting or skipping a Case.</small></div>',
    '<button data-connect>Connection</button><button data-action="repo-close">Cancel</button><button class="primary" data-recover>'+(task.retry?'Retry':'Resume')+'</button>');
  dialog.querySelector('[data-connect]').onclick=()=>{dialog.close();TaskInfoDrawer.open(task.id,'connection');};
@@ -1289,18 +1399,21 @@ function selectedExecutionIds(tree){
  return tree.root.eligible.filter(c=>c.selected).map(c=>c.id);
 }
 function executionRunButton(task,tree){
- if(task.stop_requested)return button('Stopping…','stop','danger','disabled');
- if(task.execution_phase==='Interrupted')return button(task.retry?'Retry':'Resume','resume-batch','primary')+button('Stop','stop','danger');
+ if(task.safety_state==='Held')return button('Review lock','execution-safety','primary');
+ const safety=task.safety_state?button((executionStatuses[task.provisional_status]||task.execution_phase==='Cleanup'&&'Cleanup'||'Progress')+' · Safety','execution-safety'):'';
+ if(task.stop_requested)return safety+button(task.execution_phase==='Interrupted'?'Stop requested':'Stopping…','stop','danger','disabled');
+ if(task.execution_phase==='Interrupted')return safety+(task.can_resume===false?'':button(task.retry?'Retry':'Resume','resume-batch','primary'))+button('Stop','stop','danger');
  if(task.execution_phase==='Running'&&!task.execution_id)return button('Checking…','resume-batch','primary','disabled');
- if(task.execution_active)return button(icon('stop')+'Stop','stop','danger');
+ if(task.execution_active)return safety+button(icon('stop')+'Stop','stop','danger');
  const count=selectedExecutionIds(tree).length;
- return button(icon('play')+'Run <span class="execution-run-count">'+count+'</span>','run','primary',!count||executionBusy()||state.executionSelectionBusy?'disabled':'');
+ return (task.safety_state==='Released'?button('Safety history','execution-safety'):'')+button(icon('play')+'Run <span class="execution-run-count">'+count+'</span>','run','primary',!count||executionBusy()||state.executionSelectionBusy?'disabled':'');
 }
-const executionStatuses={Passed:'PASS',Failed:'FAIL','C-PASS':'C-PASS',Block:'Block',TBD:'NR',Interrupted:'Interrupted',Running:'Running'};
+const executionStatuses={Passed:'PASS',Failed:'FAIL','C-PASS':'C-PASS',Block:'Block',Error:'Error',TBD:'NR',Interrupted:'Interrupted',Running:'Running'};
 const judgementPaths={
  Passed:'M4.5 12.5l5 5L20 6.5',
  Failed:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9 9l6 6m0-6-6 6',
  'C-PASS':'M10.4 4.1q1.6-2.8 3.2 0l8 14q1.2 2.4-1.7 2.4H4.1q-2.9 0-1.7-2.4z M12 9v4.5m0 3.5v.1',
+ Error:'M12 3L2 21h20L12 3z M12 9v5m0 3v.2',
  Block:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M5.8 18.2 18.2 5.8',
  TBD:'M6 12h12',
  Interrupted:'M8 5v14M16 5v14',
@@ -1311,7 +1424,7 @@ function executionCaseName(c){
  const base=c.base_name||c.tc_name;
  return {base,suffix,full:base+(suffix?' - '+suffix:'')};
 }
-const monitorStatuses=['Passed','C-PASS','Failed','Block','TBD'];
+const monitorStatuses=['Passed','C-PASS','Failed','Block','Error','TBD'];
 function judgementIcon(status){
  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+judgementPaths[status]+'"/></svg>';
 }
@@ -1333,16 +1446,16 @@ function monitorRow(taskId,name,task,current){
  const title=button(label,'execution-switch','monitor-name','data-task="'+id+'" data-no-translate title="'+label+'"');
  if(!task?.testcases)return title+'<span class="monitor-notice">'+(task===null?'Summary unavailable':'Loading…')+'</span>';
  // Count the whole scope. The API aggregate folds Running into TBD.
- const counts={Passed:0,'C-PASS':0,Failed:0,Block:0,TBD:0,Running:0,Interrupted:0};
+ const counts={Passed:0,'C-PASS':0,Failed:0,Block:0,Error:0,TBD:0,Running:0,Interrupted:0};
  for(const c of task.testcases)counts[monitorStatus(c)]++;
  const total=task.testcases.length,done=total-counts.Running-counts.TBD-counts.Interrupted;
  const percent=total?Math.round(100*done/total):0;
- const status=task.execution_phase||(task.execution_active||counts.Running?'Running':total&&done===total?'Complete':'Stop');
- const attention=status==='Waiting'||status==='Interrupted';
+ const status=(task.safety_state==='Held'?'Held':task.execution_phase)||(task.execution_active||counts.Running?'Running':total&&done===total?'Complete':'Stop');
+ const attention=['Waiting','Interrupted','Held'].includes(status);
  const mark=status==='Waiting'?icon('bell'):status==='Interrupted'?judgementIcon('Interrupted'):status==='Complete'?judgementIcon('Passed'):icon(status==='Running'?'play':'stop');
  const kind='monitor-state '+status.toLowerCase();
  const stateLabel=attention?button(mark+status,'execution-attention',kind,'data-task="'+id+'" data-case="'+escape(task.current_case_id)+'"'):'<span class="'+kind+'">'+mark+status+'</span>';
- const results=monitorStatuses.map(key=>{
+ const results=monitorStatuses.filter(key=>key!=='Error'||counts.Error).map(key=>{
    const description=executionStatuses[key]+' · '+counts[key],kind='monitor-count '+key.toLowerCase();
    const content='<span class="monitor-icon">'+judgementIcon(key)+'</span><b>'+counts[key]+'</b>';
    const attrs='title="'+description+'" aria-label="'+label+' · '+description+'"';
@@ -3627,6 +3740,7 @@ async function doAction(action, element) {
   else if(['execution-scope','execution-parameters','execution-annotation'].includes(action)){await openExecutionDialog(action.slice(10),element.dataset.id,opener);}
   else if(action==='execution-attention')await focusRequest(element.dataset.task,element.dataset.case);
   else if(action==='execution-response'&&task?.prompt_id)await focusRequest(task.id,task.current_case_id);
+  else if(action==='execution-safety')await openSafety(task);
   else if(action==='resume-batch')resumeManagedTask(task);
   else if(action==='stop'&&task?.execution_id)await stopManagedTask(task);
   else if(action==='execution-response'){if(state.prompt&&state.activeTask===task.id){syncExecutionPreview(task,streamActivity?.caseId);$('.execution-log-pane [name=value]')?.focus();}}
@@ -3824,7 +3938,7 @@ function updateRunningLabel(){
  const caseId=idleNotice.closest('[data-execution-case]').dataset.executionCase;
  const task = context().task;
  const observed = task?.activity;
- const live = streamActivity?.taskId===task?.id && streamActivity.caseId===caseId ? streamActivity : null;
+ const live = streamActivity && streamActivity.taskId===task?.id && streamActivity.caseId===caseId ? streamActivity : null;
  const snapshot = observed?.case_id===caseId && (!live || observed.session_id===live.session) ? observed.at_ms : 0;
  const last = Math.max(snapshot || 0, live?.at || 0);
  const idle = last ? Math.floor((Date.now()-last)/1000) : 0;

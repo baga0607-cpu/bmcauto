@@ -43,20 +43,29 @@ def resources(config):
     if settings['dut_os_host_ip'].strip():
         yield 'DUT OS', host(settings['dut_os_host_ip']), None
     command = settings['dut_connect_cmd'].strip()
-    if settings['cs_host'].strip() and command:
+    if settings['cs_host'].strip():
         # A custom command without a recognisable port reserves the whole server.
         match = re.fullmatch(r'telnet\s+(?:0|localhost|127\.0\.0\.1)\s+(\d+)', command, re.I)
-        yield 'Console', host(settings['cs_host']), int(match[1]) if match else None
+        yield 'Console', host(settings['cs_host']), int(match[1]) if match and 0 < int(match[1]) <= 65535 else None
 
 
 def conflicts(session, task):
     requested = set(resources(task.environment_config))
     found = []
-    for other in session.query(Task).filter(Task.execution_active.is_(True), Task.id != task.id):
-        for kind, address, port in resources(other.environment_config):
+    from models import ResourceLock
+    locked = {r.live_task_id:r.resources for r in session.query(ResourceLock).filter(
+        ResourceLock.live_task_id.isnot(None))}
+    for other in session.query(Task).filter(Task.execution_active.is_(True)):
+        if other.id not in locked:
+            locked[other.id] = list(resources(other.environment_config))
+    for identity, group in locked.items():
+        if identity == task.id and task.execution_active:
+            continue
+        for kind, address, port in group:
             for key, target, number in requested:
-                if address == target and kind == key and (number == port or None in (number, port)):
-                    found.append(dict(task_id=other.id, name=other.name, resource=key,
+                if address == target and kind == key and (
+                        number == port or None in (number, port)):
+                    found.append(dict(task_id=identity, name=session.get(Task, identity).name, resource=key,
                                       address=target + (f':{number}' if number else '')))
     return found
 
@@ -103,8 +112,14 @@ def info(batch):
     return details
 
 
+def needs_host(definition):
+    meta = definition['metadata']
+    return any(r.get('method') in ('redfish', 'ipmi', 'ipmi_lan')
+               for r in meta.get('command_routes', {}).values()) or 'ctx.client' in definition.get('source', '')
+
+
 def freeze(tc, definition, settings):
-    return dict(id=tc.system_id, name=tc.configured_name, module=tc.script_path+'.case',
+    return dict(scope=uuid.uuid4().hex, id=tc.system_id, name=tc.configured_name, module=tc.script_path+'.case',
                 revision=tc.settings_revision or 0, modified_at=tc.modified_at, source=definition['source'],
                 metadata=definition['metadata'], settings=settings)
 
@@ -138,6 +153,8 @@ def record(factory, run, event):
         elif event['type'] == 'input_resolved':
             batch.phase = 'Running'
             batch.prompt_id = batch.prompt = None
+        import execution_safety as safety
+        safety.record(s, task, batch, run['testcase_id'], event)
         journal(s, batch, run['testcase_id'], event)
         s.commit()
 
@@ -163,44 +180,80 @@ def pause(s, task, batch, reason):
     batch.prompt_id = batch.prompt = None
     task.execution_worker_id = None
     # Invalidate every old browser action and worker admission.
-    task.execution_token = str(uuid.uuid4())
-    if batch.cursor < len(batch.snapshots):
+    import execution_safety as safety
+    safety.rotate(s, task)
+    if batch.cursor < len(batch.snapshots) and batch.recovery != 'safety_resume':
         journal(s, batch, batch.snapshots[batch.cursor]['id'], dict(type='interruption', reason=reason))
+
+
+def stopped_result(batch, history):
+    if not any(event.get('type') == 'begin' for event in history):
+        return {}
+    from case_steps import progress
+    from case_events import PlatformError
+    try:
+        methods = batch.snapshots[batch.cursor]['metadata']['test_method']
+        return progress(methods, history, 'Stopped')
+    except (PlatformError, KeyError, TypeError, IndexError, ValueError):
+        return dict(status='Error', error=dict(source='Platform Error', message='Invalid recovery data'))
+
+
+def unresolved(history):
+    """Inspection must include a dispatch whose transport never acknowledged receipt."""
+    pending = {}
+    for event in history:
+        if event.get('type') == 'write_resolved':
+            pending.clear()
+        if event.get('type') == 'command':
+            command = event.get('data', event)
+            if command.get('policy') != 'read_only':
+                pending[command['key']] = command.get('stage')
+    return any(state in ('dispatching', 'uncertain') for state in pending.values())
+
+
+def hold_writes(s, task, batch):
+    if batch and batch.cursor < len(batch.snapshots):
+        history = events(s, batch, batch.snapshots[batch.cursor]['id'])
+        if unresolved(history):
+            pause(s, task, batch, 'Stopped with an unresolved command. Verification required.')
+            return True
+    return False
 
 
 def restore(s):
     """Called at single-service startup, never automatically re-dispatch a command."""
     for batch in s.query(ExecutionBatch):
         task = s.get(Task, batch.task_id)
-        task.execution_worker_id = None
-        if task.execution_stop_requested or batch.cursor >= len(batch.snapshots):
-            ps.finish_execution(s, task.id, task.execution_token)
-        elif batch.phase != 'Interrupted':
-            pause(s, task, batch, 'Service restarted. Verify the DUT before resuming.')
+        import execution_safety as safety
+        safety.startup(s,task,batch)
 
 
 def resume(s, task, batch, action, workspace):
-    if not batch or batch.phase != 'Interrupted' or task.execution_worker_id or task.execution_stop_requested:
+    if (not batch or batch.phase != 'Interrupted' or task.execution_worker_id or task.execution_stop_requested
+            or batch.cursor >= len(batch.snapshots)):
         raise ps.StateError('This execution is no longer interrupted.', 409)
+    import execution_safety as safety
+    lock = safety.owner(s,task)
+    if lock.orphan or lock.pending_result or lock.intervention or safety.waived(lock) or (
+            safety.top(lock) and (action != 'checkpoint' or safety.top(lock)['state'] != 'Pending')):
+        raise ps.StateError('Complete safety work before resuming.',409)
     if action not in ('checkpoint', 'restart', 'skip'):
         raise ps.StateError('Choose a recovery action.')
     item = batch.snapshots[batch.cursor]
     tc_id = item['id']
     history = events(s, batch, tc_id)
-    pending = {}
-    for event in history:
-        if event['type']=='command':
-            pending[event['key']] = event
-    if action == 'restart' and any(e['stage']=='dispatching' and e['policy'] not in ('read_only','repeatable')
-                                   for e in pending.values()):
-        raise ps.StateError('Unknown command outcome. Verify before restarting.', 409)
+    if action in ('restart', 'skip') and unresolved(history):
+        raise ps.StateError('Unknown command outcome. Verify before restarting or skipping.', 409)
     journal(s, batch, tc_id, dict(type='recovery', action=action))
     if action == 'skip':
         note = 'Execution interrupted. Skipped by operator.'
-        ps.save_result(s, task.id, dict(id=tc_id, execution_token=task.execution_token, status='Block',
+        summary = stopped_result(batch, history)
+        status = summary.get('status')
+        status = 'Block' if status in ('NR', None) else status
+        ps.save_result(s, task.id, dict(id=tc_id, execution_token=task.execution_token, status=status,
                        executed_at=datetime.now(timezone.utc).isoformat(), log_text=log_text(batch, workspace)+'\n'+note,
                        duration_ms=s.query(TaskTestCase).filter_by(task_id=task.id,testcase_id=tc_id).one().duration_ms,
-                       result=dict(reason=note, recovery=events(s, batch, tc_id, False),
+                       result=dict(**summary, reason=note, recovery=events(s, batch, tc_id, False),
                                    report_definition=report_definition(item['metadata'], history), settings=item['settings'])))
         advance(batch)
     elif action == 'restart':
@@ -209,7 +262,7 @@ def resume(s, task, batch, action, workspace):
         ps.finish_execution(s, task.id, task.execution_token)
         return None
     batch.phase, batch.reason, batch.recovery = 'Running', None, action
-    task.execution_token = str(uuid.uuid4())
+    safety.rotate(s, task)
     for row in s.query(TaskTestCase).filter_by(task_id=task.id, status='Running'):
         row.status='TBD'
     return task.execution_token
@@ -230,11 +283,16 @@ def dispatch(runtime, task_id, token):
                         return
                     if task.execution_worker_id:
                         raise RuntimeError('Worker still active')
-                    if task.execution_stop_requested or batch.cursor >= len(batch.snapshots):
+                    cleanup = batch.phase == 'Cleanup'
+                    if not cleanup and (task.execution_stop_requested or batch.cursor >= len(batch.snapshots)):
                         ps.finish_execution(s, task_id, token)
                         s.commit()
                         return
                     case_id = batch.snapshots[batch.cursor]['id']
+                if cleanup:
+                    import execution_safety as safety
+                    safety.cleanup_turn(runtime, task_id, token)
+                    continue
                 with runtime['app'].app_context():
                     response = runtime['launch_case'](dict(task_id=task_id, testcase_id=case_id,
                                                            execution_token=token), managed=True)

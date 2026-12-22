@@ -7,6 +7,7 @@ test('Parallel execution survives a reload and routes requests, stop and recover
    'class Client:',
    '    def login(self,**kw): pass',
    '    def logout(self): pass',
+   '    def get(self,uri): return type("Reply",(),dict(status=200,dict={}))()',
    'def redfish_client(**kw):',
    '    if kw.get("username")=="expired": raise RuntimeError("Expired")',
    '    return Client()'
@@ -23,7 +24,7 @@ test('Parallel execution survives a reload and routes requests, stop and recover
  await saveProjectSkus(page,'Parallel');
  const {plan_id}=await post('/api/create_plan',{project:'Parallel',sku_id:'a',plan_name:'Plan'});
  const source="TEST_CASE={'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name':'RF-01-001 Operator input','automation':'semi_automatic'}\n"+
-  "def run(ctx):\n    assert input('Continue?')=='yes'\n    with ctx.step(1) as step:\n        step.checkpoint('probe','PASS',actual='yes')\n";
+  "def run(ctx):\n    ctx.client.get('/redfish/v1/')\n    assert input('Continue?')=='yes'\n    with ctx.step(1) as step:\n        step.checkpoint('probe','PASS',actual='yes')\n";
  const repo=await post('/api/repository/testcases',{source});
  const tc=await post('/api/plans/'+plan_id+'/repository/testcases',{repository_id:repo.id});
  const tasks=[];

@@ -20,7 +20,7 @@ from main_program.console_helper import ConsoleClient, logger
 class MockChannel:
     def __init__(self):
         self.sent_data = []
-        self.recv_buffer = "Welcome to Console Server (172.17.22.108)\r\nlogin: "
+        self.recv_buffer = "Welcome to Console Server (192.0.2.108)\r\nlogin: "
         self.state = 0 # 0: login, 1: password, 2: prompt, 3: stty, 4: ready, 5: exec
 
     def send(self, data):
@@ -32,7 +32,7 @@ class MockChannel:
         if cleaned_cmd == "root" and self.state == 0:
             self.recv_buffer += "\r\nPassword: "
             self.state = 1
-        elif cleaned_cmd == "advantech" and self.state == 1:
+        elif cleaned_cmd == "mock-console-only" and self.state == 1:
             self.recv_buffer += "\r\n[root@dut ~]# "
             self.state = 2
         elif cleaned_cmd == "export TERM=dumb" and self.state == 2:
@@ -74,7 +74,7 @@ def run_mock_test():
     
     mock_config = {
         "console_server": {
-            "host": "172.17.22.108",
+            "host": "192.0.2.108",
             "port": 22,
             "protocol": "ssh",
             "username": "admin",
@@ -87,7 +87,7 @@ def run_mock_test():
         "dut_os": {
             "os_type": "linux",
             "username": "root",
-            "password": "advantech",
+            "password": "mock-console-only",
             "prompt_regex": ".*# "
         }
     }

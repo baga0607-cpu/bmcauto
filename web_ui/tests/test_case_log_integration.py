@@ -133,9 +133,9 @@ def run(ctx):
                     self.assertIsNone(record['criteria'])
                 self.assertNotRegex(row['log_text'], r'(?m)^\[\d+\] ')
                 self.assertEqual(row['source_created_at'],authored['created_at'])
-                self.assertEqual(records[-1]['status'], 'Pass')
+                self.assertEqual(records[-1]['status'], 'PASS')
                 self.assertEqual(next(r['body'] for r in records if r['kind'] == 'http'), body if isinstance(body,str) else json.dumps(body))
-                self.assertIn('HTTP evidence #1', row['log_text'])
+                self.assertIn('HTTP evidence #'+next(iter(row['result']['evidence'])), row['log_text'])
                 if number!=4:self.assertIn('\n  "', row['log_text'])
                 if number == 6:
                     attachments = self.report_attachments()
@@ -150,7 +150,7 @@ def run(ctx):
         self.assertEqual(checks['service_root_uri_exact']['status'], 'FAIL')
         record, = [r['result'] for r in steps if r['step_number'] == 5]
         self.assertEqual(record['status'], 'COMPLETED')
-        self.assertEqual(record['actual']['recorded'], 123)
+        self.assertEqual(record['records'][0]['value'], 123)
         self.assertEqual(record['step_number'], 5)
 
     def test_completed_get_with_404_keeps_operation_actual_in_both_outputs(self):
@@ -168,7 +168,7 @@ def run(ctx):
             block = text.split('Step 1 | Outcome', 1)[1].split('Step 1 | Checkpoint A', 1)[0]
             self.assertIn(uri, block)
             self.assertIn('"status": 404', block)
-            self.assertIn('COMPLETED', block)
+            self.assertIn('Outcome: Success', block)
 
     def test_service_root_redirects_gate_json_parsing(self):
         from urllib.parse import urljoin
@@ -181,7 +181,7 @@ def run(ctx):
                 if follows:
                     replies.append((200, {}, body))
                 row = self.run_source(source.read_text(encoding='utf8'), body, http_replies=replies, existing=row,
-                                      expected='Passed' if follows else 'Failed')
+                                      expected='Passed' if follows else 'Block')
                 records = row['result']['log_records']
                 outcome, = [r['result'] for r in records if r.get('method_type') == 'Command']
                 check, = [r['result'] for r in records if r.get('checkpoint_id') == 'http_status']
@@ -189,19 +189,19 @@ def run(ctx):
                 hops = [r for r in records if r['kind'] == 'http']
                 self.assertEqual([r['uri'] for r in hops], self.request_urls)
                 for index, (hop, (status, headers, payload)) in enumerate(zip(hops, replies), 1):
-                    self.assertEqual((hop['evidence_id'], hop['step_number'], hop['status']), (index, 1, status))
+                    self.assertEqual((hop['evidence_id'], hop['step_number'], hop['status']), (list(row['result']['evidence'])[index-1], 1, status))
                     self.assertEqual(hop['body'], payload if isinstance(payload, str) else json.dumps(payload))
                     for key, value in headers.items():
-                        self.assertEqual(hop['headers'][key], value)
+                        self.assertEqual(hop['headers'][key], [value])
                 if follows:
                     self.assertEqual(self.request_urls[1], urljoin(self.request_urls[0], location))
                     self.assertEqual(outcome['actual'], {'final_uri': self.request_urls[1], 'status': 200})
                     self.assertEqual(check['status'], 'PASS')
                 else:
-                    self.assertIn('different origin', outcome['reason'])
+                    self.assertIn('redirect', outcome['reason'])
                     self.assertNotIn('actual', outcome)
                     self.assertEqual(check['status'], 'Not executed')
-                self.assertEqual('Step 2 | Action' in row['log_text'], follows)
+                self.assertEqual(row['result']['steps'][1]['status'], 'Completed' if follows else 'Not executed')
 
     def test_scr_parse_failure_is_not_a_cascade_of_failed_checks(self):
         source = next((Path(__file__).resolve().parents[2] / 'test_assets/redfish').glob('rf_01_001_*.py')).read_text(encoding='utf-8')
@@ -275,12 +275,12 @@ def run(ctx):
         self.assertEqual(set(attachments), {'old__test.log'})
         self.assertEqual(attachments['old__test.log'], [current['log_text'].encode('utf-8')])
 
-    def test_fail_error_and_login_failure_have_one_final_result(self):
+    def test_fail_error_and_unused_sdk_have_one_final_result(self):
         source = next((Path(__file__).resolve().parents[2] / 'test_assets/redfish').glob('rf_01_001_*.py')).read_text(encoding='utf-8')
-        for suffix, body, status, sdk_failure in [('bad', {}, 'Fail', False), ('bug', RuntimeError('Synthetic bug'), 'Error', False), ('login', {}, 'Fail', True)]:
+        for suffix, body, status, sdk_failure in [('bad', {}, 'Fail', False), ('bug', RuntimeError('Synthetic bug'), 'Error', False), ('login', {'v1':'/redfish/v1/'}, 'Pass', True)]:
             with self.subTest(suffix=suffix):
-                row = self.run_source(source.replace('RF-01-001 Version Discovery Endpoint', 'RF-01-001 ' + suffix), body, 'Failed', sdk_failure)
-                self.assertEqual(row['result']['log_records'][-1]['status'], status)
+                row = self.run_source(source.replace('RF-01-001 Version Discovery Endpoint', 'RF-01-001 ' + suffix), body, {'Fail':'Failed','Error':'Error','Pass':'Passed'}[status], sdk_failure)
+                self.assertEqual(row['result']['log_records'][-1]['status'].upper(), status.upper())
 
     def test_legacy_print_source_has_buffered_output_and_final_result(self):
         source = """TEST_CASE = {'schema_version':1,'test_method':[{'step_number':1,'step':'Check fixture','checkpoints':{'probe':{'expected':'OK'}}}],'name': 'Legacy print', 'parameters': {}}

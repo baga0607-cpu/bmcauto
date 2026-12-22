@@ -188,7 +188,7 @@ body.global-page #navigator,body.global-page #nav-toggle{display:none}
 /* Equal, non-wrapping summary columns across both interface languages.
    The rendered table measures both languages; 12ch is its loading fallback. */
 .plan-overview{--summary-column-width:calc(12ch + 28px)}
-.plan-overview>table{min-width:calc(180px + 7 * var(--summary-column-width))}
+.plan-overview>table{min-width:calc(180px + 9 * var(--summary-column-width))}
 .plan-overview>table>thead>tr>th:first-child{width:auto}
 .plan-overview>table>thead>tr>th:not(:first-child){width:var(--summary-column-width);white-space:nowrap;height:48px}
 
@@ -935,7 +935,7 @@ body.execution-workspace #execution-panel{display:flex;flex-direction:column;fle
 .execution-duration{justify-content:center;color:var(--time-ink)}
 .execution-duration strong{font-weight:var(--weight-medium)}
 .execution-result-counts{
-  display:grid;grid-template-columns:repeat(5,1fr);align-items:center;height:100%;border-inline:1px solid var(--line)
+  display:grid;grid-auto-flow:column;grid-auto-columns:1fr;align-items:center;height:100%;border-inline:1px solid var(--line)
 }
 .execution-monitor .monitor-count{height:100%;justify-content:center;gap:4px}
 .monitor-count b{min-width:4ch;min-width:round(up,4ch,1px);text-align:left;font-size:14px;font-weight:var(--weight-medium)}
@@ -1773,3 +1773,22 @@ body.plan-workspace .plan-step-layout>.plan-tools{flex-direction:column;align-it
   #plan-step-preview .plan-suffix-edit span{display:none}
   #plan-step-preview .plan-preview-modes button[data-preview-mode]{padding-inline:7px}
 }
+
+dialog.repo-footer-dialog[open]:has(.safety-review){
+ --dialog-max-width:min(720px,94vw);width:var(--dialog-max-width);max-height:92dvh;
+ grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto
+}
+.safety-review{overflow:auto;overflow-wrap:anywhere;line-height:1.5;padding:4px 10px 8px 2px}
+.safety-review :is(h3,p,ul){margin:4px 0 8px}
+.safety-review details{border-top:1px solid var(--line);padding:6px 0}
+.safety-review summary{cursor:pointer}
+.safety-review pre{white-space:pre-wrap;font-size:13px}
+.safety-review form,.safety-review label:not(.safety-check){display:grid;gap:6px;min-width:0}
+.safety-review form{border-top:1px solid var(--line);padding-top:12px}
+.safety-review form button{justify-self:end}
+.safety-review :is(select,textarea){width:100%;min-width:0}
+.safety-review textarea{min-height:60px}
+.safety-review .safety-check{display:block;padding:4px 0}
+.safety-warning,.execution-case-table .status.error,#workspace .execution-monitor .monitor-count.error,.matrix-status.error,.monitor-state.held{color:#ad4900}
+:root[data-theme=dark] :is(.safety-warning,.execution-case-table .status.error,#workspace .execution-monitor .monitor-count.error,.matrix-status.error,.monitor-state.held){color:#ffba84}
+[data-execution-run-control]{display:flex;align-items:center;gap:6px;flex-wrap:wrap}

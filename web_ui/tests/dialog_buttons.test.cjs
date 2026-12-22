@@ -4,6 +4,9 @@ const {isolatedBrowserPage,saveProjectSkus} = require('./isolated_browser_page.c
 
 test('dialog commands keep page styles isolated and preserve safe keyboard order', async t => {
   const page = await isolatedBrowserPage(t);
+  // Apply the media query before opening the modal. A running focus transition
+  // can otherwise leak its intermediate color into the resting measurement.
+  await page.emulateMedia({reducedMotion:'reduce'});
   await page.goto('/#/dashboard');
   const entry = page.locator('[data-action="new-project"]').first();
   await entry.waitFor();
@@ -31,13 +34,14 @@ test('dialog commands keep page styles isolated and preserve safe keyboard order
   assert.deepEqual(await create.locator('button').allTextContents(), ['Create', 'Cancel']);
   {
     await primary.evaluate(el => el.blur());
-    await page.emulateMedia({reducedMotion:'reduce'});
     await page.mouse.move(0,0);
-    const metrics = () => primary.evaluate(el => {
+    const metrics = () => primary.evaluate(async el => {
+      await Promise.all(el.getAnimations().map(animation => animation.finished));
       const s = getComputedStyle(el);
       return [s.backgroundColor,s.color,s.borderRadius,el.offsetWidth,el.offsetHeight];
     });
     const resting = await metrics();
+    assert.deepEqual(resting.slice(0,2), ['rgb(255, 255, 255)', 'rgb(23, 99, 65)']);
     assert.equal(resting[2], '999px');
     assert.equal(resting[4], 36);
     await primary.hover();

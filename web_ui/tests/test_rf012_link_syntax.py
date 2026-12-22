@@ -19,6 +19,7 @@ case = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(case)
 sys.path.insert(0, str(SOURCE.parents[2] / "web_ui"))
 from case_log import CaseLog
+from case_events import Interrupted
 from case_recovery import run_module
 
 ROOT = "/redfish/v1/"
@@ -42,7 +43,7 @@ def response(body=None, status=200, headers=None):
 
 
 class RelativeReferenceTest(unittest.TestCase):
-    def run_case(self, mapping, expected="Pass", settings=None, platform_log=True):
+    def run_case(self, mapping, expected="PASS", settings=None, platform_log=True):
         output = io.StringIO()
         logger = CaseLog(output, lambda event: None)
         context = {"redfish": settings if settings is not None else {
@@ -63,8 +64,8 @@ class RelativeReferenceTest(unittest.TestCase):
                 self_outer.assertFalse(self.trust_env)
                 self_outer.assertEqual(self.auth, ("user", "synthetic"))
                 self_outer.assertTrue(url.startswith("https://bmc.invalid/"))
-                self_outer.assertEqual(kwargs, {"headers": {"Accept": "application/json"},
-                                               "verify": True, "timeout": 15, "allow_redirects": False})
+                self_outer.assertEqual(kwargs, {"headers": {},
+                                               "verify": True, "timeout": 15, "stream": True, "allow_redirects": False})
                 self_outer.assertNotIn(url, calls, "Each URL may be requested only once")
                 calls.append(url)
                 key = url.removeprefix("https://bmc.invalid")
@@ -74,14 +75,12 @@ class RelativeReferenceTest(unittest.TestCase):
                 return value if hasattr(value, "status_code") else response(value)
 
         self_outer = self
-        with patch.object(socket.socket, "connect", side_effect=AssertionError("No network")),              patch.object(requests, "Session", Session), contextlib.redirect_stdout(io.StringIO()) as console:
-            if expected == "Pass":
-                run_module(case, None, context)
-            else:
-                with self.assertRaises(case.CaseFailure if expected == "Fail" else RuntimeError):
-                    run_module(case, None, context)
-        self.assertEqual(context["case_result"]["status"], expected)
-        self.assertEqual(context["_tc_status"], "PASS" if expected == "Pass" else "FAIL")
+        with patch.object(socket.socket, "connect", side_effect=AssertionError("No network")), \
+                patch.object(requests, "Session", Session), contextlib.redirect_stdout(io.StringIO()) as console:
+            result = run_module(case, None, context)
+        self.assertIs(result, context["case_result"])
+        self.assertEqual(result["status"], expected, result.get("reason"))
+        self.assertEqual(context["_tc_status"], expected.upper())
         self.assertTrue(context["case_result"]["reason"])
         if platform_log:
             rows = [record for record in logger.records if record["kind"] == "step"]
@@ -119,7 +118,7 @@ class RelativeReferenceTest(unittest.TestCase):
 
     def test_raw_body_violations_are_not_requested(self):
         for raw in ("Systems/1", "../Systems/1", "?page=2", "#/Value", ""):
-            result, calls, _, _ = self.run_case({ROOT: root(Child=link(raw))}, "Fail")
+            result, calls, _, _ = self.run_case({ROOT: root(Child=link(raw))}, "FAIL")
             self.assertEqual(len(calls), 1)
             item=result["observations"]["violations"][0]
             self.assertEqual(item["uri"], raw)
@@ -139,7 +138,7 @@ class RelativeReferenceTest(unittest.TestCase):
         self.run_case({
             ROOT: root(Things=link("/things")),
             "/things": resource("/things", "ThingCollection",
-                                **{"Members@odata.nextLink": "/things"})}, "Fail")
+                                **{"Members@odata.nextLink": "/things"})}, "FAIL")
 
     def test_link_parser_commas_quotes_and_anchors(self):
         header = '</x?a=1,2>; rel="next"; title="a, b; c", <https://other.invalid/y>; anchor="/base"'
@@ -168,7 +167,7 @@ class RelativeReferenceTest(unittest.TestCase):
                   '</redfish/v1/SessionService/Sessions>; path=/Links/Sessions')
         mapping = {ROOT: response(root(Child=link('/child')), headers={'Link': header}),
                    '/child': resource('/child')}
-        result, calls, _, _ = self.run_case(mapping, 'Fail')
+        result, calls, _, _ = self.run_case(mapping, 'FAIL')
         self.assertEqual(len(result['observations']['header_syntax_errors']), 2)
         checks = result['method_results']
         self.assertTrue(any(r['step_number'] == 2 and r['status'] == 'FAIL' for r in checks))
@@ -177,10 +176,10 @@ class RelativeReferenceTest(unittest.TestCase):
         self.assertFalse(result['observations']['header_errors'])
         self.assertIn('https://bmc.invalid/child', calls)
         mapping[ROOT].headers['Link'] = header + ', <bad/path>; path=/Bad'
-        result, _, _, _ = self.run_case(mapping, 'Fail')
+        result, _, _, _ = self.run_case(mapping, 'FAIL')
         self.assertTrue(result['observations']['violations'])
         mapping[ROOT].headers['Link'] = '</x>; path=/x; anchor=relative'
-        result, _, _, _ = self.run_case(mapping, 'Fail')
+        result, _, _, _ = self.run_case(mapping, 'FAIL')
         self.assertTrue(result['observations']['violations'])
 
     def test_header_syntax_quoted_and_token_values_pass(self):
@@ -190,7 +189,7 @@ class RelativeReferenceTest(unittest.TestCase):
 
     def test_unquoted_anchor_is_inspected_despite_syntax_failure(self):
         result, _, _, _ = self.run_case({ROOT: response(root(), headers={
-            'Link': '</x>; anchor=/base; type=application/json'})}, 'Fail')
+            'Link': '</x>; anchor=/base; type=application/json'})}, 'FAIL')
         self.assertEqual(len(result['observations']['header_syntax_errors']), 2)
         self.assertTrue(any(x['uri'] == '/base' for x in result['observations']['uris']))
         self.assertEqual(result['observations']['unread'], [])
@@ -220,9 +219,9 @@ class RelativeReferenceTest(unittest.TestCase):
         for headers in ({"Location": "../x"}, {"Content-Location": "x"},
                         {"Link": '<Systems/1>; rel=item'},
                         {"Link": '</x>; anchor="#fragment"'}):
-            result, _, _, _ = self.run_case({ROOT: response(root(), headers=headers)}, "Fail")
+            result, _, _, _ = self.run_case({ROOT: response(root(), headers=headers)}, "FAIL")
             self.assertTrue(result["observations"]["violations"])
-        result, _, _, _ = self.run_case({ROOT: response(root(), headers={"Link": 'bad'})}, "Fail")
+        result, _, _, _ = self.run_case({ROOT: response(root(), headers={"Link": 'bad'})}, "FAIL")
         self.assertEqual(len(result["observations"]["header_errors"]), 1)
         self.assertFalse(result["observations"]["traversal_complete"])
 
@@ -230,12 +229,12 @@ class RelativeReferenceTest(unittest.TestCase):
         result, calls, _, _ = self.run_case({
             ROOT: response(status=302, headers={"Location": "/actual", "Link": "<bad/path>; rel=item"}),
             "/actual": root(),
-        }, "Fail")
+        }, "FAIL")
         self.assertEqual(len(calls), 2)
         self.assertEqual(result["observations"]["violations"][0]["uri"], "bad/path")
         result, _, _, _ = self.run_case({
             ROOT: response(status=500, headers={"Location": "relative"})
-        }, "Fail")
+        }, "FAIL")
         self.assertTrue(result["observations"]["violations"])
 
     def test_actions_uri_properties_external_and_prose(self):
@@ -248,11 +247,11 @@ class RelativeReferenceTest(unittest.TestCase):
         self.assertEqual(result["observations"]["counts"]["body"]["absolute"], 1)
         for body in (root(Actions={"#Reset": {"target": "Actions/Reset"}}),
                      root(BackupUri="../file")):
-            self.run_case({ROOT: body}, "Fail")
+            self.run_case({ROOT: body}, "FAIL")
 
     def test_absolute_only_scope_is_not_applicable(self):
         result, _, _, _ = self.run_case({
-            ROOT: resource("https://bmc.invalid" + ROOT, "ServiceRoot")}, "Fail")
+            ROOT: resource("https://bmc.invalid" + ROOT, "ServiceRoot")}, "FAIL")
         self.assertEqual(result["observations"]["relative_reference_count"], 0)
         self.assertFalse(result["observations"]["violations"])
         self.assertIn("No applicable", result["reason"])
@@ -269,41 +268,43 @@ class RelativeReferenceTest(unittest.TestCase):
                            "/actual": root()})
         for target in ("relative", ROOT, "https://other.invalid/x", "http://bmc.invalid/x",
                        "/Actions/Reset"):
-            _, calls, _, _ = self.run_case({ROOT: response(status=302, headers={"Location": target})}, "Fail")
+            _, calls, _, _ = self.run_case({ROOT: response(status=302, headers={"Location": target})}, "FAIL")
             self.assertEqual(len(calls), 1)
         for bad in (response(status=404), response("not JSON"), response([]), requests.Timeout("synthetic")):
             _, calls, _, _ = self.run_case({
                 ROOT: root(Links=[link("/bad"),link("/good")]),
-                "/bad": bad, "/good": resource("/good")}, "Fail")
+                "/bad": bad, "/good": resource("/good")}, "Block" if isinstance(bad, requests.Timeout) else "FAIL")
             self.assertIn("https://bmc.invalid/good", calls)
 
     def test_log_steps_and_error_classification(self):
         scenarios = [
-            ({ROOT: root()}, "Pass", ["PASS","PASS","PASS"]),
-            ({ROOT: root(Actions={"#Reset": {"target": "bad"}})}, "Fail", ["PASS","PASS","FAIL"]),
-            ({ROOT: response(status=500)}, "Fail", ["PASS","FAIL",None]),
+            ({ROOT: root()}, "PASS", ["PASS","PASS","PASS"]),
+            ({ROOT: root(Actions={"#Reset": {"target": "bad"}})}, "FAIL", ["PASS","PASS","FAIL"]),
+            ({ROOT: response(status=500)}, "FAIL", ["PASS","FAIL",None]),
             ({ROOT: RuntimeError("defect")}, "Error", ["PASS","ERROR",None]),
         ]
         for mapping, outcome, statuses in scenarios:
             _, _, logger, _ = self.run_case(mapping, outcome)
             rows=[r for r in logger.records if r["kind"]=="step"]
             self.assertTrue(rows)
-            if outcome == "Pass":
+            if outcome == "PASS":
                 self.assertTrue(all(r["result"]["status"] in ("PASS", "COMPLETED", "Skip") for r in rows))
             else:
                 self.assertTrue(any(r["result"]["status"] in ("FAIL", "FAILED", "ERROR") for r in rows))
         with patch.dict("sys.modules", {"requests":None}):
             self.run_case({}, "Error")
-        self.run_case({}, "Fail", settings={})
-        _, _, _, output=self.run_case({ROOT:root()}, platform_log=False)
-        self.assertIn("Final result", output)
+        with self.assertRaisesRegex(Interrupted, "route setup failed"):
+            self.run_case({}, settings={})
+        result, _, _, output=self.run_case({ROOT:root()}, platform_log=False)
+        self.assertEqual(output, "")
+        self.assertEqual(result["status"], "PASS")
 
     def test_sensitive_headers_redacted(self):
         _, _, logger, output=self.run_case({ROOT:response(root(),headers={
             "Set-Cookie":"secret-cookie","Authorization":"secret-auth","X-Auth-Token":"secret-token"})})
         evidence, = [r for r in logger.records if r["kind"] == "http"]
         for name in ("Set-Cookie", "Authorization", "X-Auth-Token"):
-            self.assertEqual(evidence["headers"][name], "[REDACTED]")
+            self.assertEqual(evidence["headers"][name], ["[redacted]"])
         self.assertNotIn("secret-",output)
 
 

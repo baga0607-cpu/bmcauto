@@ -59,7 +59,8 @@ def validate_case_cp(status, result, note):
             raise ValueError('C-PASS cannot override a failed execution')
         detail = record.get('result')
         if record.get('kind') == 'step' and isinstance(detail, dict):
-            if detail.get('status') in ('FAIL', 'FAILED', 'ERROR'):
+            if detail.get('status') in ('FAIL', 'FAILED', 'ERROR') and not (
+                    detail.get('outcome') == 'Failure' and detail.get('state') == 'Completed'):
                 raise ValueError('C-PASS cannot override a failed method item')
             if method_status(detail.get('status')) == 'C-PASS':
                 validate_method(record.get('method_type') or detail.get('type'), detail)

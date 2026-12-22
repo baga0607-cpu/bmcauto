@@ -128,3 +128,15 @@ test('long payload lines and logs exceeding the live window keep accurate absolu
   assert.equal(events[1].start,raw.indexOf('\n')+1);
   assert.equal(events[events.length-1].end,raw.length);
 });
+
+test('scoped evidence, operation failure and verification status stay separate',()=>{
+  const raw=[dash,'HTTP evidence #case-4.1/EV0001','Time: '+stamp,'Request: GET /x',
+    'Response status: 404','Body (original text):','Judgement: FAIL',dash,
+    section,'Step 1 | Outcome','Status: Completed','Outcome: Failure',
+    section,'Step 1 | Checkpoint A | test','Time: '+stamp,dash,'Status: Not executed',
+    section,'Final result','Time: '+stamp,dash,'Result: Error'].join('\n');
+  const events=parse(raw);
+  assert.deepEqual(events.map(e=>e.kind),['HTTP','Outcome','Checkpoint','Result']);
+  assert.deepEqual(events.map(e=>e.status),['','COMPLETED','NOT EXECUTED','ERROR']);
+  assert.match(events[1].message,/Outcome: Failure/);
+});

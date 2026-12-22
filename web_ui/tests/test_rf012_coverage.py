@@ -63,13 +63,13 @@ class RelativeUriCoverageTest(unittest.TestCase):
         bad = '</redfish/v1/>; path=/Systems'
         timeout = requests.Timeout()
         scenarios = [
-            ('invalid origin', '', [], ['Not executed'], 'Not executed'),
-            ('root timeout', host, [timeout], ['Not executed'], 'FAIL'),
+
+            ('root timeout', host, [timeout], ['Not executed'], 'Not executed'),
             ('no Link', host, [response(root)], ['Skip'], 'PASS'),
             ('one Link', host, [response(root, good, True), response(child)], ['PASS'], 'PASS'),
             ('mixed Link syntax', host, [response(root, good, True), response(child, bad)], ['PASS', 'FAIL'], 'PASS'),
-            ('incomplete without Link', host, [response(root, member=True), timeout], ['Not executed'], 'FAIL'),
-            ('incomplete with Link', host, [response(root, good, True), timeout], ['PASS'], 'FAIL'),
+            ('incomplete without Link', host, [response(root, member=True), timeout], ['Not executed'], 'Not executed'),
+            ('incomplete with Link', host, [response(root, good, True), timeout], ['PASS'], 'Not executed'),
             ('only absolute references', host, [response(host + root)], ['Skip'], 'PASS'),
         ]
         for name, origin, replies, expected_a, expected_b in scenarios:
@@ -166,6 +166,7 @@ class RelativeUriCoverageTest(unittest.TestCase):
                 context = {'log': log, 'redfish': {'host': host, 'username': 'tester',
                                                     'password': 'fixture', 'verify_ssl': True}}
                 visited = []
+                journal = []
                 def get(session, uri, **options):
                     visited.append(uri)
                     self.assertEqual(session.auth, ('tester', 'fixture'))
@@ -181,15 +182,12 @@ class RelativeUriCoverageTest(unittest.TestCase):
                                                raw=SimpleNamespace(headers=fields))
                     self.assertTrue(follows)
                     self.assertEqual(visited, [root, host + location])
-                    self.assertTrue(any(r.get('checkpoint_id') == 'link_header_syntax'
-                                        and r['result']['status'] == 'FAIL' for r in log.records))
+                    self.assertTrue(any(e['type']=='observation' and e['data']['key']=='link_header_syntax'
+                                        and e['data']['judgement']=='FAIL' for e in journal))
                     return SimpleNamespace(status_code=200, headers={}, text=json.dumps(
                         {'@odata.id': '/redfish/v1/', '@odata.type': '#ServiceRoot.ServiceRoot'}))
                 with patch('requests.Session.get', autospec=True, side_effect=get):
-                    try:
-                        run_module(SimpleNamespace(**case), None, context)
-                    except case['CaseFailure']:
-                        pass
+                    run_module(SimpleNamespace(**case), None, context, ([],journal.append))
                 self.assertEqual(len(visited), 2 if follows else 1)
                 observations = context['case_result']['observations']
                 self.assertIn(location, [item['uri'] for item in observations['uris']
@@ -202,10 +200,10 @@ class RelativeUriCoverageTest(unittest.TestCase):
                 issue, = actual['issues']
                 self.assertEqual((issue['header_index'], issue['value']), (2, '/Systems'))
                 http = [r for r in log.records if r['kind'] == 'http']
-                self.assertEqual([r['evidence_id'] for r in http], list(range(1, len(visited) + 1)))
+                self.assertEqual([r['evidence_id'] for r in http], list(context['case_result']['evidence']))
                 evidence, = [r for r in http if r['evidence_id'] == actual['evidence_id']]
                 self.assertEqual(evidence['headers']['Link'], ['</redfish/v1/>; rel="self"',
                                                               '</redfish/v1/>; path=/Systems'])
-                self.assertNotIn('evidence', context['case_result'])
+                self.assertIn(actual['evidence_id'], context['case_result']['evidence'])
                 if location == 'Members':
                     self.assertIn('relative-reference rules', observations['unread'][0]['reason'])

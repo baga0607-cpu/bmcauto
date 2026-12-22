@@ -11,7 +11,7 @@ globalThis.ExecutionLogEvents = (() => {
     PASS:'PASS', PASSED:'PASS', FAIL:'FAIL', FAILED:'FAIL', 'C-PASS':'C-PASS', CP:'C-PASS',
     BLOCK:'BLOCK', BLOCKED:'BLOCK', ERROR:'ERROR', SKIP:'SKIP', SKIPPED:'SKIP', STOPPED:'STOPPED',
     'NOT EXECUTED':'NOT EXECUTED', NOT_RUN:'SKIP', NOT_EVALUATED:'SKIP', NOT_RECORDED:'SKIP',
-    COMPLETED:'COMPLETED', RECORDED:'COMPLETED'
+    INCOMPLETE:'INCOMPLETE', INTERRUPTED:'INTERRUPTED', PENDING:'PENDING', RUNNING:'RUNNING', COMPLETED:'COMPLETED', RECORDED:'COMPLETED'
   }));
   const abnormal = ['ERROR','FAIL','BLOCK','C-PASS','STOPPED','NOT EXECUTED','SKIP'];
   function compact(value) {
@@ -58,7 +58,7 @@ globalThis.ExecutionLogEvents = (() => {
     return row;
   }
   function heading(text,start) {
-    if (/^HTTP evidence #\d+$/.test(text)) return block('HTTP',text,start);
+    if (/^HTTP evidence #(?:\d+|[\w.:-]+\/EV\d+)$/.test(text)) return block('HTTP',text,start);
     if (text === 'Final result') return block('Result',text,start);
     if (text === 'Report step') return block('Step',text,start);
     const numbered = /^Step \d+ \| (Action|Command|Outcome|Checkpoint(?: [A-Z]+)?|Record)(?: \| |$)/.exec(text);
@@ -87,7 +87,7 @@ globalThis.ExecutionLogEvents = (() => {
       const rule = state.rule;
       state.rule = null;
       if ((rule.text === sectionRule && text && text !== sectionRule && text !== httpRule) ||
-          (rule.text === httpRule && /^HTTP evidence #\d+$/.test(text))) {
+          (rule.text === httpRule && /^HTTP evidence #(?:\d+|[\w.:-]+\/EV\d+)$/.test(text))) {
         const next = heading(text,rule.start);
         next.framed = rule.text === httpRule;
         begin(next);
@@ -182,6 +182,8 @@ globalThis.ExecutionLogEvents = (() => {
       return;
     }
     if (['Checkpoint','Outcome','Record'].includes(b.kind) || b.legacy) {
+      if (text.startsWith('Status: ')) b.status = statuses.get(text.slice(8).toUpperCase()) || '';
+      if (b.kind === 'Outcome' && text.startsWith('Outcome: ')) b.detail = compact(text);
       const field = b.legacy ? 'Status: ' : 'Judgement: ';
       if (text.startsWith(field)) b.status = statuses.get(text.slice(field.length).toUpperCase()) || '';
       if (!b.detail && text.startsWith('Reason: ')) b.detail = compact(text.slice(8));

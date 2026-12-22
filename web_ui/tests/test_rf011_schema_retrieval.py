@@ -68,7 +68,7 @@ class FragmentTest(unittest.TestCase):
                 self_outer.assertTrue(external or url.startswith("https://bmc.invalid/"))
                 self_outer.assertEqual(kwargs["headers"]["Accept"], "application/json")
                 self_outer.assertEqual({k: v for k, v in kwargs.items() if k != "headers"},
-                                       {"verify": True, "timeout": 15, "allow_redirects": False})
+                                       {"stream": True, "verify": True, "timeout": 15, "allow_redirects": False})
                 if url.endswith("/ServiceRoot.json"):
                     self_outer.assertEqual(kwargs["headers"]["Cache-Control"], "no-cache")
                 self_outer.assertNotIn(url, calls, "Each URL may be requested only once")
@@ -81,13 +81,9 @@ class FragmentTest(unittest.TestCase):
 
         self_outer = self
         with patch.object(socket.socket, "connect", side_effect=AssertionError("No network")),              patch.object(requests, "Session", Session), contextlib.redirect_stdout(io.StringIO()) as console:
-            if expected == "Pass":
-                run_module(case, None, context)
-            else:
-                with self.assertRaises(case.CaseFailure if expected == "Fail" else RuntimeError):
-                    run_module(case, None, context)
-        self.assertEqual(context["case_result"]["status"], expected)
-        self.assertEqual(context["_tc_status"], "PASS" if expected == "Pass" else "FAIL")
+            run_module(case, None, context)
+        self.assertEqual(context["case_result"]["status"].upper(), expected.upper())
+        self.assertEqual(context["_tc_status"], expected.upper())
         self.assertTrue(context["case_result"]["reason"])
         if platform_log:
             self.assertEqual(sum(r["kind"] == "finish" for r in logger.records), 1)
@@ -163,7 +159,7 @@ class FragmentTest(unittest.TestCase):
             Description="Use #/Name as an example", WebsiteUri="https://external.invalid/#anchor",
             Actions={"#Reset": {"target": ROOT + "#/Danger"}})}, "Fail")
         self.assertEqual(result["observations"]["fragment_count"], 0)
-        self.assertIn("Applicable fragment references found", result["reason"])
+        self.assertIn("No applicable fragment", result["reason"])
         self.assertEqual(len(calls), 1)
 
     def test_target_fetch_strips_fragment_and_caches(self):
@@ -241,7 +237,7 @@ class FragmentTest(unittest.TestCase):
             "Target": {"type": "object", "properties": {"@odata.id": {"type": "string"}}}}}
         self.run_case(mapping)
         for value in (response(status=404), response("invalid"), response([]), requests.Timeout("synthetic")):
-            self.run_case({ROOT: value}, "Fail")
+            self.run_case({ROOT: value}, "Block" if isinstance(value,requests.Timeout) else "Fail")
         for location in (ROOT, "https://external.invalid/x", "/Actions/Reset"):
             self.run_case({ROOT: response(status=302, headers={"Location": location})}, "Fail")
 
@@ -331,11 +327,12 @@ class FragmentTest(unittest.TestCase):
             self.assertTrue(rows)
             if expected == "Pass":
                 self.assertTrue(all(r["result"]["status"] in ("PASS", "COMPLETED") for r in rows))
-        with patch.dict("sys.modules", {"requests": None}):
-            self.run_case({}, "Error")
-        self.run_case({}, "Fail", settings={})
-        _, _, _, output = self.run_case(self.fixture(), platform_log=False)
-        self.assertIn("Final result", output)
+        from case_events import Interrupted
+        with self.assertRaises(Interrupted):
+            self.run_case({}, "Fail", settings={})
+        result, _, _, output = self.run_case(self.fixture(), platform_log=False)
+        self.assertEqual(result['status'], 'PASS')
+        self.assertEqual(output, '')
 
 
 if __name__ == "__main__":

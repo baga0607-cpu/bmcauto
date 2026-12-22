@@ -47,59 +47,63 @@ test('Plan insertion frame, root target, execution lock and read-only source',()
  const root=x.node({planFolder:''});assert.equal(x.fire('dragenter',root).prevented,true);assert.equal(root.dataset.drop,'inside');
  x.plan.locked=true;assert.equal(x.fire('dragover',n).prevented,undefined);
 });
-for(const kind of ['case','folder','selection']){
-test('import '+kind+' uses folder edges and center; the BMC root only accepts inside',async()=>{
- for(const [id,y,parent,placement] of [
-  ['child',105,'f',{relative_to:'child',anchor_kind:'folder',insertion:'before'}],
-  ['child',135,'f',{relative_to:'child',anchor_kind:'folder',insertion:'after'}],
-   ['child',120,'child',{}],['',105,null,{}],['',135,null,{}]
- ]){
-  const x=setup(),target=x.node({planFolder:id});
-  let request;
-  Object.assign(x.c,{importDroppedCases:async(plan,drag,folder,insert)=>{request={folder,...insert};return {added:[],updated:[],skipped:[]};},saveFolderExpansions(){},refresh(){}});
-  vm.runInContext("planDrag="+JSON.stringify({kind:'import',itemKind:kind,id:'source',planId:'p'}),x.c);
-  x.fire('dragover',target,y);
-  assert.equal(target.dataset.drop,placement.insertion||'inside');
-  await x.fire('drop',target,y).done;
-  assert.deepEqual(request,{folder:parent,...placement});
- }
-});
+function startMove(x,kind){
+ const ids={folder_ids:kind==='case'?[]:['g'],case_ids:kind==='folder'?[]:['a']};
+ const drag={kind,planId:'p',...(kind==='batch'?ids:{id:kind==='case'?'a':'g'})};
+ const requests=[],selection=new Set(['a','folder:g']);
+ Object.assign(x.c,{
+  planRows:()=>[{dataset:{planCase:'a'}},{dataset:{planFolder:'g'}}],
+  planSelection:()=>selection,
+  api:async(url,method,data)=>requests.push({url,method,data:JSON.parse(JSON.stringify(data))}),
+  saveFolderExpansions(){},refresh(){},toast(message,error){assert.ok(!error,message);}
+ });
+ vm.runInContext('planDrag='+JSON.stringify(drag),x.c);
+ return {requests,selection,ids};
 }
-test('imported folders use both Case edges, including a selected folder',async()=>{
- for(const kind of ['folder','selection']){
-  for(const [y,side] of [[105,'before'],[135,'after']]){
-   const x=setup(),target=x.node({planCase:'b'});
-   let request;
-   Object.assign(x.c,{importDroppedCases:async(plan,drag,folder,insert)=>{request={folder,...insert};return {added:[],updated:[],skipped:[]};},saveFolderExpansions(){},refresh(){}});
-   vm.runInContext("planDrag={kind:'import',itemKind:'"+kind+"',id:'source',planId:'p'}",x.c);
-   x.fire('dragover',target,y);
-   assert.equal(target.dataset.drop,side);
-   await x.fire('drop',target,y).done;
-   assert.deepEqual(request,{folder:'f',relative_to:'b',anchor_kind:'case',insertion:side});
+async function checkMove(kind,dataset,y,folder_id,placement){
+ const x=setup(),target=x.node(dataset),{requests,selection,ids}=startMove(x,kind);
+ x.fire('dragover',target,y);
+ assert.equal(target.dataset.drop,placement?.insertion||'inside');
+ await x.fire('drop',target,y).done;
+ const data={folder_id,...ids,...placement};
+ if(kind==='batch'&&placement)data.item_order=['a','folder:g'];
+ const expected=placement||kind==='batch'?{url:'/api/plans/p/items/move',method:'POST',data}:
+  kind==='case'?{url:'/api/plans/p/testcases/move',method:'POST',data:{folder_id,testcase_ids:['a']}}:
+  {url:'/api/folders/g',method:'PATCH',data:{parent_id:folder_id}};
+ assert.deepEqual(requests,[expected]);
+ if(kind==='batch')assert.equal(selection.size,0);
+}
+for(const kind of ['case','folder','batch']){
+ test('Plan '+kind+' moves use folder edges and center; the root only accepts inside',async()=>{
+  for(const [y,insertion] of [[105,'before'],[135,'after']]){
+   await checkMove(kind,{planFolder:'child'},y,'f',{relative_to:'child',anchor_kind:'folder',insertion});
+   await checkMove(kind,{planFolder:''},y,null);
   }
+  await checkMove(kind,{planFolder:'child'},120,'child');
+ });
+}
+test('Plan folder and mixed selection moves use both Case edges',async()=>{
+ for(const kind of ['folder','batch']){
+  for(const [y,insertion] of [[105,'before'],[135,'after']])
+   await checkMove(kind,{planCase:'b'},y,'f',{relative_to:'b',anchor_kind:'case',insertion});
  }
 });
 for(const query of ['','child']){
-test('import expands only the destination view on a center drop, search = '+JSON.stringify(query),async()=>{
- for(const [y,open] of [[105,false],[120,true],[135,false]]){
-  const x=setup(),target=x.node({planFolder:'child'});
-  x.state.importSource={type:'repository'};
-  const view={planSearch:query,planCollapsed:new Set(['child']),planSearchCollapse:{ids:new Set(['child'])}};
-  x.state.importTargetView=view;
-  x.state.planSearch='main';
-  x.state.planCollapsed=new Set(['child','f']);
-  x.state.planSearchCollapse={ids:new Set(['child'])};
-  let saved=0;
-  Object.assign(x.c,{importDroppedCases:async()=>({added:[],updated:[],skipped:[]}),saveFolderExpansions(){saved++},refresh(){}});
-  vm.runInContext("planDrag={kind:'import',itemKind:'case',id:'source',planId:'p'}",x.c);
-  await x.fire('drop',target,y).done;
-  assert.equal(view.planSearchCollapse.ids.has('child'),!(query&&open));
-  assert.equal(view.planCollapsed.has('child'),!(!query&&open));
-  assert.ok(x.state.planSearchCollapse.ids.has('child'));
-  assert.deepEqual([...x.state.planCollapsed],['child','f']);
-  assert.equal(saved,0);
- }
-});
+ test('Plan center drops expand only the active collapse set, search = '+JSON.stringify(query),async()=>{
+  for(const [y,open] of [[105,false],[120,true],[135,false]]){
+   const x=setup(),target=x.node({planFolder:'child'});
+   const {requests}=startMove(x,'case');
+   Object.assign(x.state,{planSearch:query,planCollapsed:new Set(['child','f']),planSearchCollapse:{ids:new Set(['child'])}});
+   let saved=0;
+   x.c.saveFolderExpansions=()=>saved++;
+   await x.fire('drop',target,y).done;
+   assert.equal(requests.length,1);
+   assert.equal(x.state.planSearchCollapse.ids.has('child'),!(query&&open));
+   assert.equal(x.state.planCollapsed.has('child'),!(!query&&open));
+   assert.ok(x.state.planCollapsed.has('f'));
+   assert.equal(saved,!query&&open?1:0);
+  }
+ });
 }
 for(const [position,y] of [['before',105],['after',135],['inside',120]]){
  test('Plan folder drop '+position+' preserves or reveals the target as appropriate',async()=>{

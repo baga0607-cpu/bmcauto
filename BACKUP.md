@@ -1,3 +1,5 @@
+> Historical snapshot only. BACKUP-MANIFEST.json describes the October baseline. Use README-RC.md and the versioned checksum list for the current candidate. The release ZIP excludes historical Plan scripts and the legacy testcases/redfish example.
+
 # BMCAgent source backup — 2026-10-15
 
 This repository contains a snapshot of the current BMCAgent application, documentation, tests and Python test-case files. It is a source backup, not a complete runtime/database restore.

@@ -190,6 +190,31 @@ class Task(Base):
     execution_stop_requested = Column(Boolean, nullable=False, default=False)
 
 
+class ResourceLock(Base):
+    # live_task_id is unique while retained. Released audit records survive Task deletion.
+    __tablename__ = 'resource_locks'
+    run_id = Column(String(36), primary_key=True)
+    task_id = Column(String(100), nullable=False, index=True)
+    live_task_id = Column(String(100), ForeignKey('tasks.id', ondelete='RESTRICT'), unique=True)
+    owner = Column(String(36))
+    state = Column(String(16), nullable=False)
+    resources = Column(JSON, nullable=False)
+    stack = Column(JSON, nullable=False, default=list)
+    pending_result = Column(JSON)
+    intervention = Column(Boolean, nullable=False, default=False)
+    orphan = Column(Boolean, nullable=False, default=False)
+    challenge = Column(JSON)
+    created = Column(String(48), nullable=False)
+
+
+class SafetyEvent(Base):
+    __tablename__ = 'safety_events'
+    id = Column(Integer, primary_key=True)
+    run_id = Column(String(36), ForeignKey('resource_locks.run_id'), nullable=False, index=True)
+    created = Column(String(48), nullable=False)
+    payload = Column(JSON, nullable=False)
+
+
 class ExecutionBatch(Base):
     """One durable queue per active Task. Definitions are immutable until release."""
     __tablename__ = 'execution_batches'
@@ -226,7 +251,7 @@ class DutCapture(Base):
 class TaskTestCase(Base):
     __tablename__ = 'task_testcases'
     __table_args__ = (UniqueConstraint('task_id', 'testcase_id', name='uq_task_scope'),
-                      CheckConstraint("status IN ('TBD','Running','Passed','Failed','Block','CP','C-PASS')", name='ck_task_status'))
+                      CheckConstraint("status IN ('TBD','Running','Passed','Failed','Block','CP','C-PASS','Error')", name='ck_task_status'))
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     task_id = Column("task_id", String(100), ForeignKey('tasks.id', ondelete='CASCADE'), nullable=False)
 

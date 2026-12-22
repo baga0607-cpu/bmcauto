@@ -28,6 +28,8 @@ test('Both Scope pickers toggle independently, select descendants and save only 
   for(const mode of ['info','execution']){
     await post('/api/tasks/'+task.id+'/testcases/import',{testcases:[]});
     await page.goto('/#/project/'+projects[0].id+'/plan/'+plan_id+'/task/'+task.id+'/execution');
+    // Programmatic drawer access must wait for initial navigation to finish.
+    if(mode==='info')await page.locator('#workspace[aria-busy="false"]').waitFor();
     if(mode==='execution'){
       await page.goto('/#/execution');
       await page.locator('#execution-task-select').selectOption(task.id);

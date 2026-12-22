@@ -25,6 +25,8 @@ import sqlite3
 import plan_state as ps
 from models import ExecutionBatch
 import execution_batch as batches
+import execution_safety as safety
+import cleanup_log
 import plan_history
 import case_history as ch
 import single_case as sc
@@ -219,12 +221,13 @@ except Exception as _e:
     raise
 
 ps.migrate_current_state(engine, os.path.join(WORKSPACE_DIR, "migration-current-state.log"))
+cleanup_log.recover(DbSession, WORKSPACE_DIR)
 
 RESULTS_DIR = os.path.join(WORKSPACE_DIR, "results")
 os.makedirs(RESULTS_DIR, exist_ok=True)
 
 app = Flask(__name__, static_folder="static", static_url_path="")
-CORS(app)
+CORS(app, resources={r"/(?!api/operator/|api/tasks/[^/]+/execution/safety$).*": {}})
 
 @app.after_request
 def add_header(r):
@@ -884,6 +887,7 @@ def launch_case(data, managed=False):
     if task_id:
         session = ps.request_session(DbSession)
         try:
+            ps.begin_write(session)
             task = ps.require(session, Task, task_id)
             batch = session.get(ExecutionBatch,task_id)
             if managed != bool(batch):
@@ -895,6 +899,9 @@ def launch_case(data, managed=False):
             if testcase_id not in json.loads(task.execution_selection or "[]"): raise ps.StateError("Testcase is not selected")
             if task.execution_worker_id: raise ps.StateError("A Task execution worker is already active", 409)
             if task.execution_stop_requested: raise ps.StateError("Task execution is stopping", 409)
+            lock = safety.owner(session,task)
+            safety.require(lock.resources == safety.resources(task) and not lock.orphan and not lock.pending_result,
+                           'Check locked resources before starting a worker.')
             if membership.status == "Running": raise ps.StateError("Testcase is already running", 409)
             tc = ps.require(session, TestCase, testcase_id)
             if tc.plan_id != task.plan_id: raise ps.StateError('Test Case belongs to another Plan')
@@ -910,6 +917,7 @@ def launch_case(data, managed=False):
                 history = batches.events(session,batch,testcase_id)
                 prior_log = batches.log_text(batch,WORKSPACE_DIR)
                 recovery = batch.recovery
+                case_scope = f"{definition['scope']}.{batch.attempt}" if 'scope' in definition else None
                 prior_duration = membership.duration_ms or 0
             elif tc.script_kind == 'single':
                 definition = sc.definition(MAIN_PROGRAM_DIR, tc)
@@ -921,7 +929,7 @@ def launch_case(data, managed=False):
                 tc_name = tc.configured_name
             else:
                 raise ps.StateError('Step-based Test Cases are retired. Import a single .py into the Repository.', 410)
-            try: environment = te.configuration(task.environment_config, require_host=True)
+            try: environment = te.configuration(task.environment_config, require_host=batches.needs_host(definition))
             except ValueError as error: raise ps.StateError(str(error))
             task.execution_worker_id = session_id
             membership.status = "Running"
@@ -960,6 +968,9 @@ def launch_case(data, managed=False):
         original_put = msg_queue.put
         def put_msg(msg):
             if session_id in run_sessions:
+                if managed and msg and msg.get('type') == 'case_summary' and msg.get('deferred'):
+                    run_sessions[session_id]['pending_summary'] = msg['summary']
+                    return
                 if managed and msg and msg.get('type') in ('input_required','input_resolved'):
                     batches.record(DbSession,run_sessions[session_id],msg)
                 if msg is not None:
@@ -995,7 +1006,8 @@ def launch_case(data, managed=False):
                       session_id=session_id, name=tc_name, root=MAIN_PROGRAM_DIR,
                       framework_root=str(Path(BASE_DIR).parent / 'main_program'), log_path=result_log_path)
         if managed:
-            config.update(snapshot=definition['source'],metadata=definition['metadata'],history=history,recovery=recovery)
+            config.update(snapshot=definition['source'],metadata=definition['metadata'],history=history,recovery=recovery,
+                          case_scope=case_scope)
             run['record']=lambda event:batches.record(DbSession,run,event)
         context = {}
         duration_ms = None
@@ -1023,9 +1035,10 @@ def launch_case(data, managed=False):
             with open(result_log_path, 'a+', encoding='utf-8') as output:
                 case_log = CaseLog(output, msg_queue.put)
                 case_log.records = [e['log_record'] for e in run['log_history'] if 'log_record' in e]
-                if stopped or not any(r['kind'] == 'finish' for r in case_log.records):
+                deferred = 'pending_summary' in run
+                if not deferred and (stopped or not any(r['kind'] == 'finish' for r in case_log.records)):
                     verdict = context.get('_tc_status') if run['status'] == 'done' else None
-                    status = 'Stopped' if stopped else {'PASS':'Pass','BLOCK':'Block','CP':'C-PASS','C-PASS':'C-PASS'}.get(verdict, 'Fail')
+                    status = 'Stopped' if stopped else {'ERROR':'Error','PASS':'Pass','BLOCK':'Block','CP':'C-PASS','C-PASS':'C-PASS'}.get(verdict, 'Fail')
                     if managed and not stopped and run['status'] in ('error','interrupted'):
                         status = 'Interrupted'
                     errors = [e.get('error') or e.get('text') for e in run['log_history'] if e.get('error') or e['type'] == 'error']
@@ -1033,7 +1046,8 @@ def launch_case(data, managed=False):
                     case_log.recover_open_step(reason, stopped=stopped)
                     case_log.finish(status, reason)
                 end_time = format_timestamp(datetime.datetime.now(TAIPEI))
-                footer = '\n' + '=' * 40 + f'\n=== End of Log ===\nTime: {end_time}\n'
+                title = 'End of worker log' if deferred else 'End of Log'
+                footer = '\n' + '=' * 40 + f'\n=== {title} ===\nTime: {end_time}\n'
                 output.write(footer)
                 msg_queue.put({'type': 'log', 'text': footer[:-1]})
             if managed and not stopped and run['status'] in ('interrupted','error'):
@@ -1046,7 +1060,7 @@ def launch_case(data, managed=False):
                     ps.begin_write(result_session)
                     stopped = run_sessions[session_id].get("stop_requested") or run_sessions[session_id]["status"] == "stopped"
                     verdict = locals().get("context", {}).get("_tc_status") if run_sessions[session_id]["status"] == "done" else None
-                    outcome = "TBD" if stopped else {"PASS":"Passed","BLOCK":"Block","CP":"C-PASS","C-PASS":"C-PASS"}.get(verdict, "Failed")
+                    outcome = "TBD" if stopped else {"ERROR":"Error","PASS":"Passed","BLOCK":"Block","CP":"C-PASS","C-PASS":"C-PASS"}.get(verdict, "Failed")
                     with open(result_log_path, encoding="utf-8") as result_log:
                         latest_log = result_log.read()
                     # Persist this testcase's current structured evidence before the stream closes.
@@ -1067,7 +1081,31 @@ def launch_case(data, managed=False):
                         details_text = "\n".join(evidence)
                         latest_log += details_text + "\n"
                         msg_queue.put({'type': 'log', 'text': details_text})
-                    ps.save_result(result_session, task_id, {"id": testcase_id, "execution_token": execution_token, "status": outcome, "duration_ms": duration_ms, "executed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "result": {"status": outcome, "events": case_details, "errors": errors, "log_records": case_log.records}, "log_text": latest_log, "api_log_text": ""})
+                    summary = run.get('pending_summary') or next(
+                        (e['summary'] for e in events if e['type']=='case_summary'), {})
+                    if managed:
+                        batch = result_session.get(ExecutionBatch, task_id)
+                        journal = batches.events(result_session, batch, testcase_id)
+                        if batches.unresolved(journal):
+                            run['interruption'] = 'Command outcome unknown. Verify before proceeding.'
+                            return
+                        if stopped:
+                            summary = batches.stopped_result(batch, journal)
+                            outcome = ps.canonical_status(summary.get('status','NR'))
+                    data = dict(id=testcase_id, execution_token=execution_token, status=outcome,
+                                duration_ms=duration_ms, executed_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                                result=dict(summary, status=outcome, events=case_details, errors=errors,
+                                            log_records=case_log.records), log_text=latest_log, api_log_text='')
+                    if managed:
+                        task = ps.require(result_session,Task,task_id)
+                        ps.check_execution_token(task,execution_token)
+                        if task.execution_worker_id != session_id:
+                            raise ps.StateError('Stale worker',409)
+                        if safety.stage(result_session,task,batch,data):
+                            data['result']['log_files'] = log_files
+                            result_session.commit()
+                            return
+                    ps.save_result(result_session, task_id, data)
                     if single_execution:
                         saved = result_session.query(TaskTestCase).filter_by(task_id=task_id, testcase_id=testcase_id).one()
                         result_data = json.loads(saved.result_json)
@@ -1096,7 +1134,7 @@ def launch_case(data, managed=False):
                         return
                     try:
                         ps.begin_write(result_session)
-                        ps.save_result(result_session, task_id, {"id": testcase_id, "execution_token": execution_token, "status": "Failed", "result": {"error": str(persistence_error)}, "duration_ms": duration_ms})
+                        ps.save_result(result_session, task_id, {"id": testcase_id, "execution_token": execution_token, "status": "Error", "result": {"error": type(persistence_error).__name__}, "duration_ms": duration_ms})
                         result_session.commit()
                     except Exception:
                         result_session.rollback()
@@ -1120,6 +1158,15 @@ def launch_case(data, managed=False):
             if task.execution_worker_id != session_id: raise ps.StateError("Worker admission changed", 409)
             task.execution_worker_id = None
             run = run_sessions[session_id]
+            if managed:
+                batch = release_session.get(ExecutionBatch,task_id)
+                lock = safety.owner(release_session,task)
+                item = safety.top(lock)
+                if (lock.pending_result or task.execution_stop_requested or
+                        (item and (item['state'] != 'Pending' or run['status']=='error'))):
+                    if safety.prepare(release_session,task,batch,WORKSPACE_DIR,worker_error=run['status']=='error'):
+                        release_session.commit()
+                        return
             if managed and not task.execution_stop_requested and (run.get('interruption') or run['status']=='error'):
                 row=release_session.query(TaskTestCase).filter_by(task_id=task_id,testcase_id=testcase_id).one()
                 row.duration_ms=run.get('duration_ms',row.duration_ms)
@@ -1146,7 +1193,7 @@ def launch_case(data, managed=False):
                 with DbSession() as failed_session:
                     try:
                         ps.begin_write(failed_session)
-                        ps.save_result(failed_session, task_id, {"id": testcase_id, "execution_token": execution_token, "status": "Failed", "result": {"error": str(error)}})
+                        ps.save_result(failed_session, task_id, {"id": testcase_id, "execution_token": execution_token, "status": "Error", "result": {"error": type(error).__name__}})
                         failed_session.commit()
                     except Exception:
                         failed_session.rollback()

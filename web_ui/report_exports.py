@@ -54,7 +54,7 @@ def final_memberships(session, plan, tasks):
         winner, source, latest = None, None, float('-inf')
         for task, memberships in zip(tasks, maps):
             row = memberships.get(tc.system_id)
-            if row is None or row.status not in ('Passed', 'Failed', 'Block', 'CP', 'C-PASS'):
+            if row is None or row.status not in ('Passed', 'Failed', 'Block', 'Error', 'CP', 'C-PASS'):
                 continue
             case = task_case_dict(row, tc)
             raw = case.get('result_updated_at') or (case.get('manual_override') or {}).get('modified_at') or case.get('executed_at')

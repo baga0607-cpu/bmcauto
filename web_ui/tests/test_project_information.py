@@ -29,7 +29,7 @@ class ProjectInformationTest(unittest.TestCase):
         doc['metadata']['description']='使用者原文 <script>alert(1)</script>'
         doc['skus']=[{'id':'bmc','name':'BMC'},{'id':'hwm','name':'HWM'}]
         item=doc['categories'][0]['items'][0]
-        item.update(target='Mixed',remarks='備註',source_ref='FWA-6084!D4')
+        item.update(target='Mixed',remarks='備註',source_ref='LAB-9002!D4')
         item['sku_values']={'bmc':'Yes','hwm':'No'}
         response=self.save(info);self.assertEqual(response.status_code,200,response.get_json())
         self.assertEqual(self.get_info()['document'],doc)

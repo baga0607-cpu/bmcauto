@@ -373,6 +373,12 @@ def immutable_name(task, value):
         raise StateError('Task names are generated automatically and cannot be changed.')
 
 
+def guard_deleted(session, task, updated):
+    from execution_safety import live
+    if isinstance(task, Task) and effective_status(updated) == 'Deleted' and live(session,task.id):
+        raise StateError('Resolve retained resource locks before deleting this Task.',409)
+
+
 def manage(session, task_id, data):
     if {'history_list', 'schedule_history'} & data.keys():
         raise StateError('History is read-only.')
@@ -430,6 +436,7 @@ def manage(session, task_id, data):
             append_status_history(session, task, new_dates, previous_status, task_status, data)
         if previous_owner != owner:
             append_owner_history(session, task, new_dates, previous_owner, owner)
+        guard_deleted(session, task, updated)
         task.task_metadata = json.dumps(updated, ensure_ascii=False)
     if 'environment_config' in data:
         if planning:
@@ -503,6 +510,7 @@ def reschedule(session, task_id, data):
     if 'task_status' in data: incoming['task_status'] = data['task_status']
     updated = merge_setup(task.task_metadata, incoming)
     previous_status, task_status = effective_status(current), effective_status(updated)
+    guard_deleted(session, task, updated)
     status_changed = previous_status != task_status
     if ('expected_task_status' in data or status_changed) and data.get('expected_task_status') != previous_status:
         raise StateError('The Task Status changed. Reload and try again.', 409)

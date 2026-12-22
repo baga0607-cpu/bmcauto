@@ -1,6 +1,20 @@
 # BMC Agent v4.0 Task Management Status
 
-Latest update · 2026-12-21 · [Step 與 Checkpoint 權責、復原誤判與發佈交接](2026-12-21-step-checkpoint-handoff.md)
+2026-12-22 [M7 · v0.66 正式版](2026-12-22-step-checkpoint-m7.md)。已完成 M4 的環境維持原資料。RF-01-012 待韌體修正，雙實機並行暫緩。
+
+2026-12-22 [M5 · v0.66-rc.1 候選版](2026-12-22-step-checkpoint-m5.md)。本機候選版已整合 Step、Checkpoint、執行安全與回歸修正。未發佈至遠端，實機驗收等待確認。
+
+2026-12-22 [M4 後續完整回歸修正](2026-12-22-regression-fixes.md)。Python 529/529、Node／Chrome 87+2 項全數通過，無略過。舊版啟動以合成資料驗證，未取得原始快照。只更新測試與交接，正式資料和平台未變。
+
+2026-12-22 [Step 與 Checkpoint M4 · P7 至 P8](2026-12-22-step-checkpoint-m4.md)。本機 5000 已切換，13 支 Repository 與 39 份 Plan 副本更新，原歷史與結果保留。設計書 v0.66-M4 已同步。回歸仍有既有失敗，程式未推送發佈庫。
+
+2026-12-22 [Step 與 Checkpoint M3 · P5 至 P6](2026-12-22-step-checkpoint-m3.md)。作者指南、13 支 RF-01 來源、工作台安全處置與報表已更新，設計書已同步。正式資料維持 v0.62。等待使用者確認後才進入 M4。
+
+2026-12-22 [Step 與 Checkpoint M2 · P4](2026-12-22-step-checkpoint-m2.md)。Cleanup、持久化資源鎖與執行安全後端已完成隔離驗證，私有設計書已同步。正式資料仍為 v0.62。等待使用者確認後再開始 M3。
+
+2026-12-22 [Step 與 Checkpoint M1 · P0 至 P3](2026-12-22-step-checkpoint-m1.md)。本機核心和隔離驗證已完成，設計書已同步，正式資料仍為 v0.62。等待使用者確認後再開始 M2。
+
+Latest update · Latest update · 2026-12-21 · [Step 與 Checkpoint 權責、復原誤判與發佈交接](2026-12-21-step-checkpoint-handoff.md)
 
 2026-12-21 · [單檔測項統一為 run(ctx) v0.62](2026-12-21-run-ctx.md)
 

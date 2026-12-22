@@ -1,6 +1,6 @@
 TEST_CASE = {
     "schema_version": 1,
-    "modified_at": "2026-12-21T14:48:02.213923+08:00",
+    "modified_at": "2026-12-22T10:11:16.235386+08:00",
     "test_type": "compliance",
     "spec_ref": [
         "DSP0266 v1.25.0 section 6.1 (URI characters and percent encoding).",
@@ -19,7 +19,8 @@ TEST_CASE = {
             "step": "Prepare a read-only traversal of the service.",
             "checkpoints": {
                 "task_origin_available": {
-                    "expected": "Verify that a valid HTTP(S) service origin is available."
+                    "expected": "Verify that a valid HTTP(S) service origin is available.",
+                    "target_required": False
                 }
             }
         },
@@ -29,7 +30,8 @@ TEST_CASE = {
             "route": "bmc_redfish",
             "checkpoints": {
                 "traversal_complete": {
-                    "expected": "Verify that traversal completed without:\n- Resources that could not be read.\n- Invalid links.\n- Pagination errors."
+                    "expected": "Verify that traversal completed without:\n- Resources that could not be read.\n- Invalid links.\n- Pagination errors.",
+                    "target_required": False
                 }
             }
         },
@@ -38,10 +40,12 @@ TEST_CASE = {
             "step": "Inspect original URI components before normalization.",
             "checkpoints": {
                 "original_uri_character_and_encoding_rules": {
-                    "expected": "Verify each original URI reference against these rules:\n- The value is a nonempty string.\n- No raw whitespace, control characters or non-ASCII characters.\n- No unsafe characters: <, >, \", {, }, |, \\, ^, ~, [, ], or backtick, except as allowed below.\n- Percent encoding is allowed only in the query component. Each % must be followed by two hexadecimal digits.\n- Square brackets are allowed around a valid IPv6 address in the authority.\n- ~0 and ~1 are allowed in the fragment for JSON Pointer escaping.\n- No additional raw # inside the fragment."
+                    "expected": "Verify each original URI reference against these rules:\n- The value is a nonempty string.\n- No raw whitespace, control characters or non-ASCII characters.\n- No unsafe characters: <, >, \", {, }, |, \\, ^, ~, [, ], or backtick, except as allowed below.\n- Percent encoding is allowed only in the query component. Each % must be followed by two hexadecimal digits.\n- Square brackets are allowed around a valid IPv6 address in the authority.\n- ~0 and ~1 are allowed in the fragment for JSON Pointer escaping.\n- No additional raw # inside the fragment.",
+                    "target_required": True
                 },
                 "scope_sufficient_for_pass": {
-                    "expected": "Verify that the complete discovered scope was assessed."
+                    "expected": "Verify that the complete discovered scope was assessed.",
+                    "target_required": False
                 }
             }
         }
@@ -57,7 +61,11 @@ TEST_CASE = {
             "username": "task.bmc.username",
             "password": "task.bmc.password"
         }
-    }
+    },
+    "modify_from": "2026-12-21T14:48:02.213923+08:00",
+    "change_summary": [
+        "Use explicit Step outcomes, checkpoint completion and replayable evidence. Rerun to verify coverage."
+    ]
 }
 
 import ipaddress
@@ -65,79 +73,10 @@ import json
 import re
 from collections import deque
 from urllib.parse import urljoin, urlsplit, urlunsplit
-from contextlib import ExitStack
 
 
 class CaseFailure(AssertionError):
-    """Non-program failure with an actionable reason."""
-
-
-_CHECKS = [('Task\\ origin\\ available', 'task_origin_available'),
- ('Traversal\\ evidence\\ available', 'traversal_complete'),
- ('Traversal\\ complete', 'traversal_complete'),
- ('Original\\ URI\\ character\\ and\\ encoding\\ rules', 'original_uri_character_and_encoding_rules'),
- ('Scope\\ sufficient\\ for\\ Pass', 'scope_sufficient_for_pass')]
-
-class _Steps:
-    def __init__(self, ctx, stack):
-        self.ctx = ctx
-        self.stack = stack
-        self.number = None
-        self.step = None
-        self.seen = set()
-        self.visited = set()
-        self.failed = False
-
-    def begin_step(self, number):
-        if self.number != number:
-            self.stack.close()
-            self.step = self.stack.enter_context(self.ctx.step(number))
-            self.number = number
-            self.visited.add(number)
-
-    def checkpoint(self, key, judgement, **detail):
-        self.seen.add(key)
-        self.failed |= judgement == "FAIL"
-        self.step.checkpoint(key, judgement=judgement, **detail)
-
-    def get(self, uri, *, headers, auth=None):
-        options = {"headers": headers, "timeout": 15}
-        if auth:
-            options["auth"] = auth
-        return self.step.redfish.get(uri, **options)
-
-    def finish(self, status, reason, observations):
-        for item in TEST_CASE["test_method"]:
-            number = item["step_number"]
-            if number not in self.visited and hasattr(self.ctx, "skip_step"):
-                judgement = "Skip" if status == "C-PASS" else "Not executed"
-                self.ctx.skip_step(number, judgement, reason)
-                continue
-            for key in item.get("checkpoints", {}):
-                if key in self.seen:
-                    continue
-                self.begin_step(number)
-                applicable = status not in ("Pass", "C-PASS")
-                self.checkpoint(key, "Not executed" if applicable else "Skip",
-                                reason=reason if applicable or status == "C-PASS" else "No applicable item was observed.")
-        if status == "Error":
-            raise RuntimeError(reason)
-        if status == "Fail" and not self.failed:
-            raise CaseFailure(reason)
-        if status == "Block":
-            self.ctx.block(reason)
-        return observations
-
-    def check(self, label, passed, **detail):
-        key = next(key for pattern, key in _CHECKS if re.fullmatch(pattern, label))
-        number = next(item["step_number"] for item in TEST_CASE["test_method"] if key in item.get("checkpoints", {}))
-        self.begin_step(number)
-        status = detail.pop("judgement", None) or ("C-PASS" if passed and detail.get("note") else "PASS" if passed else "FAIL")
-        detail = {name: value for name, value in detail.items() if value is not None}
-        detail["actual"] = {"source": label, "value": detail.get("actual", passed)}
-        if status == "FAIL" and not detail.get("reason"):
-            detail["reason"] = f"{label} did not meet the declared expectation."
-        self.checkpoint(key, status, **detail)
+    """The requested resource did not meet this Case prerequisite."""
 
 
 def _origin(url):
@@ -258,13 +197,13 @@ def _fetch(session, url, origin, cache, inspect_uri):
                 return result
             chain.append(current)
             response = session(current, headers={'Accept': 'application/json'})
-            headers = {k: v for k, v in response.headers.items() if k.lower() not in ('set-cookie', 'authorization', 'x-auth-token')}
+
 
             location_issues = []
-            if response.headers.get('Location') is not None:
-                location_issues = inspect_uri(response.headers.get('Location'), current, 'headers/Location', 'header')
+            if next(iter(response.values('Location')), None) is not None:
+                location_issues = inspect_uri(next(iter(response.values('Location')), None), current, 'headers/Location', 'header')
             if response.status_code in (301, 302, 307, 308):
-                location = response.headers.get('Location')
+                location = next(iter(response.values('Location')), None)
                 if not location:
                     raise CaseFailure('Redirect response has no Location')
                 if location_issues:
@@ -294,7 +233,7 @@ def _fetch(session, url, origin, cache, inspect_uri):
                 cache[alias] = result
             return result
         raise CaseFailure('Redirect could not complete')
-    except Exception as error:
+    except CaseFailure as error:
         for attempted in chain:
             cache[attempted] = error
         raise
@@ -320,20 +259,47 @@ def _has_page_cycle(edges):
     return removed != len(incoming)
 
 
-def _evaluate(flow):
+def _check(step, key, valid, actual, reason, evidence=(), **fields):
+    cp = step.checkpoint(key)
+    cp.start()
+    if valid:
+        cp.observe("PASS", actual=actual, evidence_ids=evidence, **fields)
+    else:
+        cp.observe("FAIL", actual=actual, reason=reason, evidence_ids=evidence, **fields)
+    cp.finish()
 
+def _observe(cp, valid, target, actual, evidence, reason, **fields):
+    detail = dict(target_id=target, actual=actual, evidence_ids=evidence)
+    if valid:
+        cp.observe("PASS", **detail, **fields)
+    else:
+        cp.observe("FAIL", reason=reason, **detail, **fields)
+
+
+def run(ctx):
     observations = {'resources': [], 'uris': [], 'violations': [], 'excluded': [], 'unread': [], 'scope': 'Structured resource/page links, Action references, OData context and Location'}
-    flow.begin_step(1)
-    try:
-        host = _url(flow.ctx.route_origin('bmc_redfish'), '')
-        origin = _origin(host)
-    except (ValueError, TypeError):
-        return flow.finish('Fail', 'Task BMC URL is missing or invalid', observations)
-    try:
-        import requests
-    except ImportError:
-        return flow.finish('Error', 'Required requests package is unavailable', observations)
-    flow.check('Task origin available', True, expected='HTTP(S) origin', actual=urlunsplit((urlsplit(host).scheme, urlsplit(host).netloc, '', '', '')))
+    step = ctx.step(1)
+    step.start()
+    host = _url(ctx.route_origin("bmc_redfish"), "")
+    origin = _origin(host)
+    _check(step, "task_origin_available", True, host, "Invalid origin.")
+    step.outcome("Success", actual=host)
+    step.finish()
+
+    step = ctx.step(2)
+    step.start()
+    evidence_ids = []
+    unavailable = []
+
+    def session(uri, **options):
+        response = step.redfish.get(uri, **options)
+        evidence_ids.extend(response.evidence_ids)
+        if response.error is not None or not response.complete:
+            reason = f"Incomplete HTTP response for {uri}"
+            unavailable.append(reason)
+            raise CaseFailure(reason)
+        return response
+
     root = _url('/redfish/v1/', host)
     queue, scheduled, cache = (deque([root]), {root}, {})
     resources, aliases, page_edges = (set(), {}, set())
@@ -341,7 +307,6 @@ def _evaluate(flow):
 
     def unread(uri, reason, source=None):
         errors.append({'uri': uri, 'source': source, 'reason': reason})
-        flow.check('Traversal evidence available', False, expected='Readable in-scope resource or page', actual=errors[-1])
 
     def inspect_uri(raw, source, field, kind):
         issues = _uri_issues(raw)
@@ -350,74 +315,87 @@ def _evaluate(flow):
         if issues:
             observations['violations'].append(item)
         return issues
-    flow.begin_step(2)
-    try:
-        session = flow.get
-        while queue:
-            requested = queue.popleft()
+
+    while queue:
+        requested = queue.popleft()
+        try:
+            final, body = _fetch(session, requested, origin, cache, inspect_uri)
+        except CaseFailure as error:
+            reason = str(error)
+            cache[requested] = CaseFailure(reason)
+            unread(requested, reason)
+            continue
+        aliases[requested] = final
+        if final in resources:
+            continue
+        resources.add(final)
+        observations['resources'].append({'request_uri': requested, 'final_uri': final})
+        if '@odata.id' not in body:
+            unread(final, 'Missing top-level @odata.id; resource URI evidence is incomplete')
+        if requested == root and (not (isinstance(body.get('@odata.type'), str) and re.fullmatch('#ServiceRoot(?:\\.v[0-9]+_[0-9]+_[0-9]+)?\\.ServiceRoot', body['@odata.type']))):
+            unread(final, 'Starting endpoint does not identify ServiceRoot')
+        for kind, reference, field in _links(body):
+            issues = inspect_uri(reference, final, field, kind)
+            source = {'resource': final, 'field': field}
+            if kind in ('action', 'context'):
+                observations['excluded'].append({'source': source, 'uri': reference, 'reason': 'Inspected only; no Action or metadata request'})
+                continue
+            if issues:
+                unread(final, 'Invalid advertised URI was not requested', source)
+                continue
             try:
-                final, body = _fetch(session, requested, origin, cache, inspect_uri)
-            except (CaseFailure, requests.RequestException) as error:
-                reason = str(error) if isinstance(error, CaseFailure) else 'HTTP request could not complete (' + type(error).__name__ + ')'
-                cache[requested] = CaseFailure(reason)
-                unread(requested, reason)
+                target = _url(reference, final)
+            except (ValueError, TypeError):
+                unread(final, 'Resource URI could not be resolved', source)
                 continue
-            aliases[requested] = final
-            if final in resources:
+            if _origin(target) != origin:
+                observations['excluded'].append({'source': source, 'uri': reference, 'reason': 'External service; reference inspected, not traversed'})
                 continue
-            resources.add(final)
-            observations['resources'].append({'request_uri': requested, 'final_uri': final})
-            if '@odata.id' not in body:
-                unread(final, 'Missing top-level @odata.id; resource URI evidence is incomplete')
-            if requested == root and (not (isinstance(body.get('@odata.type'), str) and re.fullmatch('#ServiceRoot(?:\\.v[0-9]+_[0-9]+_[0-9]+)?\\.ServiceRoot', body['@odata.type']))):
-                unread(final, 'Starting endpoint does not identify ServiceRoot')
-            for kind, reference, field in _links(body):
-                issues = inspect_uri(reference, final, field, kind)
-                source = {'resource': final, 'field': field}
-                if kind in ('action', 'context'):
-                    observations['excluded'].append({'source': source, 'uri': reference, 'reason': 'Inspected only; no Action or metadata request'})
-                    continue
-                if issues:
-                    unread(final, 'Invalid advertised URI was not requested', source)
-                    continue
-                try:
-                    target = _url(reference, final)
-                except (ValueError, TypeError):
-                    unread(final, 'Resource URI could not be resolved', source)
-                    continue
-                if _origin(target) != origin:
-                    observations['excluded'].append({'source': source, 'uri': reference, 'reason': 'External service; reference inspected, not traversed'})
-                    continue
-                if '/Actions/' in urlsplit(target).path or urlsplit(target).path.endswith('/Actions'):
-                    observations['excluded'].append({'source': source, 'uri': reference, 'reason': 'Action endpoint is not invoked'})
-                    continue
-                if kind == 'page':
-                    page_edges.add((final, target))
-                if target not in scheduled:
-                    scheduled.add(target)
-                    queue.append(target)
-        if _has_page_cycle({(aliases.get(a, a), aliases.get(b, b)) for a, b in page_edges}):
-            unread(root, 'Collection pagination cycle detected')
-        flow.check('Traversal complete', not errors, expected='No unread in-scope resources or pages', actual={'resources': len(resources), 'unread': errors, 'excluded': observations['excluded']})
-        if not observations['uris']:
-            return flow.finish('Fail', 'No service-provided URI evidence was obtained', observations)
-        flow.begin_step(3)
-        for item in observations['uris']:
-            flow.check('Original URI character and encoding rules', not item['issues'], expected='Safe URI components; percent encoding only in query', actual=item)
-        observations['resource_response_count'] = len(resources)
-        observations['uri_occurrence_count'] = len(observations['uris'])
-        observations['traversal_complete'] = not errors
-        flow.check('Scope sufficient for Pass', not errors, expected='Complete discovered scope', actual={'unread': errors})
-    except CaseFailure:
-        raise
-    except Exception as error:
-        observations['pending'] = list(queue)
-        return flow.finish('Error', 'Unexpected program error (' + type(error).__name__ + ')', observations)
-    failed = bool(errors or observations['violations'])
-    reason = f"URI violations: {len(observations['violations'])}; traversal issues: {len(errors)}." if failed else f"No URI character or encoding violations in {len(observations['uris'])} URI occurrences from {len(resources)} resource/page responses in the discovered scope."
-    return flow.finish('Fail' if failed else 'Pass', reason, observations)
+            if '/Actions/' in urlsplit(target).path or urlsplit(target).path.endswith('/Actions'):
+                observations['excluded'].append({'source': source, 'uri': reference, 'reason': 'Action endpoint is not invoked'})
+                continue
+            if kind == 'page':
+                page_edges.add((final, target))
+            if target not in scheduled:
+                scheduled.add(target)
+                queue.append(target)
+    if _has_page_cycle({(aliases.get(a, a), aliases.get(b, b)) for a, b in page_edges}):
+        unread(root, 'Collection pagination cycle detected')
+    coverage = step.checkpoint("traversal_complete")
+    if unavailable:
+        coverage.not_executed(unavailable[0])
+        ctx.block(unavailable[0])
+        step.outcome("Failure", reason=unavailable[0], note="The traversal scope is incomplete.")
+    else:
+        _check(step, "traversal_complete", not errors,
+               {"unread": errors, "excluded": observations["excluded"]},
+               errors[0]["reason"] if errors else "Incomplete traversal.", evidence_ids)
+        step.outcome("Success", actual={"issues": len(errors)})
+    step.finish()
+    if not observations['uris']:
+        reason = "No service-provided evidence was obtained."
+        ctx.block(reason)
+        ctx.not_executed_remaining(reason)
+        return observations
 
-
-def run(ctx):
-    with ExitStack() as stack:
-        return _evaluate(_Steps(ctx, stack))
+    step = ctx.step(3)
+    step.start()
+    references = step.checkpoint("original_uri_character_and_encoding_rules")
+    references.start()
+    for item in observations["uris"]:
+        target = item["source"] + "#" + item["field"]
+        _observe(references, not item["issues"], target, item,
+                 evidence_ids, ", ".join(item["issues"]))
+    references.finish()
+    observations["uri_occurrence_count"] = len(observations["uris"])
+    observations["resource_response_count"] = len(resources)
+    observations["traversal_complete"] = not errors
+    if unavailable:
+        step.checkpoint("scope_sufficient_for_pass").not_executed(unavailable[0])
+        ctx.block(unavailable[0])
+    else:
+        _check(step, "scope_sufficient_for_pass", not errors, {"unread": errors},
+               "The discovered scope was not fully assessed.", evidence_ids)
+    step.outcome("Success")
+    step.finish()
+    return observations

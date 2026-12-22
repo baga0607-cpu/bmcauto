@@ -101,15 +101,16 @@ class CurrentStateTest(unittest.TestCase):
             return next(row for row in self.client.get('/api/tasks/t/results').get_json()['testcases'] if row['id']=='a')
         with patch.object(api,'MAIN_PROGRAM_DIR',self.tmp.name),patch.object(api,'WORKSPACE_DIR',self.tmp.name),patch.dict(sys.modules,modules):
             failed=execute('step-detail')
-            self.assertEqual(failed['status'],'Failed')
+            self.assertEqual(failed['status'],'Error')
             self.assertIn('Deliberate offline failure',failed['log_text'])
             self.assertIn('Deliberate offline failure',str(failed['result']))
             def connection_failure(**kwargs): raise RuntimeError('Offline connection failure')
             modules['redfish'].redfish_client=connection_failure
             connection=execute('connection-detail')
-            self.assertIn('Offline connection failure',connection['log_text'])
-            self.assertIn('Offline connection failure',str(connection['result']))
-            self.assertNotIn('Deliberate offline failure',connection['log_text'])
+            # This fixture has no route. A failing SDK must never run before the Case.
+            self.assertEqual(connection['status'],'Error')
+            self.assertNotIn('Offline connection failure',connection['log_text'])
+            self.assertIn('Deliberate offline failure',connection['log_text'])
 
     def test_execution_operational_state_recovers_token_without_summary_exposure(self):
         self.seed_scope()
@@ -196,7 +197,12 @@ class CurrentStateTest(unittest.TestCase):
         self.seed_scope()
         token=self.client.post('/api/tasks/t/execution/start',json={'selected_testcase_ids':['a','b']}).get_json()['execution_token']
         entered=threading.Event();release=threading.Event()
+        # Request a connection explicitly so that the blocked login tests worker ownership.
+        fixture=Path(self.tmp.name, 'a', 'case.py')
+        fixture.write_text(fixture.read_text(encoding='utf-8').replace('run(ctx): pass',
+            "run(ctx): ctx.client.get('/redfish/v1/')"),encoding='utf-8')
         class Client:
+            def get(self,uri): return types.SimpleNamespace(status=200,dict={})
             def login(self,**kwargs): entered.set();release.wait(5)
             def logout(self): pass
         Path(self.tmp.name,'config.yaml').write_text('redfish: {host: sandbox.invalid, username: test, password: test}')
@@ -360,22 +366,66 @@ class CurrentStateTest(unittest.TestCase):
 
 
 class MigrationTest(unittest.TestCase):
-    def test_production_copy_full_startup_is_stable(self):
-        import shutil, subprocess, os, sqlite3
-        baseline=Path(__file__).resolve().parents[2]/'verification'/'baseline-workspace'/'testcase_meta.db'
-        if not baseline.is_file():
-            self.skipTest('Historical 17-case production database is not included in this checkout')
+    @staticmethod
+    def _seed_legacy_workspace(path):
+        # Exercise the pre-folder layout without distributing a production database.
+        from models import Category
+        engine = create_engine('sqlite:///' + str(path))
+        try:
+            Base.metadata.create_all(engine)
+            with sessionmaker(bind=engine)() as session:
+                session.add(Category(id='network', name='Network'))
+                for plan_id, size in [('p', 9), ('q', 8)]:
+                    session.add(Project(id=plan_id, name='Legacy ' + plan_id))
+                    session.add(ProjectPlan(id=plan_id, project_id=plan_id, name=plan_id))
+                    session.flush()
+                    session.add(Task(id=plan_id, name='Task ' + plan_id, plan_id=plan_id))
+                    for index in range(size):
+                        key = f'{plan_id}-{index}'
+                        session.add(TestCase(system_id=key, plan_id=plan_id, display_name=key,
+                                             script_kind='single', script_path=key,
+                                             category_id='network' if index % 2 else None))
+                    session.flush()
+                    session.add_all(TaskTestCase(task_id=plan_id, testcase_id=f'{plan_id}-{i}')
+                                    for i in range(5))
+                session.commit()
+            with engine.begin() as conn:
+                # Require startup to restore missing columns as well as translate the folder data.
+                conn.exec_driver_sql('ALTER TABLE project_plans DROP COLUMN folders_migrated')
+                conn.exec_driver_sql('ALTER TABLE task_testcases DROP COLUMN result_note')
+                conn.exec_driver_sql('CREATE TABLE task_execution_attempts (id TEXT PRIMARY KEY)')
+        finally:
+            engine.dispose()
+
+    def test_legacy_workspace_full_startup_is_stable(self):
+        import os, shutil, sqlite3, subprocess
+        from contextlib import closing
+        baseline = Path(__file__).resolve().parents[2] / 'verification' / 'baseline-workspace' / 'testcase_meta.db'
         with tempfile.TemporaryDirectory() as tmp:
-            shutil.copy2(baseline,Path(tmp)/'testcase_meta.db')
-            env=dict(os.environ,BMC_WEB_UI_WORKSPACE_DIR=tmp)
-            snapshots=[]
+            database = Path(tmp) / 'testcase_meta.db'
+            if baseline.is_file():
+                shutil.copy2(baseline, database)
+            else:
+                self._seed_legacy_workspace(database)
+            with closing(sqlite3.connect(database)) as db:
+                ids = db.execute('select system_id from testcases order by system_id').fetchall()
+                links = db.execute('select task_id,testcase_id from task_testcases order by 1,2').fetchall()
+                self.assertEqual(len(ids), 17)
+                self.assertEqual(len(links), 10)
+            env = dict(os.environ, BMC_WEB_UI_WORKSPACE_DIR=tmp)
+            snapshots = []
             for _ in range(2):
                 run=subprocess.run([sys.executable,'-B','-c','import app'],cwd=Path(__file__).resolve().parents[1],env=env,capture_output=True,text=True)
                 self.assertEqual(run.returncode,0,run.stderr)
-                from contextlib import closing
-                with closing(sqlite3.connect(Path(tmp)/'testcase_meta.db')) as db:
-                    self.assertEqual(db.execute('select count(*) from testcases').fetchone()[0],17)
-                    snapshots.append(db.execute('select system_id,folder_id,position from testcases order by system_id').fetchall())
+                with closing(sqlite3.connect(database)) as db:
+                    self.assertEqual(db.execute('select system_id from testcases order by system_id').fetchall(), ids)
+                    self.assertEqual(db.execute('select task_id,testcase_id from task_testcases order by 1,2').fetchall(), links)
+                    self.assertEqual(db.execute('select count(*) from project_plans where folders_migrated').fetchone()[0], 2)
+                    self.assertEqual(db.execute('select count(*) from tasks').fetchone()[0], 2)
+                    self.assertEqual(db.execute('pragma foreign_key_check').fetchall(), [])
+                    placements = db.execute('select system_id,folder_id,position from testcases order by system_id').fetchall()
+                    self.assertTrue(all(folder for _, folder, _ in placements))
+                    snapshots.append(placements)
                     self.assertFalse(db.execute("select 1 from sqlite_master where name='task_execution_attempts'").fetchone())
             self.assertEqual(snapshots[0],snapshots[1])
 

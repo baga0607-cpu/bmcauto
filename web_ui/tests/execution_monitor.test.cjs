@@ -18,8 +18,8 @@ test('Execution pins, whole-Task counts and cross-Task evidence navigation',asyn
         status,selected:i===0&&id==='a',automation:i===2?'manual':'automatic',script_kind:'single',
         folder_id:'folder',duration_ms:status==='TBD'?null:1000*(i+1)}))};
   }
-  const tasks=[task('a','Test-FWA6170BMC-004',['Passed','C-PASS','Failed','Block','TBD']),
-    task('b','Test-FWA6084BMC-001',['Passed','Running','TBD']),task('c','Test-FWA5070BMC-002',['Passed'])];
+  const tasks=[task('a','Test-LAB9001BMC-004',['Passed','C-PASS','Failed','Block','TBD']),
+    task('b','Test-LAB9002BMC-001',['Passed','Running','TBD']),task('c','Test-LAB9003BMC-002',['Passed'])];
   tasks[2].setup={};
   const projects=tasks.map(a=>({id:a.id,name:a.project_name,plans:[{id:a.id,name:'Plan '+a.id,
     folders:[{id:'folder',name:'Service Root',parent_id:null,position:0}],tasks:[a],testcases:a.testcases}]}));

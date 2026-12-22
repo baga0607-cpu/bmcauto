@@ -1,0 +1,3 @@
+repository_exports/* text eol=lf
+testcases/RF-01-v1/*.py text eol=lf
+test_assets/redfish/*.py text eol=lf
