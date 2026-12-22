@@ -41,7 +41,7 @@
 | [M5 · P9～P12](2026-12-22-step-checkpoint-m5.md) | 整合發佈庫專屬測試、固定相依版本、整理 13 支匯出、補強啟動器與升級檢查，建立 rc.1 | 638/638。獨立安裝、匯入、重啟、升級與回復演練通過 |
 | [M6-A · P13～P15](2026-12-22-step-checkpoint-m6a.md) | rc.1 在獨立驗收環境執行 13 支唯讀實機 Case，驗證中斷、復原、停止及證據一致性 | 10 Passed、2 C-PASS、1 Failed。復原 8/8，含實機讀取與受控故障情境 |
 | [M6-B · P16～P17](2026-12-22-step-checkpoint-m6b.md) | 核對韌體變更和寫入授權。用專用 Case 驗證單機識別燈、Cleanup、同設備衝突及隔離失敗處置 | AC-S01～S12 均符合當輪預期，證據範圍見下節。另有 Python 專項 94/94 |
-| [M7 前修正](2026-12-22-step-checkpoint-pre-m7.md) | 接入 Windows 本機安全登入和明確操作員名單。修正原始日誌先寫出等待還原、未同步最終結果的問題 | rc.2 完整回歸 644/644。7 筆 Cleanup 結案跨介面一致。RF-01-012 建立去識別化公開 Issue |
+| [M7 前修正](2026-12-22-step-checkpoint-pre-m7.md) | 接入 Windows 本機安全登入和明確操作員名單。修正原始日誌先寫出等待還原、未同步最終結果的問題 | rc.2 完整回歸 644/644。7 筆 Cleanup 結案跨介面一致。RF-01-012 曾建立去識別化的 Issue #1，現已關閉 |
 | [M7 · P18～P22](2026-12-22-step-checkpoint-m7.md) | 凍結及備份，整理文件、版本與封裝，提交正式庫及 Tag。從遠端取回、獨立安裝、部署與核對設計書 | 正式版複驗 57/57。正式服務與備份比對通過。M7 沒有重跑實機或正式遷移 |
 
 ## 驗收證據怎麼判讀
@@ -72,7 +72,7 @@ M6-A 共 2,072 次 GET、6,052 筆 Observation。84 個 Checkpoint 中 78 個完
 | 013 | C-PASS。四份宣告檔案均取得並辨識，兩份使用 HTTPS 方言 URI，未驗證到推薦的 `/Schemas/` 入口 |
 | 012 | Failed。513 筆 Link 語法觀察含 115 筆 FAIL，共 240 處 path 缺引號。另 2,608 筆 URI 引用形式觀察通過 |
 
-RF-01-012 的續跑誤判已修正。實機 Failed 與[原始問題紀錄](2026-12-22-fw-rf-01-012.md)僅供追溯，韌體修復與實機重測不列入 BMCAgent 待辦。
+RF-01-012 的平台續跑誤判已在 M1 修正。實機 Link 語法檢查仍保留 **Failed**，詳見[RF-01-012 驗收紀錄](2026-12-22-fw-rf-01-012.md)。[Issue #1](https://github.com/baga0607-cpu/bmcauto/issues/1) 已於 2026-12-22 關閉（Closed · Not planned）。依[關閉說明](https://github.com/baga0607-cpu/bmcauto/issues/1#issuecomment-7938712012)，韌體修復與實機重測不列入 BMCAgent 待辦。此次關閉未改變歷史驗收結果。
 
 M6-B 實機只切換識別燈 **Off → Lit → Off**，兩次 PATCH 成功，均經 GET 讀回。Cleanup 與結案後再次確認原值，未目視燈號。同設備競爭回 409。多筆逆序還原、斷線、失敗重試、持鎖重啟、Waive、Release、換機與異設備並行等使用隔離環境。沒有執行刷韌體、斷電或實機 SSH、IPMI、Console 驗收。
 

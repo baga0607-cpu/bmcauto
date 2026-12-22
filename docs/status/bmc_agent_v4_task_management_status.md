@@ -2,6 +2,8 @@
 
 2026-12-22　[複製 v0.66 新對話標準接續指令](2026-12-22-v0.66-next-chat-prompt.md) · [Step 與 Checkpoint M1～M7 完整交接](2026-12-22-step-checkpoint-m1-m7-handoff.md)。已完成部署驗收。AC-S06 雙實機並行暫緩。
 
+2026-12-22　**歷史驗收紀錄**　[Issue #1](https://github.com/baga0607-cpu/bmcauto/issues/1) 已關閉（Closed · Not planned）。[RF-01-012](2026-12-22-fw-rf-01-012.md) 保留原始 Failed，韌體修復與重測不列入 BMCAgent 待辦。
+
 2026-12-22 [M7 · v0.66 正式版](2026-12-22-step-checkpoint-m7.md)。已完成 M4 的環境維持原資料。雙實機並行暫緩。
 
 2026-12-22 [M5 · v0.66-rc.1 候選版](2026-12-22-step-checkpoint-m5.md)。本機候選版已整合 Step、Checkpoint、執行安全與回歸修正。未發佈至遠端，實機驗收等待確認。

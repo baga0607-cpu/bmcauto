@@ -14,3 +14,5 @@
 | AC-S08 | 隔離未授權 Retry 回 403。 |
 
 後續登入與日誌修正見[發佈前回歸](2026-12-22-step-checkpoint-pre-m7.md)。
+
+**後續紀錄**　[RF-01-012 驗收紀錄](2026-12-22-fw-rf-01-012.md)僅供追溯。[Issue #1](https://github.com/baga0607-cpu/bmcauto/issues/1) 已關閉（Closed · Not planned），不改變當時的 Failed 判定。

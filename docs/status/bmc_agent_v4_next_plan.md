@@ -1,5 +1,7 @@
 2026-12-22　[複製 v0.66 新對話標準接續指令](2026-12-22-v0.66-next-chat-prompt.md) · [Step 與 Checkpoint M1～M7 完整交接](2026-12-22-step-checkpoint-m1-m7-handoff.md)。已完成部署驗收。AC-S06 雙實機並行暫緩。
 
+2026-12-22　**歷史驗收紀錄**　[Issue #1](https://github.com/baga0607-cpu/bmcauto/issues/1) 已關閉（Closed · Not planned）。[RF-01-012](2026-12-22-fw-rf-01-012.md) 保留原始 Failed，韌體修復與重測不列入 BMCAgent 待辦。
+
 2026-12-22 [M7 · v0.66 正式版](2026-12-22-step-checkpoint-m7.md)。已完成 M4 的環境維持原資料。雙實機並行暫緩。
 
 2026-12-22 [M5 · v0.66-rc.1 候選版](2026-12-22-step-checkpoint-m5.md)。本機候選版已整合 Step、Checkpoint、執行安全與回歸修正。未發佈至遠端，實機驗收等待確認。
@@ -14,7 +16,7 @@
 
 2026-12-22 [Step 與 Checkpoint M1 · P0 至 P3](2026-12-22-step-checkpoint-m1.md)。本機核心和隔離驗證已完成，設計書已同步，正式資料仍為 v0.62。等待使用者確認後再開始 M2。
 
-2026-12-21 [接續討論 Step 與 Checkpoint 的管理權責](2026-12-21-step-checkpoint-handoff.md)。本機 v0.62 已切換至 `run(ctx)`。RF-01-012 已重現 Resume 後漏掉 FAIL 的問題，尚未修正。下一輪先討論權責分工，待確認後再實作。
+2026-12-21 [接續討論 Step 與 Checkpoint 的管理權責](2026-12-21-step-checkpoint-handoff.md)。本機 v0.62 已切換至 `run(ctx)`。當時重現的 RF-01-012 Resume 漏判已於 M1 修正。
 
 2026-12-21 [單檔測項全面遷移至 run(ctx) v0.62](2026-12-21-run-ctx.md)。本機 5000 已更新，接續 Result Annotation 與 Execution Activity Log 討論。
 
