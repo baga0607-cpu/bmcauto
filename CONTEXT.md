@@ -1,3 +1,5 @@
+2026-12-22　新對話先讀 [Step 與 Checkpoint M1～M7 完整交接](docs/status/2026-12-22-step-checkpoint-m1-m7-handoff.md)。v0.66 已發佈並完成部署驗收。內含接續提示、驗收證據、RF-01-012 重測條件與 AC-S06 暫緩決議。
+
 2026-11-13 新對話入口：[完整交接文件](docs/status/2026-11-13-next-chat-handoff.md)。包含已推送內容、部署/同步待辦與尚待確認的 Checkpoint 摘要方案。
 
 2026-11-13 superseding report decision: omit Case-level note fallback rows entirely; retain step notes and saved evidence. 19 tests passed; formal-service deployment pending. See [status](docs/status/2026-11-13-report-note-association.md).

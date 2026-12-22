@@ -1,6 +1,6 @@
 # BMC Agent
 
-[v0.66 release notes](RELEASE-NOTES.md) · [Installation and upgrade](INSTALL.md) · [Release evidence](docs/status/2026-12-22-step-checkpoint-m7.md)
+[v0.66 release notes](RELEASE-NOTES.md) · [Installation and upgrade](INSTALL.md) · [Release evidence](docs/status/2026-12-22-step-checkpoint-m7.md) · [Step and Checkpoint M1–M7 handoff](docs/status/2026-12-22-step-checkpoint-m1-m7-handoff.md)
 
 To reproduce the distribution from tag v0.66 with Python 3.12 on Windows, run python tools/release/build_release.py ../BMCAgent-v0.66.zip in a clean checkout. Use a new output path. The builder checks every packaged file against tools/release/v0.66.sha256.
 
