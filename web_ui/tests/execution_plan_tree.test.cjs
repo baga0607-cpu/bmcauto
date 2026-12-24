@@ -44,7 +44,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
           holdOldLog=false;
           await oldLogGate;
         }
-        return route.fulfill({json:{log_text:'Evidence '+url}});
+        return route.fulfill({json:require('./execution_preview_fixture.cjs').preview(url,'Operation '+url)});
       }
       if (url.endsWith('/report-preview')) return route.fulfill({json:{html:'<p>Report '+url+'</p>'}});
       if (url.endsWith('/definition')) return route.fulfill({json:{metadata:{parameters:{},test_method:[]},settings:{}}});
@@ -63,15 +63,15 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     secondTask.testcases=[cases[0]];
     await page.locator('#execution-task-select').selectOption('second');
     await page.locator('[data-execution-task-id=second] [data-execution-case=root]').focus();
-    const log=page.locator('.execution-log-pane [data-execution-events] tr td:last-child');
-    await page.waitForFunction(()=>document.querySelector('[data-execution-events] td:last-child')?.textContent==='Evidence /api/tasks/second/testcases/root/logs');
+    const log=page.locator('.execution-log-pane .step-heading h3 span:last-child');
+    await page.waitForFunction(()=>document.querySelector('.step-heading h3 span:last-child')?.textContent==='Operation /api/tasks/second/testcases/root/logs');
     releaseOldLog();
     const settings=page.locator('.execution-task-header').getByRole('button',{name:'Settings'});
     await reportButton.click();
     const frame=page.frameLocator('.report-preview-frame');
     await frame.getByText('Report /api/tasks/second/testcases/root/report-preview',{exact:true}).waitFor();
     await page.locator('[data-preview-close]').click();
-    assert.equal(await log.innerText(),'Evidence /api/tasks/second/testcases/root/logs');
+    assert.equal(await log.innerText(),'Operation /api/tasks/second/testcases/root/logs');
     assert.deepEqual(changes,[]);
     await page.locator('#execution-task-select').selectOption('task');
     await page.locator('[data-execution-task-id=task] [data-execution-case=root]').waitFor();
@@ -163,7 +163,7 @@ test('Execution projects the Plan order onto scope and selects folder contents',
       ]);
       assert.ok(await title.evaluate(el=>el.scrollWidth<=el.clientWidth));
       const params=await page.locator('.execution-log-title .case-parameters').boundingBox();
-      const download=await page.locator('[data-execution-export]').boundingBox();
+      const download=await page.locator('[data-open-test-log]').boundingBox();
       assert.ok(params.y+params.height<=summary.y && download.y>=summary.y);
       assert.equal(params.x+params.width,download.x+download.width);
       const report=await reportButton.boundingBox();
@@ -279,10 +279,10 @@ test('Execution projects the Plan order onto scope and selects folder contents',
     // Exercise all four glyphs on both pages using the actual rendered SVG and CSS.
     cases.forEach((c,i)=>{c.automation=['automatic','semi_automatic','manual','unclassified'][i];});
     const judgements = [
-      ['Passed','PASS','rgb(255, 255, 255)','rgb(34, 132, 93)'],
-      ['Failed','FAIL','rgb(255, 233, 233)','rgb(197, 57, 65)'],
-      ['C-PASS','C-PASS','rgb(255, 240, 220)','rgb(174, 100, 13)'],
-      ['Block','Block','rgb(235, 237, 241)','rgb(82, 100, 122)']
+      ['Passed','PASS','rgb(255, 255, 255)','rgb(0, 120, 69)'],
+      ['Failed','FAIL','rgb(255, 240, 241)','rgb(206, 27, 50)'],
+      ['C-PASS','C-PASS','rgb(239, 247, 255)','rgb(0, 100, 200)'],
+      ['Block','Block','rgb(240, 244, 248)','rgb(68, 86, 106)']
     ];
     cases.forEach((c,i)=>{c.status=judgements[i][0];});
     cases[0].base_name=cases[0].tc_name+' with_under_scores';

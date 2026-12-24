@@ -11,14 +11,15 @@ const cases=Array.from({length:50},(_,i)=>({id:'c'+i,tc_name:'RF-01-'+String(i+1
 const a={id:'a',name:'Test A',plan_id:'plan-a',testcases:cases,counts:{Passed:0,Failed:0},execution_active:false},b={...a,id:'b',name:'Test B',plan_id:'plan-b',testcases:[{...cases[0],automation:'semi_automatic',log_text:'Other Task evidence'}]};
 const project={id:'p',name:'Project',plans:[{id:'plan-a',name:'Plan A',testcases:cases,folders:[],tasks:[a]},{id:'plan-b',name:'Plan B',testcases:b.testcases,folders:[],tasks:[b]}]};
 const reads=[];let selection=[],stopped=false,session=null,conflict=false,completed=[];
-await page.route('http://controls.test/**',async route=>{
+const {snapshot,exportFromViewer}=require('./execution_preview_fixture.cjs');
+await page.context().route('http://controls.test/**',async route=>{
  const u=new URL(route.request().url()),pathname=u.pathname,method=route.request().method(),body=method==='GET'?null:route.request().postDataJSON();if(body)writes.push({path:pathname,body});let data={};
  if(method==='GET')reads.push(pathname);
  const task=pathname.includes('/b/')?b:a;
  if(pathname==='/api/projects')data={projects:[project]};
  else if(pathname==='/api/tasks')data={tasks:[a,b].map(t=>({...t,task_type:'Test',project_id:'p'}))};
  else if(pathname.endsWith('/summary'))data=task;
- else if(pathname.endsWith('/logs'))data={log_text:task.testcases.find(c=>c.id===pathname.split('/')[5]).log_text};
+ else if(pathname.endsWith('/logs'))data=snapshot(task,u);
  else if(pathname.endsWith('/settings'))data={host:'https://fixture.invalid',username:'fixture'};
  else if(pathname.endsWith('/definition')){if(method==='PUT'&&conflict){await route.fulfill({status:409,json:{error:'Parameters changed in another window.'}});return;}data={source:'TEST_CASE = {}',metadata:{parameters:{timeout:{type:'integer',default:5},enabled:{type:'boolean',default:false}}},settings:{timeout:5,enabled:false},settings_revision:12};}
  else if(pathname.startsWith('/api/task_testcases/')){task.testcases.find(c=>c.id===pathname.split('/').at(-1)).selected=body.selected;}
@@ -44,16 +45,12 @@ await Promise.all([page.waitForResponse(r=>r.url().endsWith('/summary')),page.cl
 assert.ok(reads.filter(p=>p.endsWith('/summary')).length>idleCount);
 const full='完整證據\n'.repeat(100000)+'2026-12-07T01:30:12Z - INFO - END';cases[0].log_text=full;
 await page.locator('[data-execution-case=c0]').focus();
-await page.waitForFunction(()=>document.querySelector('[data-execution-events] tr:last-child td:last-child')?.textContent==='END');
+await page.locator('[data-step-list]').getByText(/Open Test Log/).waitFor();
 assert.equal(reads.filter(p=>p.endsWith('/logs')).length,1);
-assert.deepEqual(await page.locator('[data-execution-events] td:last-child').allTextContents(),[
- ...Array(99).fill('完整證據'),'END'
-]);
-    assert.deepEqual(await page.locator('[data-execution-events] tr:last-child td').allTextContents(),['09:30:12','END']);
-const [download]=await Promise.all([page.waitForEvent('download'),page.locator('[data-execution-export]').click()]);
-assert.equal(await exportedLogRaw(download),full);
+assert.equal(await page.locator('[data-step-list]').getByText('END').count(),0);
+assert.equal(await exportedLogRaw(await exportFromViewer(page)),full);
 await page.clock.runFor(16000);
-assert.equal(reads.filter(p=>p.endsWith('/logs')).length,1);
+assert.equal(reads.filter(p=>p.endsWith('/logs')).length,2);
 await page.keyboard.press('Escape');
 a.execution_active=true;
 await Promise.all([page.waitForResponse(r=>r.url().endsWith('/summary')),page.clock.runFor(16000)]);
@@ -62,6 +59,6 @@ const activeCount=reads.filter(p=>p.endsWith('/summary')).length;
 for(let i=0;i<2;i++)await Promise.all([page.waitForResponse(r=>r.url().endsWith('/summary')),page.clock.runFor(2100)]);
 assert.ok(reads.filter(p=>p.endsWith('/summary')).length>=activeCount+2);
 assert.deepEqual(errors,[]);
-console.log('PASS: no eager evidence, idle/active polling, lazy full log, bounded preview, full export, cached open log');
+console.log('PASS: no eager evidence, idle/active polling, lazy full log, structured preview, full export, cached open log');
 }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -456,15 +456,15 @@ test('Plan inverts actions while keeping the current navigation and preview oran
   await invert(page.locator('.plan-new'),[blue,white],[white,blue]);
 });
 
-test('Import Case points into the container and Export Log points out',async t=>{
+test('Import Case and Test Log use distinct import and document icons',async t=>{
   const {page,base,task}=await fixture(t);
   await page.goto(base+'/plans');
   const incoming=await page.locator('.direct-import svg path').getAttribute('d');
   await page.goto('/#/execution');
   await page.locator('#execution-task-select').selectOption(task.id);
-  const outgoing=await page.locator('[data-execution-export] svg path').getAttribute('d');
+  const documentIcon=await page.locator('[data-open-test-log] svg path').getAttribute('d');
   assert.match(incoming,/M12 3v13 M8 12l4 4 4-4$/);
-  assert.match(outgoing,/M12 16V3 M8 7l4-4 4 4$/);
+  assert.match(documentIcon,/^M6 3h9l4 4v14H6z/);
 });
 
 test('BMCAgent navigation expands over the page and keeps its own palette',async t=>{
@@ -1068,7 +1068,15 @@ test('Task fields, schedule and drawer command palettes',async t=>{
       await modal.getByRole('button',{name:'Add FW Item',exact:true}).click();
       await checkCommands(page,modal,[D],'.fw-package-row:last-child [data-fw-remove]');
     }
-    await inspect([P,S]);await page.keyboard.press('Escape');
+    await inspect([P,S]);
+    // The reused editor restores focus from its asynchronous close handler.
+    // Finish that handoff before sending Enter to the next field.
+    await modal.evaluate(dialog=>{
+      window.editorClosed=false;
+      dialog.addEventListener('close',()=>{window.editorClosed=true;},{once:true});
+    });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>window.editorClosed);
   }
   await page.goto('/#/tasks');
   await page.locator('[data-schedule-action=day]').first().click();await inspect([P,S]);await page.keyboard.press('Escape');
@@ -1191,7 +1199,7 @@ test('Execution, reports, floating viewer and parameter editor palettes',async t
   await page.locator('[data-execution-case]').first().focus();
   const header=page.locator('.execution-log-pane header');
   const parameters=await checkParameters(page,header,'rgb(0, 66, 128)');
-  const upper=await parameters.boundingBox(),lower=await header.locator('[data-execution-export]').boundingBox();
+  const upper=await parameters.boundingBox(),lower=await header.locator('[data-open-test-log]').boundingBox();
   assert.ok(upper.y+upper.height<=lower.y);
   assert.equal(upper.x+upper.width,lower.x+lower.width);
   const caseReport=await header.locator('[data-action=execution-report-preview]').boundingBox();

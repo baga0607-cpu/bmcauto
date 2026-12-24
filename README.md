@@ -1,8 +1,10 @@
 # BMC Agent
 
-[v0.66 release notes](RELEASE-NOTES.md) · [Installation and upgrade](INSTALL.md) · [Release evidence](docs/status/2026-12-22-step-checkpoint-m7.md) · [Step and Checkpoint M1–M7 handoff](docs/status/2026-12-22-step-checkpoint-m1-m7-handoff.md) · [New chat prompt for v0.66](docs/status/2026-12-22-v0.66-next-chat-prompt.md)
+2026-12-24　**v0.67 正式版**　[發佈與驗收](docs/status/2026-12-24-v0.67-release.md) · [操作指南](docs/status/2026-12-24-v0.67-execution-test-log-guide.md) · [M5 候選版驗收](docs/status/2026-12-24-v0.67-m5-release-candidate.md) · [規格](docs/status/2026-12-24-v0.67-design-and-acceptance.md) · [P0～P16 計畫](docs/status/2026-12-24-v0.67-implementation-plan.md)。Test Report 改版另案討論。
 
-To reproduce the distribution from tag v0.66 with Python 3.12 on Windows, run python tools/release/build_release.py ../BMCAgent-v0.66.zip in a clean checkout. Use a new output path. The builder checks every packaged file against tools/release/v0.66.sha256.
+[v0.67 release notes](RELEASE-NOTES.md) · [v0.66 release notes](https://github.com/baga0607-cpu/bmcauto/blob/v0.66/RELEASE-NOTES.md) · [Installation and upgrade](INSTALL.md) · [v0.66 release evidence](docs/status/2026-12-22-step-checkpoint-m7.md) · [Step and Checkpoint M1–M7 handoff](docs/status/2026-12-22-step-checkpoint-m1-m7-handoff.md) · [New chat prompt for v0.66](docs/status/2026-12-22-v0.66-next-chat-prompt.md)
+
+To reproduce the distribution from tag v0.67 with Python 3.12 on Windows, run python tools/release/build_release.py ../BMCAgent-v0.67.zip in a clean checkout. Use a new output path. The builder checks every packaged file against tools/release/v0.67.sha256.
 
 A local Windows-friendly test workbench for BMC validation. The Flask web UI manages Project → Plan → Task → Report, with a standard Test Case Repository. No Node.js or npm setup is required to run the application.
 
@@ -24,7 +26,7 @@ Open http://127.0.0.1:5000. The service binds to localhost with debug and reload
 3. Add Repository cases to the Plan. The Plan owns independent Python files and editable parameters.
 4. Configure Task connections and select cases from the Plan. Each managed run uses a snapshot of its source and parameters. Changes to shared Plan parameters apply to subsequent runs.
 5. Run the selected cases in Execution. Pin other Tasks to monitor them together. Tasks with independent DUT resources may run concurrently. Closing the browser leaves managed runs active.
-6. Select a case to inspect its Test Log and open Report from the log toolbar.
+6. Select a case to inspect its steps. Open Report or Test Log from the preview. In Test Log, use Export Log to save the complete available snapshot as a standalone HTML file.
 
 See the [current handoff](HANDOFF.md) for known recovery limitations. Before updating a populated installation, back up its database and Plan files. Existing sources that still declare `execute()` need migration. The local development history reset described in the handoff was a one-time operation.
 

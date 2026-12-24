@@ -114,16 +114,16 @@ test('Execution checkbox picker preserves selection, preview and exact Run scope
   assert.equal(await page.locator('[data-execution-verdict]').innerText(),'Block');
   assert.equal(await runCount.innerText(),'1');
   let failLog=true;
-  await page.route('**/testcases/'+cases[0]+'/logs?text_only=1',route=>failLog
+  await page.route('**/testcases/'+cases[0]+'/logs?structured=preview',route=>failLog
     ?route.fulfill({status:503,json:{error:'Log not available'}})
-    :route.fulfill({json:{log_text:Array.from({length:100},(_,i)=>'Record '+i).join('\n')}}));
+    :route.fulfill({json:require('./execution_preview_fixture.cjs').preview(new URL(route.request().url()).pathname,'Retry complete')}));
   await rowA.locator('.execution-case-name').click();
   const retry=page.locator('[data-execution-log-retry]');
   await retry.waitFor();
-  assert.ok(await page.locator('[data-execution-live-empty]').isHidden());
+  assert.equal(await page.locator('[data-step-list]').innerText(),'');
   failLog=false;
   await retry.click();
-  await page.locator('[data-execution-log-notice]').getByText('100 events',{exact:true}).waitFor();
+  await page.locator('[data-step-list]').getByText('Retry complete',{exact:true}).waitFor();
   assert.ok(await page.locator('[data-execution-log-error]').isHidden());
   let runIds;
   await page.route('**/api/tasks/'+task.id+'/execution/start',route=>{

@@ -11,6 +11,7 @@ test('exported HTML pages and expands exact log evidence offline', async () => {
   const browser = await chromium.launch({channel:'chrome'});
   try {
     const builder = await browser.newPage();
+    await builder.addScriptTag({path:path.resolve(__dirname, '../static/judgement.js')});
     await builder.addScriptTag({path:path.resolve(__dirname, '../static/execution_log_html.js')});
     const caseName = 'RF "Case" </script><i id=unexpected> 💾';
     const taskName = 'Task & <QA>';
@@ -51,7 +52,7 @@ test('exported HTML pages and expands exact log evidence offline', async () => {
     assert.equal(await page.locator('h1').textContent(), caseName);
     assert.ok((await page.title()).includes(taskName));
     assert.deepEqual(await page.locator('nav button,nav input,nav select').evaluateAll(els => els.map(el => el.id)),
-      ['prev','page','next','anomalies','result','expand','collapse']);
+      ['prev','page','next','hide-http','collapse','anomalies','result']);
     assert.equal(await page.locator('#unexpected').count(), 0);
     assert.equal(await page.locator('#events tr').count(), 50);
     assert.equal(await page.locator('#events pre').count(), 0);
@@ -63,7 +64,7 @@ test('exported HTML pages and expands exact log evidence offline', async () => {
     assert.equal(await page.locator('#prev').isDisabled(), true);
     assert.deepEqual(await page.locator('#anomalies optgroup').evaluateAll(groups =>
       groups.map(group => [group.label, [...group.children].map(option => option.value)])),
-    [['FAIL',['51','107']],['C-PASS',['51']],['Block',['0','99']]]);
+    [['C-PASS',['51']],['FAIL',['51','107']],['Block',['0','99']],['Error',['No events']]]);
 
     const currentEvidence = index => page.locator('#events [data-index="' + index + '"] details[open] pre');
     await page.locator('#anomalies').selectOption('51');
@@ -83,10 +84,14 @@ test('exported HTML pages and expands exact log evidence offline', async () => {
 
     await page.locator('#page').fill('1');
     await page.locator('#page').press('Enter');
-    await page.locator('#expand').click();
+    async function openCurrentPage(){
+      await page.locator('#events details').evaluateAll(items=>items.forEach(item=>item.open=true));
+      await page.waitForFunction(()=>[...document.querySelectorAll('#events details')].every(d=>d.querySelector('pre')));
+    }
     const parts = [];
     for (let p = 1; p <= 3; p++) {
       assert.equal(await page.locator('#page').inputValue(), String(p));
+      await openCurrentPage();
       parts.push(...await page.locator('#events pre').allTextContents());
       assert.ok(await page.locator('#events tr').count() <= 50);
       if (p < 3) await page.locator('#next').click();
@@ -106,8 +111,8 @@ test('exported HTML pages and expands exact log evidence offline', async () => {
     await fs.writeFile(filename, empty);
     await page.reload();
     assert.equal(await page.locator('#empty').isVisible(), true);
-    assert.equal(await page.locator('#anomalies optgroup:disabled option:disabled').count(), 3);
-    for (const id of ['prev','next','anomalies','result','expand','collapse']) {
+    assert.equal(await page.locator('#anomalies optgroup:disabled option:disabled').count(), 4);
+    for (const id of ['prev','next','hide-http','anomalies','result','collapse']) {
       assert.equal(await page.locator('#' + id).isDisabled(), true);
     }
     assert.deepEqual(errors, []);
@@ -129,9 +134,10 @@ test('exported HTML pages and expands exact log evidence offline', async () => {
     await page.locator('#result').click();
     assert.equal(await page.locator('#page').inputValue(), '2');
     assert.match(await page.locator('details[open] pre').textContent(), /Result: C-PASS$/);
-    await page.locator('#expand').click();
+    await openCurrentPage();
     const tail = await page.locator('#events pre').allTextContents();
     await page.locator('#prev').click();
+    await openCurrentPage();
     assert.equal([...await page.locator('#events pre').allTextContents(), ...tail].join(''), realLog);
     assert.equal(await page.locator('#unexpected').count(), 0);
     assert.deepEqual(errors, []);

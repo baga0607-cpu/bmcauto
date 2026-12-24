@@ -11,13 +11,14 @@ const cases=Array.from({length:50},(_,i)=>({id:'c'+i,tc_name:'RF-01-'+String(i+1
 const a={id:'a',name:'Test A',plan_id:'plan-a',testcases:cases,counts:{Passed:0,Failed:0},execution_active:false},b={...a,id:'b',name:'Test B',plan_id:'plan-b',testcases:[{...cases[0],automation:'semi_automatic',log_text:'Other Task evidence'}]};
 const project={id:'p',name:'Project',plans:[{id:'plan-a',name:'Plan A',testcases:cases,folders:[],tasks:[a]},{id:'plan-b',name:'Plan B',testcases:b.testcases,folders:[],tasks:[b]}]};
 let selection=[],stopped=false,session=null,conflict=false,completed=[];
-await page.route('http://controls.test/**',async route=>{
+const {snapshot,exportFromViewer}=require('./execution_preview_fixture.cjs');
+await page.context().route('http://controls.test/**',async route=>{
  const u=new URL(route.request().url()),pathname=u.pathname,method=route.request().method(),body=method==='GET'?null:route.request().postDataJSON();if(body)writes.push({path:pathname,body});let data={};
  const task=pathname.includes('/b/')?b:a;
  if(pathname==='/api/projects')data={projects:[project]};
  else if(pathname==='/api/tasks')data={tasks:[a,b].map(t=>({...t,task_type:'Test',project_id:'p'}))};
  else if(pathname.endsWith('/summary'))data=task;
- else if(pathname.endsWith('/logs'))data={log_text:task.testcases.find(c=>c.id===pathname.split('/')[5]).log_text};
+ else if(pathname.endsWith('/logs'))data=snapshot(task,u);
  else if(pathname.endsWith('/settings'))data={host:'https://fixture.invalid',username:'fixture'};
  else if(pathname.endsWith('/definition')){if(method==='PUT'&&conflict){await route.fulfill({status:409,json:{error:'Parameters changed in another window.'}});return;}data={source:'TEST_CASE = {}',metadata:{parameters:{timeout:{type:'integer',default:5},enabled:{type:'boolean',default:false}}},settings:{timeout:5,enabled:false},settings_revision:12};}
  else if(pathname.endsWith('/selection')){for(const [id,selected] of Object.entries(body.changes))task.testcases.find(c=>c.id===id).selected=selected;}
@@ -98,10 +99,15 @@ const annotation=page.locator('[data-execution-case=c33] [data-action=execution-
 await annotation.scrollIntoViewIfNeeded();
 const beforeSave=await scroller.evaluate(el=>el.scrollTop);
 assert.ok(beforeSave>0);
+const previousList=await scroller.elementHandle();
 await annotation.click();
 await page.locator('.execution-dialog [name=reason]').fill('Scroll regression');
 await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/projects')),page.locator('.execution-dialog [type=submit]').click()]);
-await page.waitForFunction(()=>document.querySelector('#workspace').getAttribute('aria-busy')==='false');
+// A response can arrive before draw() sets aria-busy. Reading the old list
+// after it detaches always returns zero, even if the new list was restored.
+await page.waitForFunction(old=>!old.isConnected &&
+  document.querySelector('#workspace').getAttribute('aria-busy')==='false',previousList);
+await previousList.dispose();
 assert.equal(await scroller.evaluate(el=>el.scrollTop),beforeSave);
 await page.locator('#execution-filter').selectOption('operator');assert.equal(await page.locator('.execution-case-row').count(),2);
 async function selectRow(id,modifiers=[]){
@@ -133,7 +139,7 @@ assert.ok(await parameters.isVisible());
 await page.locator('[data-execution-case=c4]').focus();
 assert.equal(await parameters.isHidden(),true);
 assert.equal(await page.locator('[data-execution-log-case]').textContent(),cases[4].tc_name);
-assert.ok(await page.locator('.execution-log-summary [data-execution-export]').isVisible());
+assert.ok(await page.locator('.execution-log-summary [data-open-test-log]').isVisible());
 await page.locator('#execution-filter').selectOption('operator');
 await page.locator('[data-execution-case=c2]').focus();
 assert.equal(await run.locator('.execution-run-count').innerText(),'0');
@@ -175,17 +181,19 @@ assert.equal(cancelBox.y,saveBox.y);assert.equal(cancelBox.x-saveBox.x-saveBox.w
 await page.locator('.execution-dialog [type=submit]').click();await page.locator('.execution-dialog').waitFor({state:'detached'});assert.equal(writes.at(-1).path,'/api/tasks/a/testcases/import');assert.equal(writes.at(-1).body.testcases.length,50);
 await page.locator('#execution-task-select').selectOption('b');await page.locator('#execution-panel[data-execution-task-id=b]').waitFor();await settings.click();await menu.getByRole('button',{name:'Connection'}).click();await page.locator('[data-drawer-content] [name=host]').fill('https://other-fixture.invalid');await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/tasks/b/settings')&&r.request().method()==='PUT'),page.locator('[data-drawer-save]').click()]);await page.locator('[data-drawer-content][aria-busy=false] [name=host]').waitFor();await page.locator('[data-drawer-close]').click();await page.locator('[data-drawer-content]').waitFor({state:'detached'});assert.equal(writes.at(-1).path,'/api/tasks/b/settings');
 await selectRow('c0');
-await page.waitForFunction(()=>document.querySelector('[data-execution-events] td:last-child')?.textContent==='Other Task evidence');
-assert.deepEqual(await page.locator('[data-execution-events] tr td').allTextContents(),['—','Other Task evidence']);
+await page.locator('[data-step-list]').getByText(/Open Test Log/).waitFor();
+assert.equal(await page.locator('[data-execution-events],[data-execution-export]').count(),0);
 const list=await scroller.boundingBox(),pane=await page.locator('.execution-log-pane').boundingBox();assert.ok(list.x+list.width<=pane.x+1);
 assert.ok(Math.abs(list.width/(list.width+pane.width)-0.44)<0.001);
 assert.equal(await page.locator('.execution-log-pane select,[data-execution-export-format]').count(),0);
 const logHeading=page.locator('.execution-log-pane header h2[data-execution-log-case]');
 assert.equal(await logHeading.textContent(),b.testcases[0].tc_name);
-const secondLine=page.locator('.execution-log-pane header p').filter({has:page.locator('[data-execution-log-notice]')});
-assert.match(await secondLine.innerText(),/^Test Log\s+1 event\s+NR$/);
+const secondLine=page.locator('.execution-log-caption');
+assert.equal(await secondLine.innerText(),'NR');
 assert.ok((await secondLine.boundingBox()).y>=(await logHeading.boundingBox()).y+(await logHeading.boundingBox()).height);
-const exportButton=page.locator('[data-execution-export]');
+const logEntry=page.locator('[data-open-test-log]');
+assert.ok(await logEntry.isEnabled());
+const exportButton=page.locator('[data-open-test-log]');
 assert.equal(await exportButton.locator('svg[aria-hidden=true]').count(),1);
 assert.equal(await parameters.locator('svg[aria-hidden=true]').count(),1);
 const exportColors=()=>colors(exportButton,true);
@@ -193,7 +201,7 @@ await page.mouse.move(1400,1);
 assert.deepEqual(await exportColors(),[white,blue,blue]);
 await exportButton.hover();
 assert.deepEqual(await exportColors(),[blue,white,blue]);
-const [htmlDownload]=await Promise.all([page.waitForEvent('download'),exportButton.click()]);
+const htmlDownload=await exportFromViewer(page);
 assert.equal(htmlDownload.suggestedFilename(),'Test B__RF-01-001__test.html');
 assert.equal(await exportedLogRaw(htmlDownload),'Other Task evidence');
 await parameters.click();await page.locator('.plan-parameters-dialog fieldset').waitFor();
@@ -236,32 +244,13 @@ await page.waitForTimeout(1100);
 assert.ok(Number((await idleNotice.textContent()).match(/^IDLE: (\d+)s$/)?.[1])>=4);
 assert.ok(await runningStatus.locator('svg').isVisible());
 await page.evaluate(()=>window.streams.at(-1).onmessage({data:JSON.stringify({type:'log',text:'2026-12-08T01:30:12Z - INFO - Fixture activity'})}));
-await page.waitForFunction(()=>document.querySelector('[data-execution-events] tr:last-child td:last-child')?.textContent==='Fixture activity');
-assert.deepEqual(await page.locator('[data-execution-events] tr:last-child td').allTextContents(),['09:30:12','Fixture activity']);
-const rule='='.repeat(72),stamp='2026-12-08T01:30:13Z';
-const sample=[stamp+' - INFO - Check for WARNING or FAIL in the response',
-  '[WARNING] Slow response',stamp+' - WARNING - Retry',stamp+' - ERROR - Timeout',
-  rule,'Step 1 | Action | Read version','Time: '+stamp,
-  ...['PASS','C-PASS','Block','FAIL'].flatMap((status,i)=>[rule,'Step '+(i+1)+' | Outcome','Judgement: '+status]),
-  rule,'Final result','Time: '+stamp,'-'.repeat(72),'Result: FAIL'].join('\n');
-await page.evaluate(text=>window.streams.at(-1).onmessage({data:JSON.stringify({type:'log',text})}),sample);
-const eventRows=page.locator('[data-execution-events] tr');
-await eventRows.locator('td').getByText('Final result',{exact:false}).waitFor();
-const styles=await eventRows.evaluateAll(rows=>rows.slice(-10).map(row=>{
-  const cell=row.cells[1],css=getComputedStyle(cell);
-  return {color:css.color,bg:css.backgroundColor,weight:css.fontWeight,line:css.borderTopWidth,
-    label:getComputedStyle(cell.firstElementChild||cell).color};
-}));
-const [info,printed,warning,error,step,pass,conditional,blocked,failed,final]=styles;
-assert.deepEqual(pass,info);
-assert.equal(info.bg,'rgba(0, 0, 0, 0)');
-assert.deepEqual(step,{...info,weight:'600',line:'9px'});
-assert.equal(await eventRows.first().locator('td').first().evaluate(el=>getComputedStyle(el).color),'rgb(95, 114, 134)');
-assert.deepEqual(printed,warning);assert.deepEqual(conditional,warning);assert.deepEqual(blocked,warning);
-assert.equal(warning.bg,'rgb(255, 245, 232)');assert.equal(warning.color,'rgb(144, 69, 9)');
-assert.deepEqual(error,failed);
-assert.equal(failed.bg,'rgb(255, 243, 243)');assert.equal(failed.color,'rgb(163, 38, 50)');
-assert.deepEqual(final,{...failed,weight:'700',line:'1px'});
+a.testcases.find(c=>c.id==='c0').steps=[{step:1,action:'Read version',status:'Running',
+ checkpoints:['PASS','C-PASS','Block','FAIL','Error'].map((judgement,i)=>({key:String(i),label:String.fromCharCode(65+i),expected:'Condition '+i,judgement}))}];
+await page.evaluate(()=>window.streams.at(-1).onmessage({data:JSON.stringify({type:'log',text:'Retry'})}));
+await page.locator('.step-heading').getByText('Read version').waitFor();
+assert.equal(await page.locator('.step-check .bmc-glyph').count(),5);
+assert.equal(await page.locator('[data-execution-verdict]').textContent(),'Running');
+assert.equal(await page.locator('[data-execution-live]').getByText('Fixture activity').count(),0);
 await page.waitForFunction(()=>document.querySelector('[data-execution-case=c0] .execution-idle')?.textContent==='');
 assert.ok(await runningStatus.locator('svg').isVisible());
 await page.evaluate(()=>window.streams.at(-1).onmessage({data:JSON.stringify({type:'input_required',text:'Confirm fixture step'})}));await page.locator('[data-execution-input] input').waitFor();await page.locator('[data-execution-input] input').fill('yes');await page.locator('[data-execution-input] button').click();await page.locator('[data-execution-input] form').waitFor({state:'detached'});assert.equal(writes.at(-1).path,'/api/input');assert.ok(await page.locator('.execution-log-pane').isVisible());
@@ -304,16 +293,15 @@ const writesBeforeWatching=writes.length;
 b.execution_active=true;b.activity={session_id:'peer',case_id:'c0'};b.testcases[0].status='Running';
 await page.locator('#execution-task-select').selectOption('b');
 await page.waitForFunction(()=>window.streams.length===6);
-assert.equal(await page.locator('[data-execution-events] tr').count(),0);
-assert.equal(await page.locator('[data-execution-live-empty]').isVisible(),true);
-assert.equal(await page.locator('[data-execution-export]').isDisabled(),true);
+await page.locator('[data-step-list]').getByText(/Waiting for recorded/).waitFor();
+b.testcases[0].steps=[{step:1,action:'Peer operation',status:'Running',checkpoints:[]}];
+b.testcases[0].log_text='Watching this session\n';
 await page.evaluate(()=>window.streams.at(-1).onmessage({data:JSON.stringify({type:'log',text:'Watching this session'})}));
-await page.waitForFunction(()=>document.querySelector('[data-execution-events]')?.textContent.includes('Watching this session'));
-const [peerLog]=await Promise.all([page.waitForEvent('download'),page.locator('[data-execution-export]').click()]);
-assert.equal(await exportedLogRaw(peerLog),'Watching this session\n');
+await page.locator('[data-step-list]').getByText('Peer operation').waitFor();
+assert.equal(await exportedLogRaw(await exportFromViewer(page)),'Watching this session\n');
 await page.evaluate(()=>{const source=window.streams.at(-1);source.onopen();source.onmessage({data:JSON.stringify({type:'log',text:'Watching this session'})});});
-await page.waitForTimeout(180);
-assert.equal(await page.locator('[data-execution-events] tr').count(),1);
+await page.waitForTimeout(650);
+assert.equal(await page.locator('.preview-step').count(),1);
 assert.equal(writes.length,writesBeforeWatching);
 for(const width of [1440,1920]){await page.setViewportSize({width,height:900});const bounds=await page.locator('.execution-case-scroll').boundingBox();assert.ok(bounds.height>100 && bounds.y+bounds.height<=900);}
 assert.deepEqual(errors,[]);console.log('PASS: filters, visible selection/run scope, global lock/unlock, single/batch start, toolbar-only controls, Task stop cancels queue, reconnect skips completed cases, input prompt, stable ownership, revision conflict, dirty cancel, dialogs, sticky controls, light desktop. All APIs simulated; no DUT.');

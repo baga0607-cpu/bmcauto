@@ -1004,16 +1004,11 @@ body:not(.execution-workspace) .execution-evidence-layout{height:min(70dvh,720px
 .execution-case-table{table-layout:fixed;width:100%;min-width:314px;--case-list-row-height:26px}
 .execution-time-column{width:60px}
 .execution-case-table tbody td[data-execution-time]{font-size:11px;text-align:right;padding-inline:0 8px;font-variant-numeric:tabular-nums;color:var(--time-ink);font-weight:var(--weight-regular)}
-:is(.execution-case-table tr[data-judgement="Failed"],.monitor-count[data-result="Failed"]){--case-tint:#ffe9e9}
-:is(.execution-case-table tr[data-judgement="C-PASS"],.monitor-count[data-result="C-PASS"]){--case-tint:#fff0dc}
-:is(.execution-case-table tr[data-judgement="Block"],.monitor-count[data-result="Block"]){--case-tint:#ebedf1}
-:root[data-theme=dark] :is(.execution-case-table tr[data-judgement="Failed"],.monitor-count[data-result="Failed"]){--case-tint:#462c35}
-:root[data-theme=dark] :is(.execution-case-table tr[data-judgement="C-PASS"],.monitor-count[data-result="C-PASS"]){--case-tint:#423426}
-:root[data-theme=dark] :is(.execution-case-table tr[data-judgement="Block"],.monitor-count[data-result="Block"]){--case-tint:#303945}
+:is(.execution-case-table tr,.monitor-count)[data-bmc-verdict]:not([data-bmc-verdict="PASS"]){--case-tint:var(--j-wash)}
 #workspace .execution-case-table tr[data-judgement]>td{background:var(--case-tint,var(--surface))}
 #workspace .execution-case-table tr[data-execution-folder]:hover>td,
 #workspace .execution-case-table tr[data-judgement]:not([aria-current=true]):hover>td{background:var(--layer)}
-#workspace .execution-case-table tr:is([data-judgement="Failed"],[data-judgement="C-PASS"],[data-judgement="Block"]):not([aria-current=true]):hover>td{
+#workspace .execution-case-table tr[data-bmc-verdict]:not([data-bmc-verdict="PASS"]):not([aria-current=true]):hover>td{
   background:color-mix(in srgb,var(--case-tint) 80%,var(--layer))
 }
 .execution-case-check{
@@ -1038,41 +1033,73 @@ body:not(.execution-workspace) .execution-evidence-layout{height:min(70dvh,720px
   max-width:100%;min-height:30px;font-size:12.5px;box-shadow:0 1px 2px #1d364611
 }
 .execution-log-caption{display:flex;flex-wrap:wrap;align-items:center;gap:1px 9px;margin:0;font-size:12.5px;line-height:1.4;color:var(--muted)}
-.execution-log-caption strong{display:flex;align-items:center;gap:6px;white-space:nowrap;color:var(--ink);font-weight:var(--weight-semibold)}
-.execution-log-caption span:not(:empty)::before{content:"·";margin-right:9px;font-weight:var(--weight-semibold)}
-.execution-log-caption [data-execution-verdict]{font-weight:var(--weight-semibold)}
 .execution-log-caption [data-execution-verdict]:empty{display:none}
-.execution-log-caption [data-execution-verdict]::before{color:var(--muted)}
-.execution-log-caption [data-execution-verdict="Passed"]{color:#176341}
-.execution-log-caption [data-execution-verdict="Failed"]{color:#a32632}
-.execution-log-caption [data-execution-verdict="C-PASS"]{color:#77520a}
-:root[data-theme=dark] .execution-log-caption [data-execution-verdict]{color:var(--ink)}
 @media(max-width:1100px){
   .execution-log-pane header{--log-action-width:112px}
 }
 .execution-log-body{display:flex;flex-direction:column;min-height:0;overflow:hidden}
-.execution-log-pane .execution-live-log{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:3px 10px}
-.execution-live-log table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0}
-.execution-live-log td{font:13px/20px ui-monospace,Consolas,"Liberation Mono",monospace}
-.execution-live-log .live-time{width:76px}
-.execution-live-log td{padding:5px 6px;text-align:left;vertical-align:top;border-bottom:0;overflow-wrap:anywhere}
-.execution-live-log td:first-child{color:var(--time-ink);font-size:12px;font-variant-numeric:tabular-nums}
-.execution-live-log td:last-child{white-space:pre-wrap}
-.execution-live-log{--log-failure-bg:#fff3f3;--log-warning-bg:#fff5e8;--log-warning-text:#904509}
-:root[data-theme=dark] .execution-live-log{--log-failure-bg:var(--bad-bg);--log-warning-bg:var(--warn-bg);--log-warning-text:var(--warn)}
-.execution-live-log tr:is([data-result="FAIL"],[data-result="ERROR"],[data-level="ERROR"]){
-  --log-bg:var(--log-failure-bg);--log-text:var(--bad)
+
+.execution-steps{
+  flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;padding:3px 16px 16px;
+  color:var(--ink);font-size:13px;line-height:1.55;overflow-wrap:anywhere;container-type:inline-size
 }
-.execution-live-log tr:is([data-result="C-PASS"],[data-result="BLOCK"],[data-level="WARNING"]){
-  --log-bg:var(--log-warning-bg);--log-text:var(--log-warning-text)
+.execution-steps .help,.execution-steps .preview-notice{margin:8px 0;color:var(--muted);white-space:pre-wrap}
+.execution-steps .preview-step{padding-block:10px}
+.execution-steps .preview-step+.preview-step{border-top:1px solid var(--line)}
+.execution-steps .step-heading,.execution-steps .step-heading h3,.execution-steps .failure-pager{
+  display:flex;align-items:baseline;gap:10px;min-width:0
 }
-.execution-live-log tr td{background:var(--log-bg,transparent)}
-.execution-live-log tr td:last-child{color:var(--log-text,var(--ink))}
-.execution-live-log tr[data-kind="Step"] td:last-child{font-weight:var(--weight-semibold)}
-.execution-live-log tr[data-kind="Result"] td:last-child{font-weight:var(--weight-strong)}
-.execution-live-log tr[data-kind="Step"]:not(:first-child) td{border-top:9px solid transparent;background-clip:padding-box}
-.execution-live-log tr[data-kind="Result"] td{border-top:1px solid var(--line)}
-.execution-live-log .help{margin:12px}
+.execution-steps .step-heading{align-items:center;justify-content:space-between;margin:0 3px 8px}
+.execution-steps .step-heading h3{margin:0;color:var(--heading-ink);font:var(--weight-semibold) 14px/1.55 "Segoe UI",sans-serif}
+.execution-steps .step-number{padding:1px 7px;background:var(--layer);color:var(--action-ink);font-size:12px;white-space:nowrap;border-radius:4px}
+.execution-steps .step-branch:not(:empty){margin-left:9px;padding-left:16px;border-left:1px solid var(--line)}
+.execution-steps .step-check{display:grid;grid-template-columns:92px minmax(0,1fr) auto;align-items:baseline;gap:8px;padding:5px 6px}
+.execution-steps .step-check:not(:first-child){border-top:1px solid var(--line)}
+.execution-steps .step-check[data-bmc-verdict=FAIL]{background:var(--j-wash)}
+.execution-steps .check-label,.execution-steps .step-state,.execution-steps .check-state:not(.bmc-verdict){color:var(--muted);font-size:12px}
+.execution-steps .step-state{white-space:nowrap}
+#workspace .execution-steps .step-operation{
+  border:none;background:transparent;color:var(--action-ink);font-size:12px;box-shadow:none;white-space:nowrap;padding:4px 6px;min-height:26px
+}
+.execution-steps .operation-symbol{
+  display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;border:1px solid currentColor;
+  font-size:12px;line-height:1;margin-right:5px
+}
+#workspace .execution-steps .step-operation[data-outcome=Success]{color:var(--good,#00683c)}
+:root[data-theme=dark] #workspace .execution-steps .step-operation[data-outcome=Success]{color:#a2f3bf}
+#workspace .execution-steps .step-operation[data-outcome=Failure]{color:var(--danger-ink)}
+#workspace .execution-steps .step-operation:hover{background:var(--layer)}
+#workspace .execution-steps .step-check button.check-state{
+  min-width:0;min-height:26px;height:auto;padding:4px 8px;gap:5px;font-size:12px;border:1px solid var(--j-icon);
+  background:var(--surface);color:var(--j-text);box-shadow:none
+}
+#workspace .execution-steps .step-check button.check-state:is(:hover,[aria-expanded=true]){background:var(--j-text);color:var(--j-inverse,#fff)}
+#workspace .execution-steps .step-check button[aria-expanded=true]{outline:1px solid currentColor;outline-offset:-4px}
+#workspace .execution-steps .step-check button[aria-expanded=true]:focus-visible{outline:2px dashed currentColor}
+#workspace .execution-steps .step-check button[aria-expanded=true] .bmc-glyph{color:currentColor}
+.execution-steps button[aria-expanded]::after{
+  content:"";display:inline-block;width:5px;height:5px;margin:0 3px 3px 7px;border:solid currentColor;
+  border-width:0 1px 1px 0;transform:rotate(45deg)
+}
+.execution-steps button[aria-expanded=true]::after{transform:rotate(225deg);margin-bottom:0}
+.execution-steps .preview-details{font-size:13px;color:var(--ink);padding:9px 12px;background:var(--layer);overflow-wrap:anywhere}
+.execution-steps .preview-details[popover]{width:min(560px,90vw);max-height:65vh;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 30px #102a4333}
+.execution-steps .failure-pager{align-items:center;gap:5px;flex-wrap:wrap}
+.execution-steps .failure-pager strong{margin-right:auto}
+.execution-steps .failure-pager span{color:var(--muted);font-size:12px;margin-right:6px}
+#workspace .execution-steps .failure-pager button{padding:1px 8px;min-width:26px;min-height:26px;font-size:16px}
+.execution-steps .preview-details dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px;margin:8px 0}
+.execution-steps .preview-details dt{color:var(--muted)}
+.execution-steps .preview-details dd,.execution-steps .preview-details pre{white-space:pre-wrap;margin:0;max-height:220px;overflow:auto;font:12px/1.55 Consolas,monospace}
+.execution-steps .preview-evidence summary{cursor:pointer;color:var(--action-ink)}
+@container (max-width:480px){
+  .execution-steps .step-branch:not(:empty){margin-left:3px;padding-left:6px}
+  .execution-steps .step-check{grid-template-columns:1fr auto;gap:2px 5px}
+  .execution-steps .check-expected{grid-row:2;grid-column:1/-1}
+  .execution-steps .step-heading h3{flex-wrap:wrap;gap:3px 6px}
+  .execution-steps .preview-details dl{grid-template-columns:minmax(0,1fr);gap:3px}
+}
+
 .execution-log-pane [data-execution-log-error]:not(:empty){margin:8px 12px}
 .execution-log-pane [data-execution-log-error]:empty{display:none}
 .execution-log-pane .input-request{max-height:40vh;overflow:auto;margin:0;padding:12px;border-radius:0}
@@ -1127,23 +1154,21 @@ body:not(.execution-workspace) .execution-evidence-layout{height:min(70dvh,720px
 .execution-case-table button.status{width:28px;min-width:28px;height:26px;min-height:26px;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;border:0;border-radius:5px;background:transparent;padding:0}
 .execution-case-table button.status{transition:none}
 .execution-case-table button.status svg{width:17px;height:17px}
-:is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).passed svg{stroke-width:2.6}
-:is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).passed{color:#22845d}
-:is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).failed{color:#c53941}
-:is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).c-pass{color:#ae640d}
-:is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).block{color:#52647a}
 :is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).tbd{color:#8597aa}
 :is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).running{color:#535bb5}
-:root[data-theme=dark] :is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).passed{color:#77dbac}
-:root[data-theme=dark] :is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).failed{color:#ff929b}
-:root[data-theme=dark] :is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).c-pass{color:#ffc076}
-:root[data-theme=dark] :is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).block{color:#c9d4e2}
 :root[data-theme=dark] :is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).tbd{color:#a0b2c7}
 :root[data-theme=dark] :is(.execution-case-table .status,#workspace .execution-monitor .monitor-count).running{color:#b2b5ff}
+#workspace .execution-monitor .monitor-count[data-bmc-verdict]{color:var(--j-text)}
+#workspace .execution-monitor .monitor-count[data-bmc-verdict] .monitor-icon,
+.execution-case-table [data-bmc-verdict] button.status{color:var(--j-icon)}
 .execution-monitor button.monitor-count:is(:hover,:focus-visible) .monitor-icon,
 .execution-case-table button.status:enabled:is(:hover,:focus-visible){background:currentColor;outline-color:var(--surface)}
 .execution-monitor button.monitor-count:is(:hover,:focus-visible) svg,
 .execution-case-table button.status:enabled:is(:hover,:focus-visible) svg{color:var(--surface)}
+
+.execution-case-table button.status:focus-visible,
+#workspace .execution-monitor button.monitor-count:focus-visible{outline:2px dashed currentColor;outline-offset:-3px}
+.execution-case-table button.status:focus-visible{outline-color:var(--surface)}
 
 /* Solid execution controls retain their current state color. */
 
@@ -1610,16 +1635,16 @@ body.plan-workspace #plan-case-list #repository-table.case-list-tree .folder-col
   .case-preview-title{flex-direction:column;align-items:stretch}
   #workspace .case-preview-title .case-parameters{align-self:flex-end}
 }
-#workspace button:is(.case-parameters,[data-execution-export],[data-action=execution-report-preview]){
+#workspace button:is(.case-parameters,[data-open-test-log],[data-action=execution-report-preview]){
   --preview-navy:var(--navy);--plan-button-height:28px;
   border:1px solid var(--preview-navy);border-radius:6px;background:#fff;color:var(--preview-navy);
   min-height:28px;padding:4px 10px;font-size:13px;font-weight:var(--weight-semibold);white-space:nowrap
 }
-#workspace button:is(.case-parameters,[data-execution-export]):enabled:hover{background:var(--preview-navy);color:white}
+#workspace button:is(.case-parameters,[data-open-test-log]):enabled:hover{background:var(--preview-navy);color:white}
 .plan-suffix-row .plan-case-note:empty,.plan-case-note:not(:empty)+.plan-suffix-edit span{display:none}
 #plan-step-preview .plan-case-note:not(:empty)+button.plan-suffix-edit{padding:0;width:28px;justify-content:center}
 
-#workspace .execution-log-pane header button:is(.case-parameters,[data-execution-export],[data-action=execution-report-preview]){
+#workspace .execution-log-pane header button:is(.case-parameters,[data-open-test-log],[data-action=execution-report-preview]){
   --preview-navy:var(--action-ink);background:var(--surface)
 }
 /* Plan and Execution share action and information colors. Keep verdict colors independent. */
@@ -1789,6 +1814,6 @@ dialog.repo-footer-dialog[open]:has(.safety-review){
 .safety-review :is(select,textarea){width:100%;min-width:0}
 .safety-review textarea{min-height:60px}
 .safety-review .safety-check{display:block;padding:4px 0}
-.safety-warning,.execution-case-table .status.error,#workspace .execution-monitor .monitor-count.error,.matrix-status.error,.monitor-state.held{color:#ad4900}
-:root[data-theme=dark] :is(.safety-warning,.execution-case-table .status.error,#workspace .execution-monitor .monitor-count.error,.matrix-status.error,.monitor-state.held){color:#ffba84}
+.safety-warning,.matrix-status.error,.monitor-state.held{color:#ad4900}
+:root[data-theme=dark] :is(.safety-warning,.matrix-status.error,.monitor-state.held){color:#ffba84}
 [data-execution-run-control]{display:flex;align-items:center;gap:6px;flex-wrap:wrap}

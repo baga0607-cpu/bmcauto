@@ -30,7 +30,7 @@ test('Execution pins, whole-Task counts and cross-Task evidence navigation',asyn
     if(!url.startsWith('/api/'))return route.fulfill({path:path.join(__dirname,'../static',url==='/'?'index.html':url.slice(1))});
     if(url.endsWith('/logs')){
       logs.push(url);
-      return route.fulfill({json:{log_text:'Evidence '+url}});
+      return route.fulfill({json:require('./execution_preview_fixture.cjs').preview(url,'Operation '+url)});
     }
     if(url.endsWith('/summary')){
       const id=url.split('/')[3];
@@ -101,7 +101,7 @@ test('Execution pins, whole-Task counts and cross-Task evidence navigation',asyn
     if(index===2)await link.click();
     else await dialog.getByRole('button',{name:'Close'}).click();
   }
-  await page.getByText('Evidence /api/tasks/a/testcases/case2/logs',{exact:true}).waitFor();
+  await page.getByText('Operation /api/tasks/a/testcases/case2/logs',{exact:true}).waitFor();
   assert.deepEqual(await order(),['a','b']);
   assert.equal(await page.locator('#execution-filter').inputValue(),'all');
   assert.equal(await page.locator('[data-execution-case=case2]').getAttribute('aria-current'),'true');
@@ -115,7 +115,7 @@ test('Execution pins, whole-Task counts and cross-Task evidence navigation',asyn
   assert.deepEqual(await order(),['b']);
   await b.locator('.tbd').click();
   await dialog.getByRole('button',{name:'Example 2'}).click();
-  await page.getByText('Evidence /api/tasks/b/testcases/case2/logs',{exact:true}).waitFor();
+  await page.getByText('Operation /api/tasks/b/testcases/case2/logs',{exact:true}).waitFor();
   // A background refresh must not pull the preview back to the running Case.
   const refresh=page.waitForResponse(res=>res.url().endsWith('/tasks/b/summary'));
   await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));

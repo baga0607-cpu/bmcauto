@@ -899,8 +899,19 @@ def install_routes(app, runtime):
 
     @route('/api/tasks/<task_id>/testcases/<tc_id>/logs',['GET'])
     def current_case_logs(s,data,task_id,tc_id):
+        view = request.args.get('structured') if request.args.get('text_only') != '1' else None
+        if view in ('1', 'preview') and not s.in_transaction():
+            s.execute(text('BEGIN'))
         task,row,tc=live_task_case(s,task_id,tc_id)
         batch=s.get(ExecutionBatch,task.id) if task.execution_active else None
+        if view in ('1', 'preview'):
+            from log_snapshot import snapshot
+            payload = snapshot(s, task, row, tc, batch, runtime.get('WORKSPACE_DIR'), view == 'preview')
+            if 'if_run' in request.args and request.args['if_run'] != payload['run_id']:
+                raise StateError('The selected execution has changed.', 409)
+            response = jsonify(payload)
+            response.headers['Cache-Control'] = 'no-store'
+            return response
         if batch and batch.phase=='Interrupted' and batches.status(batch)['current_case_id']==tc_id:
             response = dict(log_text=batches.log_text(batch,runtime['WORKSPACE_DIR']),api_log_text='',case_name=tc.configured_name)
             if request.args.get('text_only') != '1':

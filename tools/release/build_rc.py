@@ -5,7 +5,7 @@ from pathlib import Path
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = 'v0.66-rc.2'
+VERSION = 'v0.67-rc.1'
 MANIFEST = Path(__file__).with_name(VERSION + '.sha256')
 
 
@@ -40,7 +40,7 @@ def main():
     files = payload()
     with zipfile.ZipFile(dest, 'x') as archive:
         for name in sorted(files):
-            info = zipfile.ZipInfo('BMCAgent/' + name, (2026, 12, 22, 0, 0, 0))
+            info = zipfile.ZipInfo('BMCAgent/' + name, (2026, 12, 24, 0, 0, 0))
             info.create_system = 0
             archive.writestr(info, files[name], compress_type=zipfile.ZIP_DEFLATED)
     with zipfile.ZipFile(dest) as archive:

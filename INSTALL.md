@@ -1,4 +1,6 @@
-# BMCAgent v0.66 · Step 與 Checkpoint
+# BMCAgent v0.67 · Execution 與 Test Log
+
+由 v0.66 升級無須變更資料庫、重新匯入 Case 或更新 Plan 副本。
 
 以 Windows x64、Python 3.12.14 為驗證環境。套件內 SHA256SUMS.txt 記錄每個檔案的指紋。安裝前先核對由交付者另行提供的 ZIP 指紋。請在全新目錄解壓縮，不要直接覆蓋現場檔案。
 

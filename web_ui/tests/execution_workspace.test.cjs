@@ -24,7 +24,7 @@ await page.context().route('http://workbench.test/**',async route=>{
  let data;
  if(path==='/api/projects')data={projects:[project,projectQ,emptyProject]};
  else if(path==='/api/repository/case-histories')data=[];
- else if(/^\/api\/tasks\/(a|b|foreign)\/testcases\/shared-case\/logs$/.test(path))data={log_text:({a,b,foreign})[path.split('/')[3]].testcases[0].log_text};
+ else if(/^\/api\/tasks\/(a|b|foreign)\/testcases\/shared-case\/logs$/.test(path))data=require('./execution_preview_fixture.cjs').preview(path,({a,b,foreign})[path.split('/')[3]].testcases[0].log_text);
  else if(path==='/api/execution/attention')data={tasks:[]};
  else if(path==='/api/create_plan'){const body=route.request().postDataJSON();emptyProject.plans.push({id:'created-plan',name:body.plan_name,sku_id:body.sku_id,testcases:[],tasks:[],folders:[]});data={plan_id:'created-plan'};}
  else if(path==='/api/repository/testcases')data=[{id:'repo1',name:'Imported Case',folder_id:'repo-root',metadata:{automation:'automatic',parameters:{}} },{id:'repo2',name:'Second Imported Case',folder_id:'repo-child',metadata:{automation:'automatic',parameters:{}}}];
@@ -54,7 +54,7 @@ async function checkTask(id){
  const pane=page.locator('#execution-panel[data-execution-task-id="'+id+'"]');
  await pane.waitFor();
  assert.equal(await picker().inputValue(),id);
- const events=pane.locator('[data-execution-events]');
+ const events=pane.locator('[data-step-list]');
  const expected=({a,b,foreign})[id].testcases[0].log_text;
  await events.getByText(expected,{exact:true}).waitFor();
  for(const task of [a,b,foreign]){
@@ -165,7 +165,7 @@ await dialog.waitFor({state:'hidden'});
 assert.equal(writes.at(-1).path,'/api/repository/folders/repo-child');
 assert.deepEqual(writes.at(-1).body,{name:'Changed'});
 await page.goto('http://workbench.test/#/project/p/execution');
-await page.getByText('Select a Test Case to view its log.').waitFor();
+await page.getByText('Select a Test Case to preview its steps.').waitFor();
 assert.ok(!await selection.isChecked());
 await page.locator('.execution-case-name').click();
 await checkTask('b');
@@ -180,7 +180,7 @@ tasks.splice(0,tasks.length);
 await page.reload();
 await picker().waitFor();
 assert.ok(await picker().isDisabled());
-assert.equal(await page.locator('[data-execution-events]').count(),0);
+assert.equal(await page.locator('[data-step-list]').count(),0);
 assert.deepEqual(writes.map(w=>w.method),['PATCH','PATCH','POST','POST','POST','PATCH']);
 assert.deepEqual(errors,[]);
 await browser.close();

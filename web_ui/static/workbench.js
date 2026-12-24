@@ -307,7 +307,6 @@ function previewCommands(action,panel){
 }
 Object.assign(icons,{
  planImport:'M7 9H3v12h18V9h-4 M12 3v13 M8 12l4 4 4-4',
- logExport:'M7 9H3v12h18V9h-4 M12 16V3 M8 7l4-4 4 4',
  folderRename:'M9 20H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2M12 17.5l7-7 3 3-7 7-4 1z',
  caseCopy:'M10 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v2',
  checkVersion:'M12 21a9 9 0 1 1 8.5-12M21 3v6h-6M8 12l3 3 5-5',
@@ -1408,13 +1407,15 @@ function executionRunButton(task,tree){
  const count=selectedExecutionIds(tree).length;
  return (task.safety_state==='Released'?button('Safety history','execution-safety'):'')+button(icon('play')+'Run <span class="execution-run-count">'+count+'</span>','run','primary',!count||executionBusy()||state.executionSelectionBusy?'disabled':'');
 }
-const executionStatuses={Passed:'PASS',Failed:'FAIL','C-PASS':'C-PASS',Block:'Block',Error:'Error',TBD:'NR',Interrupted:'Interrupted',Running:'Running'};
-const judgementPaths={
- Passed:'M4.5 12.5l5 5L20 6.5',
- Failed:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M9 9l6 6m0-6-6 6',
- 'C-PASS':'M10.4 4.1q1.6-2.8 3.2 0l8 14q1.2 2.4-1.7 2.4H4.1q-2.9 0-1.7-2.4z M12 9v4.5m0 3.5v.1',
- Error:'M12 3L2 21h20L12 3z M12 9v5m0 3v.2',
- Block:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M5.8 18.2 18.2 5.8',
+const judgement=window.BmcJudgement;
+const judgementStyle=document.createElement('style');
+judgementStyle.textContent=judgement.styles;
+document.head.append(judgementStyle);
+const executionStatuses={
+ ...Object.fromEntries(judgement.order.map(item=>[item.key,item.label])),
+ TBD:'NR',Interrupted:'Interrupted',Running:'Running'
+};
+const executionStatePaths={
  TBD:'M6 12h12',
  Interrupted:'M8 5v14M16 5v14',
  Running:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 6v6l4 2'
@@ -1424,12 +1425,17 @@ function executionCaseName(c){
  const base=c.base_name||c.tc_name;
  return {base,suffix,full:base+(suffix?' - '+suffix:'')};
 }
-const monitorStatuses=['Passed','C-PASS','Failed','Block','Error','TBD'];
+const monitorStatuses=[...judgement.order.map(item=>item.key),'TBD'];
+function judgementAttribute(status){
+ const item=judgement.lookup(status);
+ return item?' data-bmc-verdict="'+item.code+'"':'';
+}
 function judgementIcon(status){
- return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+judgementPaths[status]+'"/></svg>';
+ if(judgement.lookup(status))return judgement.icon(status);
+ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+executionStatePaths[status]+'"/></svg>';
 }
 function monitorStatus(c){
- return Object.hasOwn(executionStatuses,c.status)?c.status:'TBD';
+ return judgement.lookup(c.status)?.key || (Object.hasOwn(executionStatePaths,c.status)?c.status:'TBD');
 }
 function executionTaskDetails(task,info){
  const packages=task.setup?.fw_package;
@@ -1458,7 +1464,7 @@ function monitorRow(taskId,name,task,current){
  const results=monitorStatuses.filter(key=>key!=='Error'||counts.Error).map(key=>{
    const description=executionStatuses[key]+' · '+counts[key],kind='monitor-count '+key.toLowerCase();
    const content='<span class="monitor-icon">'+judgementIcon(key)+'</span><b>'+counts[key]+'</b>';
-   const attrs='title="'+description+'" aria-label="'+label+' · '+description+'"';
+   const attrs='title="'+description+'" aria-label="'+label+' · '+description+'"'+judgementAttribute(key);
    return key==='Passed'?'<span role="img" class="'+kind+'" '+attrs+'>'+content+'</span>':
      button(content,'execution-matches',kind,attrs+' data-task="'+id+'" data-result="'+key+'" aria-haspopup="dialog"');
  }).join('');
@@ -1672,7 +1678,7 @@ function executionCaseRow(task,c,depth){
    ? '<span class="retest-indicator" tabindex="0" role="img" aria-label="'+reason+'">&#8635;<span class="retest-tooltip" aria-hidden="true">'+reason+'</span></span>'
    : '';
  const box='<label class="execution-case-check"><input type="checkbox" data-execution-select aria-label="Select '+escape(c.tc_name)+'" '+(c.selected?'checked ':'')+(executionBusy()||c.script_kind!=='single'?'disabled':'')+'></label>';
- return '<tr tabindex="0" class="execution-case-row" data-execution-case="'+escape(c.id)+'" data-judgement="'+status+'" aria-selected="'+Boolean(c.selected)+'" style="--depth:'+depth+'"><td><div class="scope-pick-line">'+box+'<span class="scope-pick-indent"></span><span class="folder-collapse-spacer"></span><span class="execution-case-name" data-no-translate>'+name+reminder+idle+'</span></div></td><td data-execution-time title="Duration">'+formatExecutionTime(executionElapsed(task,c))+'</td><td>'+result+'</td></tr>';
+ return '<tr tabindex="0" class="execution-case-row" data-execution-case="'+escape(c.id)+'" data-judgement="'+status+'"'+judgementAttribute(status)+' aria-selected="'+Boolean(c.selected)+'" style="--depth:'+depth+'"><td><div class="scope-pick-line">'+box+'<span class="scope-pick-indent"></span><span class="folder-collapse-spacer"></span><span class="execution-case-name" data-no-translate>'+name+reminder+idle+'</span></div></td><td data-execution-time title="Duration">'+formatExecutionTime(executionElapsed(task,c))+'</td><td>'+result+'</td></tr>';
 }
 function selectExecutionRow(event){
  const selector='[data-execution-case],[data-execution-folder]';
@@ -1751,12 +1757,13 @@ function executionSettings(plan){
 function executionControlsContent(project,plan,task,global=false){
  const busy=executionBusy(),filter=executionView().filters?.[task.id]||'all';
  const tree=executionTree(task,plan);
- const pane='<aside class="execution-log-pane" data-execution-task-id="'+escape(task.id)+'" aria-label="Test log">'+
+ const pane='<aside class="execution-log-pane" data-execution-task-id="'+escape(task.id)+'" aria-label="Execution preview">'+
    '<header><div class="execution-log-title"><h2 data-execution-log-case data-no-translate></h2>'+parameterButton('execution-parameters')+'</div>'+
-   '<div class="execution-log-summary"><p class="execution-log-caption"><strong>'+icon('log')+'Test Log</strong> <span data-execution-log-notice></span><span data-execution-verdict data-no-translate></span></p>'+
+   '<div class="execution-log-summary"><p class="execution-log-caption"><span data-execution-verdict data-no-translate></span></p>'+
    '<div class="execution-log-actions">'+button(icon('reportPreview')+'<span>Report</span>','execution-report-preview','','aria-label="Report" disabled aria-haspopup="dialog"')+
-   '<button type="button" aria-label="Export Log" data-execution-export disabled>'+icon('logExport')+'<span>Export Log</span></button></div></div></header>'+
-   '<div class="execution-log-body"><div class="execution-live-log" data-execution-live tabindex="0" aria-label="Test log events"><table aria-label="Time and event summary"><colgroup><col class="live-time"><col></colgroup><thead class="sr-only"><tr><th scope="col">Time</th><th scope="col">Event summary</th></tr></thead><tbody data-execution-events data-no-translate></tbody></table><p class="help" data-execution-live-empty></p></div>'+
+   '<button type="button" aria-label="Test Log" title="Open Test Log in a new window" data-open-test-log disabled>'+icon('log')+'<span>Test Log</span></button></div></div></header>'+
+   '<div class="execution-log-body"><div class="execution-steps" data-execution-live tabindex="0" aria-label="Execution steps" data-no-translate>'+
+   '<p class="preview-notice" data-execution-context hidden></p><div data-step-list></div></div>'+
    '<div data-execution-input></div><p class="execution-dialog-error" data-execution-log-error role="alert" hidden></p><button type="button" data-execution-log-retry hidden>Retry</button></div></aside>';
  return (global?'':'<div class="execution-task-header">'+executionSettings(plan)+'</div>')+
    '<div class="execution-monitor" role="group" aria-label="Task Results" data-execution-task-id="'+escape(task.id)+'"></div>'+
@@ -2000,7 +2007,7 @@ async function openExecutionDialog(kind,caseId,opener){
  try{
  let html='';
  if(kind==='scope')html='<form>'+scopeToolsMarkup()+'<div class="scope-tree-scroll"><table class="scope-list case-list-tree execution-scope-tree" aria-label="Directory / Test Case"><tbody></tbody></table></div><div class="form-actions"><button type="submit" class="primary">Save</button></div></form>';
- if(kind==='annotation')html=(tc.manual_override?'<p class="help">'+escape([tc.manual_override.case_name,tc.manual_override.reason].filter(Boolean).join(' · '))+'</p>':'')+'<form><fieldset '+(task.execution_active?'disabled':'')+'><div class="fields"><label class="field"><span>Status</span><select name="status">'+[['TBD','NR'],['Passed','PASS'],['C-PASS','C-PASS'],['Failed','FAIL'],['Block','Block']].map(([v,l])=>'<option value="'+v+'" '+(tc.status===v?'selected':'')+'>'+l+'</option>').join('')+'</select></label><label class="field"><span>Reason / Note for C-PASS</span><input name="reason" required></label><label class="field"><span>Bug ID</span><input name="bug_id" value="'+escape(tc.bug_id)+'"></label></div><div class="form-actions"><button type="submit" class="primary">Save</button></div></fieldset></form>';
+ if(kind==='annotation')html=(tc.manual_override?'<p class="help">'+escape([tc.manual_override.case_name,tc.manual_override.reason].filter(Boolean).join(' · '))+'</p>':'')+'<form><fieldset '+(task.execution_active?'disabled':'')+'><div class="fields"><label class="field"><span>Status</span><select name="status">'+['TBD',...judgement.order.filter(item=>item.key!=='Error').map(item=>item.key)].map(v=>'<option value="'+v+'" '+(monitorStatus(tc)===v?'selected':'')+'>'+executionStatuses[v]+'</option>').join('')+'</select></label><label class="field"><span>Reason / Note for C-PASS</span><input name="reason" required></label><label class="field"><span>Bug ID</span><input name="bug_id" value="'+escape(tc.bug_id)+'"></label></div><div class="form-actions"><button type="submit" class="primary">Save</button></div></fieldset></form>';
  if(executionDialog!==d)return;el.querySelector('.execution-dialog-body').innerHTML=html;
  const form=el.querySelector('.execution-dialog-body form'),submit=form?.querySelector('[type=submit]');
  if(submit){
@@ -2013,13 +2020,18 @@ async function openExecutionDialog(kind,caseId,opener){
  }catch(error){if(el.isConnected)el.querySelector('.execution-dialog-error').textContent=error.message;}
 }
 window.addEventListener('beforeunload',event=>{if(executionDialog?.dirty||executionDialog?.saving){event.preventDefault();event.returnValue='';}});
-// Bound DOM work independently of the complete evidence retained for Export.
-const previewEventLimit=100;
-let executionLogUpdateTimer=null,executionLogPreview=null;
+let executionLogPreview=null;
+function disposePreview(d){
+ if(!d)return;
+ clearTimeout(d.timer);
+ d.request?.abort();
+ d.details?.abort();
+ d.observer?.source.close();
+}
 function syncExecutionPreview(task,requested){
  const pane=$('.execution-log-pane');
  if(!pane||!task||pane.dataset.executionTaskId!==task.id){
-   executionLogPreview?.request?.abort();executionLogPreview?.observer?.source.close();executionLogPreview=null;return;
+   disposePreview(executionLogPreview);executionLogPreview=null;return;
  }
  const view=executionView(),rows=$$('[data-execution-case]',$('.execution-case-table'));
  const cases=new Map(task.testcases.map(c=>[c.id,c]));
@@ -2051,21 +2063,18 @@ function syncExecutionPreview(task,requested){
  parameters.dataset.id=caseId||'';
  parameters.hidden=!(planCase?.script_kind==='single'&&planCase.parameter_count>0);
  if(executionLogPreview?.el!==pane||executionLogPreview.caseId!==caseId){
-   executionLogPreview?.request?.abort();
-   executionLogPreview?.observer?.source.close();
+   disposePreview(executionLogPreview);
    executionLogPreview={el:pane,taskId:task.id,caseId};
    const d=executionLogPreview;
-   pane.querySelector('[data-execution-log-retry]').onclick=()=>{if(d===executionLogPreview&&d.key&&!d.request){void loadExecutionLog(d,d.key);updateExecutionLog();}};
+   pane.querySelector('[data-execution-log-retry]').onclick=()=>{if(d===executionLogPreview&&!d.request){d.key=null;updateExecutionLog();}};
    pane.querySelector('[data-execution-log-error]').hidden=true;
    pane.querySelector('[data-execution-log-retry]').hidden=true;
    pane.querySelector('[data-execution-input]').replaceChildren();
+   pane.querySelector('[data-step-list]').replaceChildren();
    const out=pane.querySelector('[data-execution-live]');
    out.scrollTop=0;out.scrollLeft=0;
  }
  const name=pane.querySelector('[data-execution-log-case]');
- const verdict=pane.querySelector('[data-execution-verdict]');
- verdict.textContent=tc?(executionStatuses[tc.status]||'NR'):'';
- verdict.dataset.executionVerdict=tc?.status||'';
  executionLogPreview.runningId=following?caseId:null;
  const {base,suffix,full}=tc?executionCaseName(tc):{base:'',full:''};
  if(name.textContent!==full){
@@ -2079,108 +2088,93 @@ function syncExecutionPreview(task,requested){
  }
  updateExecutionLog();
 }
-async function loadExecutionLog(d,key){
+function previewUrl(d){
+ return '/api/tasks/'+encodeURIComponent(d.taskId)+'/testcases/'+encodeURIComponent(d.caseId)+'/logs?structured=';
+}
+function previewDetails(d,run){
+ if(!d.full){
+   const request=new AbortController();
+   d.details=request;
+   d.full=api(previewUrl(d)+'1&if_run='+encodeURIComponent(run),'GET',undefined,request.signal)
+     .then(snapshot=>LogProjection.project(snapshot,{task_id:d.taskId,id:d.caseId,run_id:run}))
+     .catch(error=>{if(d.details===request)d.full=null;throw error;});
+ }
+ return d.full;
+}
+function resetPreview(d){
+ d.request?.abort();d.request=null;
+ d.details?.abort();d.full=null;
+ d.snapshot=null;d.signature=null;
+ d.el.querySelector('[data-open-test-log]').disabled=true;
+ d.el.querySelector('[data-step-list]').replaceChildren();
+ d.el.querySelector('[data-execution-live]').scrollTop=0;
+}
+async function loadExecutionPreview(d,tc){
  const request=new AbortController();
- d.request?.abort();d.request=request;d.key=key;
+ d.request=request;
+ d.lastRead=Date.now();
+ const panel=d.el.querySelector('[data-step-list]');
  const error=d.el.querySelector('[data-execution-log-error]');
  const retry=d.el.querySelector('[data-execution-log-retry]');
- error.hidden=true;retry.hidden=true;
+ error.hidden=retry.hidden=true;
+ if(!d.snapshot)panel.textContent='Loading steps…';
  try{
-   const data=await api('/api/tasks/'+encodeURIComponent(d.taskId)+'/testcases/'+encodeURIComponent(d.caseId)+'/logs?text_only=1','GET',undefined,request.signal);
-   if(executionLogPreview!==d||d.request!==request)return;
-   d.savedLog=newExecutionLog(data.log_text||'');
- }catch(e){
-   if(request.signal.aborted||executionLogPreview!==d)return;
-   error.textContent='Could not load the test log. '+e.message;error.hidden=false;retry.hidden=false;
- }finally{
-   if(executionLogPreview===d&&d.request===request){
-     d.request=null;updateExecutionLog();
+   const data=await api(previewUrl(d)+'preview','GET',undefined,request.signal);
+   if(executionLogPreview!==d||d.request!==request||!d.el.isConnected)return;
+   if(data.task_id!==d.taskId||data.id!==d.caseId||
+      (!d.live&&tc.executed_at&&data.executed_at!==tc.executed_at)||
+      (!d.live&&data.phase!=='Saved'&&data.phase!=='Empty')||
+      (d.live&&data.phase==='Saved'&&tc.status==='Running')){
+     executionPolledAt=0;
+     d.details?.abort();d.full=null;d.snapshot=null;d.signature=null;
+     d.el.querySelector('[data-open-test-log]').disabled=true;
+     throw Error('Execution changed. Refreshing the selected Case.');
    }
+   const signature=JSON.stringify(data);
+   if(d.signature!==signature){
+     if(d.snapshot?.run_id!==data.run_id)d.el.querySelector('[data-execution-live]').scrollTop=0;
+     d.details?.abort();d.full=null;
+     ExecutionPreview.render(panel,data,()=>previewDetails(d,data.run_id));
+     d.signature=signature;d.snapshot=data;
+   }
+   d.el.querySelector('[data-open-test-log]').disabled=!(data.has_log&&data.run_id);
+ }catch(e){
+   if(request.signal.aborted||executionLogPreview!==d||d.request!==request)return;
+   if(!d.snapshot)panel.replaceChildren();
+   error.textContent='Could not load the execution preview. '+e.message;
+   error.hidden=retry.hidden=false;
+ }finally{
+   if(executionLogPreview===d&&d.request===request)d.request=null;
  }
 }
-function scheduleExecutionLogUpdate(){
- if(executionLogUpdateTimer!==null)return;
- executionLogUpdateTimer=setTimeout(()=>{executionLogUpdateTimer=null;updateExecutionLog();},100);
-}
-function newExecutionLog(raw=''){
- const events=ExecutionLogEvents.createStream();
- if(raw)events.append(raw);
- return {raw,events,revision:0};
-}
-function appendLiveLog(log,msg){
- let chunk=msg.text||msg.error?(msg.text||msg.error)+'\n':'';
- if(msg.type==='case_done')chunk+='Test Case: '+msg.result+'\n';
- if(!chunk)return;
- log.raw+=chunk;
- log.events.append(chunk);
- log.revision++;
+// SSE is an invalidation hint. Never append replayed bytes or reassemble a second log.
+function scheduleExecutionLogUpdate(d){
+ if(!d||d!==executionLogPreview||!d.live||d.timer)return;
+ d.timer=setTimeout(()=>{
+   d.timer=null;
+   if(d!==executionLogPreview||!d.live)return;
+   if(d.request){scheduleExecutionLogUpdate(d);return;}
+   d.lastRead=0;
+   updateExecutionLog();
+ },Math.max(120,500-(Date.now()-d.lastRead)));
 }
 function observeExecutionLog(d,session){
- if(d.observer&&d.observer.session===session)return d.observer.log;
+ if(d.observer?.session===session)return;
  d.observer?.source.close();
  d.observer=null;
- if(!session)return null;
+ if(!session)return;
  const source=new EventSource('/api/stream/'+encodeURIComponent(session));
- const observer={session,source,log:newExecutionLog()};
+ const observer={session,source};
  d.observer=observer;
  source.onmessage=event=>{
    if(d!==executionLogPreview||d.observer!==observer)return;
    const msg=JSON.parse(event.data);
-   if(msg.type==='end'){source.close();executionPolledAt=0;return;}
-   if(msg.type==='heartbeat')return;
-   appendLiveLog(observer.log,msg);
-   scheduleExecutionLogUpdate();
+   if(msg.type==='end'){source.close();executionPolledAt=0;}
+   if(msg.type!=='heartbeat')scheduleExecutionLogUpdate(d);
  };
- // The server replays this session from the beginning on each connection.
- source.onopen=()=>{observer.log=newExecutionLog();scheduleExecutionLogUpdate();};
- return observer.log;
-}
-async function loadPreviewOrigin(pane,taskId){
- // A missing connection still allows all HTTP events to be displayed with full URLs.
- pane.previewOriginRequested=true;
- let origin;
- try{
-   const config=await api('/api/tasks/'+encodeURIComponent(taskId)+'/settings');
-   origin=new URL(config.host).origin;
- }catch{return;}
- if(pane.isConnected&&pane.dataset.executionTaskId===taskId){
-   pane.previewOrigin=origin;updateExecutionLog();
- }
-}
-function renderExecutionEvents(d,log,placeholder,origin,live){
- const panel=d.el.querySelector('[data-execution-live]');
- if(d.renderedLog===log&&d.renderedRevision===log?.revision&&d.placeholder===placeholder&&d.renderedOrigin===origin&&d.renderedLive===live)return;
- const atEnd=panel.scrollTop+panel.clientHeight>=panel.scrollHeight-30;
- const events=log?.events.recent(previewEventLimit+1,origin)||[];
- const truncated=events.length>previewEventLimit;
- if(truncated)events.shift();
- const count=events.length;
- const notice=truncated?'Latest '+previewEventLimit+' events':count?count+(count===1?' event':' events'):'';
- d.el.querySelector('[data-execution-log-notice]').textContent=live?'Live':notice;
- d.renderedLive=live;
- if(!d.el.previewOriginRequested&&events.some(event=>event.kind==='HTTP'))void loadPreviewOrigin(d.el,d.taskId);
- d.renderedOrigin=origin;
- d.renderedLog=log;d.renderedRevision=log?.revision;d.placeholder=placeholder;
- const rows=events.map(event=>{
-   const time=String(event.time||''),stamp=time?TaipeiTime.format(time.replace(',', '.')):'—';
-   const clock=stamp==='—'?(time.match(/^\d{2}:\d{2}:\d{2}/)?.[0]||'—'):stamp.slice(-8);
-   const message=String(event.message||'');
-   const summary=message.length>512?message.slice(0,511)+'…':message;
-   // Print output arrives as raw text live and as INFO in a saved log.
-   const marker=(event.kind==='Raw'||event.kind==='Info')&&/^(?:\[(WARNING|ERROR)\]|(WARNING|ERROR):)(?:\s|$)/.exec(message);
-   const level=event.level||marker?.[1]||marker?.[2]||'';
-   const label=event.status||event.level;
-   const prefix=label&&label!==summary?'<span class="live-result">'+escape(label)+'</span> ':'';
-   return '<tr data-kind="'+escape(event.kind)+'" data-result="'+escape(event.status)+'" data-level="'+escape(level)+'"><td title="'+escape(time)+'">'+clock+'</td><td>'+prefix+escape(summary)+'</td></tr>';
- });
- panel.querySelector('tbody').innerHTML=rows.join('');
- const empty=panel.querySelector('[data-execution-live-empty]');
- empty.hidden=rows.length>0||!placeholder;
- if(!rows.length)empty.textContent=placeholder;
- if(atEnd)panel.scrollTop=panel.scrollHeight;
+ source.onopen=()=>{if(d.observer===observer)scheduleExecutionLogUpdate(d);};
 }
 function updateExecutionLog(){
- if(executionLogUpdateTimer!==null){clearTimeout(executionLogUpdateTimer);executionLogUpdateTimer=null;}
  const toolbar=$('.execution-commands'),task=context().task;
  if(toolbar){
    let response=toolbar.querySelector('[data-action="execution-response"]');
@@ -2191,37 +2185,38 @@ function updateExecutionLog(){
  const d=executionLogPreview;
  if(!d?.el.isConnected||!task||d.taskId!==task.id)return;
  const tc=task.testcases.find(c=>c.id===d.caseId);
- const live=tc?.status==='Running';
+ const current=tc&&task.current_case_id===d.caseId;
+ const live=Boolean(tc&&(tc.status==='Running'||current&&task.execution_active));
  const owner=live&&streamActivity?.taskId===task.id&&streamActivity.caseId===d.caseId;
  const observedSession=live&&state.activeTask!==task.id&&task.activity?.case_id===d.caseId?task.activity.session_id:null;
- const observed=observeExecutionLog(d,observedSession);
- const liveLog=owner?streamActivity.log:observed;
- if(live){
-   d.request?.abort();d.request=null;d.key=null;d.savedLog=null;
+ const phase=live?(task.safety_state==='Held'?'Held':task.stop_requested?'Stopping':
+   (owner&&state.prompt||current&&task.prompt_id)?'Waiting':task.execution_phase||'Running'):null;
+ const message=d.el.querySelector('[data-execution-context]');
+ message.textContent=[tc?.retest_message,live&&task.interruption,
+   phase==='Cleanup'&&'Cleanup in progress. Final result pending.',
+   phase==='Held'&&'Resource locked. Review the pending cleanup in Safety.'].filter(Boolean).join(' · ');
+ message.hidden=!message.textContent;
+ const verdict=d.el.querySelector('[data-execution-verdict]');
+ judgement.paint(verdict,phase||(tc?executionStatuses[monitorStatus(tc)]:''));
+ verdict.dataset.executionVerdict=phase||tc?.status||'';
+ d.live=live;
+ observeExecutionLog(d,observedSession);
+ const key=JSON.stringify([tc?.status,tc?.executed_at,tc?.duration_ms,tc?.result_updated_at,tc?.manual_override,
+   tc?.needs_retest,live,phase,live&&task.execution_id,observedSession,owner?streamActivity.session:null]);
+ if(d.key!==key){
+   resetPreview(d);d.key=key;
+   clearTimeout(d.timer);d.timer=null;
    d.el.querySelector('[data-execution-log-error]').hidden=true;
    d.el.querySelector('[data-execution-log-retry]').hidden=true;
- }else if(tc){
-   const key=JSON.stringify([tc.status,tc.executed_at,tc.duration_ms,tc.result_updated_at]);
-   if(d.key!==key){d.savedLog=null;void loadExecutionLog(d,key);}
- }
- const log=live?liveLog:d.savedLog;
- let placeholder='No test log available.';
- if(!tc)placeholder=task.execution_active||state.activeTask===task.id?'Waiting for a running Test Case…':'Select a Test Case to view its log.';
- else if(live)placeholder='Waiting for test output…';
- else if(d.request)placeholder='Loading test log…';
- const origin=tc?.retest_reasons?.includes('Connection Modified')&&!live?null:d.el.previewOrigin||null;
- if(!d.el.querySelector('[data-execution-log-error]').hidden)placeholder='';
- renderExecutionEvents(d,log,placeholder,origin,live);
- const exportButton=d.el.querySelector('[data-execution-export]');
- exportButton.title=live?'Export log so far':'Export full log';
- exportButton.disabled=!log?.raw||Boolean(d.request);
- exportButton.onclick=()=>{
-   if(executionLogPreview!==d||!tc||!executionElementMatches(d.el))return;
-   const safe=value=>String(value).replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/[. ]+$/g,'').slice(0,80);
-   const evidence=log?.raw;
-   if(!evidence)return;
-   const name=safe(task.name)+'__'+safe(tc.tc_name)+'__test.html';
-   download(name,ExecutionLogHtml.build({taskName:task.name,caseName:tc.tc_name,raw:evidence}),'text/html;charset=utf-8');
+   if(tc)void loadExecutionPreview(d,tc);
+   else d.el.querySelector('[data-step-list]').textContent=task.execution_active||state.activeTask===task.id?
+     'Waiting for a running Test Case…':'Select a Test Case to preview its steps.';
+ }else if(live&&!d.request&&Date.now()-d.lastRead>=1500)void loadExecutionPreview(d,tc);
+ const openLog=d.el.querySelector('[data-open-test-log]');
+ openLog.onclick=()=>{
+   if(executionLogPreview!==d||!tc||!executionElementMatches(d.el)||!d.snapshot?.run_id)return;
+   const query=new URLSearchParams({task:d.taskId,case:d.caseId,run:d.snapshot.run_id});
+   window.open('/test_log.html#'+query,'_blank','popup,noopener,width=1280,height=850');
  };
  const slot=d.el.querySelector('[data-execution-input]');
  let prompt=owner?state.prompt:null;
@@ -3947,15 +3942,15 @@ function updateRunningLabel(){
 }
 setInterval(updateRunningLabel,1000);
 function stream(session,taskId,caseId) {
- const activity = {taskId,session,caseId,log:newExecutionLog(),at:context().task?.activity?.session_id===session ? context().task.activity.at_ms : Date.now()};
+ const activity = {taskId,session,caseId,at:context().task?.activity?.session_id===session ? context().task.activity.at_ms : Date.now()};
  streamActivity = activity;
  if(context().task?.id===taskId)syncExecutionPreview(context().task);
  return new Promise((resolve,reject)=>{
  const source=new EventSource(`/api/stream/${session}`);let finished=false;
  source.onmessage=event=>{const msg=JSON.parse(event.data);if(msg.type==='end'){finished=true;source.close();updateExecutionLog();resolve();return;}if(msg.type==='heartbeat')return;activity.at=msg.activity_at_ms || Date.now();if(msg.type==='input_resolved')state.prompt=null;
-   appendLiveLog(activity.log,msg);
+   if(executionLogPreview?.taskId===taskId&&executionLogPreview.caseId===caseId)scheduleExecutionLogUpdate(executionLogPreview);
    if(msg.type==='input_required')state.prompt={session,text:msg.text};
-   if(msg.type==='input_required'||msg.type==='input_resolved')updateExecutionLog();else scheduleExecutionLogUpdate();
+   if(msg.type==='input_required'||msg.type==='input_resolved')updateExecutionLog();
    if(msg.type==='input_required'&&context().task?.id===taskId&&!executionDialog&&!planCaseDialog)syncExecutionPreview(context().task,caseId);
  };
  source.onerror=()=>{if(finished)return; source.close();reject(Error('Live connection interrupted. Use Resume monitoring to reconnect to the active Task.'));};

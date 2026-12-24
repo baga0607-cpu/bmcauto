@@ -1,5 +1,7 @@
 # BMC Agent v4.0 Task Management Status
 
+2026-12-24　**v0.67 正式版**　[發佈與驗收](2026-12-24-v0.67-release.md) · [操作指南](2026-12-24-v0.67-execution-test-log-guide.md) · [M5 候選版驗收](2026-12-24-v0.67-m5-release-candidate.md) · [規格](2026-12-24-v0.67-design-and-acceptance.md) · [P0～P16 計畫](2026-12-24-v0.67-implementation-plan.md)。Test Report 改版另案討論。
+
 2026-12-22　[複製 v0.66 新對話標準接續指令](2026-12-22-v0.66-next-chat-prompt.md) · [Step 與 Checkpoint M1～M7 完整交接](2026-12-22-step-checkpoint-m1-m7-handoff.md)。已完成部署驗收。AC-S06 雙實機並行暫緩。
 
 2026-12-22　**歷史驗收紀錄**　[Issue #1](https://github.com/baga0607-cpu/bmcauto/issues/1) 已關閉（Closed · Not planned）。[RF-01-012](2026-12-22-fw-rf-01-012.md) 保留原始 Failed，韌體修復與重測不列入 BMCAgent 待辦。
