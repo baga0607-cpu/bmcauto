@@ -1,5 +1,7 @@
 # BMC Agent
 
+2026-12-24　**下一次討論 Test Report**　[複製新對話接續指令](docs/status/2026-12-24-v0.67-next-chat-prompt.md) · [v0.67 M1～M5 與正式發佈完整交接](docs/status/2026-12-24-v0.67-m1-m5-release-handoff.md)
+
 2026-12-24　**v0.67 正式版**　[發佈與驗收](docs/status/2026-12-24-v0.67-release.md) · [操作指南](docs/status/2026-12-24-v0.67-execution-test-log-guide.md) · [M5 候選版驗收](docs/status/2026-12-24-v0.67-m5-release-candidate.md) · [規格](docs/status/2026-12-24-v0.67-design-and-acceptance.md) · [P0～P16 計畫](docs/status/2026-12-24-v0.67-implementation-plan.md)。Test Report 改版另案討論。
 
 [v0.67 release notes](RELEASE-NOTES.md) · [v0.66 release notes](https://github.com/baga0607-cpu/bmcauto/blob/v0.66/RELEASE-NOTES.md) · [Installation and upgrade](INSTALL.md) · [v0.66 release evidence](docs/status/2026-12-22-step-checkpoint-m7.md) · [Step and Checkpoint M1–M7 handoff](docs/status/2026-12-22-step-checkpoint-m1-m7-handoff.md) · [New chat prompt for v0.66](docs/status/2026-12-22-v0.66-next-chat-prompt.md)
